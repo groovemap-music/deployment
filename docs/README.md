@@ -20,6 +20,7 @@ architecture overview.
 
 - [Maintenance](maintenance.md)
 - [Catalog reset and fresh ingest](catalog-reset.md): the one-off reset of imported data on lux, what is kept, rollback and proof.
+- [PostgreSQL 18 to 19 upgrade](postgres-upgrade.md): `pg_upgrade --copy` of the dedicated stack's data into a new volume, verification, cutover, rollback and the dump/restore fallback, with rehearsed timings.
 - [October 2026 operations console rollout](rollout-2026-10-operations-console.md): releasing and deploying the console redesign, the broker-stats retirement, source-routed triggers and role-based health ports.
 - [Monitoring](monitoring.md)
 - [Observability](observability.md)

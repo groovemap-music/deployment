@@ -1472,7 +1472,7 @@ def store_findings(
     machine, or its explicit ALLOW_PLAINTEXT opt-out), its credentials already in secrets/
     (written by the operator, never invented), the CA when it verifies its server, the capability
     floor of the images, a COMPOSE_FILE that deploy owns, and, for PostgreSQL, no local
-    postgres_data volume in this project: that would be a dedicated-store deployment whose data
+    postgres_data volume (or postgres19_data, after `just pg-upgrade`) in this project: that would be a dedicated-store deployment whose data
     has not moved, and its gate would then read an empty database.
     """
     try:
@@ -1494,11 +1494,11 @@ def store_findings(
         ]
     findings += _external_store_findings(configured, env_values=env_values, environ=environ, secrets_dir=secrets_dir, image_policy=image_policy)
     findings += compose_file_findings(configured, env_values, environ)
-    if "postgres" in configured.external and "postgres_data" in set(local_volumes()):
+    if "postgres" in configured.external and (held := sorted({"postgres_data", "postgres19_data"} & set(local_volumes()))):
         findings.append(
             Finding(
                 "stop",
-                "This project already has a postgres_data volume: it ran the stack's own PostgreSQL, so its data is there, not on the external server",
+                f"This project already has a {held[0]} volume: it ran the stack's own PostgreSQL, so its data is there, not on the external server",
                 "Switching an existing deployment to an external PostgreSQL is a data migration this deploy does not do. Move the data first, "
                 "or keep GROOVEMAP_POSTGRES=local.",
             )

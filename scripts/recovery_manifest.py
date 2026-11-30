@@ -193,7 +193,10 @@ def manifest(root: Path) -> list[str]:
                 f"[ ] {label} is EXTERNAL: its operator backs it up. Confirm the backup covers GrooveMap's database, which schemas it skips, and that restore verification includes it (docs/maintenance.md#backups-and-restore-drills)."
             )
     if "GROOVEMAP_POSTGRES" not in external:
-        lines.append("[ ] PostgreSQL is dedicated: back up the postgres_data volume (pg_dump or a base backup).")
+        lines.append(
+            "[ ] PostgreSQL is dedicated: back up the postgres_data volume (pg_dump or a base backup); after `just pg-upgrade`, "
+            "the volume POSTGRES_DATA_VOLUME selects (postgres19_data)."
+        )
     for volume, holds, rebuild in VOLUMES:
         if volume == "postgres_data" and "GROOVEMAP_POSTGRES" in external:
             continue

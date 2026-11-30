@@ -245,7 +245,11 @@ services:
     ports:
       - "${DATA_BIND_ADDRESS:+${DATA_BIND_ADDRESS}:}${POSTGRES_HOST_PORT:-5433}:5432"  # Changed from 5432 to avoid conflict
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # POSTGRES_DATA_VOLUME picks the data directory: postgres_data (the default, where every install
+      # so far keeps its PostgreSQL 18 data) or postgres19_data, the new volume `just pg-upgrade`
+      # fills with pg_upgrade --copy. The other one keeps its data, which is the rollback
+      # (docs/postgres-upgrade.md). An unknown value fails the render: the volume must be declared.
+      - ${POSTGRES_DATA_VOLUME:-postgres_data}:/var/lib/postgresql/data
     networks:
       groovemap:
         aliases:
@@ -1401,6 +1405,9 @@ services:
 volumes:
   rabbitmq_data:
   postgres_data:
+  # The PostgreSQL 19 data directory after `just pg-upgrade` (POSTGRES_DATA_VOLUME=postgres19_data).
+  # Compose creates only the volumes its services mount, so it does not exist until then.
+  postgres19_data:
   neo4j_data:
   neo4j_import:
   neo4j_plugins:

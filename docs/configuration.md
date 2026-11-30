@@ -579,6 +579,13 @@ raise `work_mem` or the parallel settings. Docker's default of 64 MB is too smal
 The cap is not reserved memory. Changing it recreates the `postgres` container, so apply it in a
 maintenance window.
 
+**Data volume of the bundled server.** `POSTGRES_DATA_VOLUME` picks the volume `postgres` mounts:
+`postgres_data` (the default, where installs so far keep their PostgreSQL 18 data) or
+`postgres19_data`, the copy `just pg-upgrade run` writes. Compose renders no other value. Do not set
+it by hand: `just pg-upgrade cutover` and `just pg-upgrade rollback` set it together with the matching
+`POSTGRES_IMAGE`, because a PostgreSQL 19 image cannot start on the 18 volume or the reverse. See
+[PostgreSQL 18 to 19 upgrade](postgres-upgrade.md).
+
 > **Note**: `POSTGRES_HOST` may include a port, e.g. `pgbouncer:6432` (useful when
 > connecting through a connection pooler). An embedded port always takes precedence
 > over `POSTGRES_PORT`; if no port is present, `POSTGRES_PORT` (default `5432`) is used.

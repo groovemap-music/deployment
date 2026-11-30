@@ -70,7 +70,8 @@ map](dockerfile-standards.md#compatibility-identifiers).
 ### Persistent volumes
 
 Compose owns named volumes for RabbitMQ (`rabbitmq_data`), PostgreSQL
-(`postgres_data`), Valkey (`valkey_data`), Grafana (`grafana_data`),
+(`postgres_data`, or `postgres19_data` after the [PostgreSQL 18 to 19
+upgrade](postgres-upgrade.md); `POSTGRES_DATA_VOLUME` picks one), Valkey (`valkey_data`), Grafana (`grafana_data`),
 VictoriaMetrics (`victoria_metrics_data`), and VictoriaTraces
 (`victoria_traces_data`). Neo4j separates `neo4j_data`,
 `neo4j_import`, and `neo4j_plugins`. The producers persist downloads in

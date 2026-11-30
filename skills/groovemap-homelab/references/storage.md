@@ -102,3 +102,12 @@ data. Moving a loaded deployment is a migration, so plan it with the user:
    the override and run `just deploy`.
 
 Each of these steps changes data outside the checkout and needs the user's explicit approval.
+
+## The PostgreSQL 18 to 19 upgrade
+
+`just pg-upgrade` (the checkout's `docs/postgres-upgrade.md`) does not modify the data in `postgres_data` (only the old server's start and stop write its own bookkeeping files): it copies it
+into a second volume, `postgres19_data`, and `.env`'s `POSTGRES_DATA_VOLUME` picks which one postgres
+mounts. Both exist until the user deletes the 18 one, so plan disk for two copies (252 GB each, measured,
+plus about 10%). With approach A, give `postgres19_data` its own empty directory first, on the same
+or another local disk; `../assets/override-storage.yml` has it commented out. `just deploy`'s disk
+check follows whichever volume postgres mounts. Never point both volumes at one directory.
