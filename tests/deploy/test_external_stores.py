@@ -500,6 +500,18 @@ def test_external_credentials_must_be_written_by_the_operator(tmp_path: Path) ->
     ]
 
 
+def test_an_upgraded_dedicated_deployment_is_refused_too(tmp_path: Path) -> None:
+    """After `just pg-upgrade` and the 18 volume's deletion, the data is in postgres19_data (docs/postgres-upgrade.md)."""
+    _write_secrets(tmp_path)
+    env = {**BOTH, **_reviewed_env()}
+    stops = [
+        finding
+        for finding in _store_findings(env=env, tmp_path=tmp_path, policy=PromotedPolicy, volumes=("postgres19_data", "neo4j_data"))
+        if finding.level == "stop"
+    ]
+    assert len(stops) == 1 and "already has a postgres19_data volume" in stops[0].message
+
+
 def test_switching_a_loaded_dedicated_deployment_to_external_postgres_is_refused(tmp_path: Path) -> None:
     _write_secrets(tmp_path)
     env = {**BOTH, **_reviewed_env()}

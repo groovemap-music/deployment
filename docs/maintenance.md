@@ -2391,7 +2391,9 @@ index. An update should include:
 - an approved maintenance window for the live change.
 
 Major database upgrades may require a purpose-built migration plan. A passing
-Compose render does not prove on-disk compatibility.
+Compose render does not prove on-disk compatibility. PostgreSQL 18 to 19 has one:
+[PostgreSQL 18 to 19 upgrade](postgres-upgrade.md) (`just pg-upgrade`, rehearsed by
+`just smoke-pg-upgrade`), a `pg_upgrade --copy` into a new volume with a tested rollback.
 
 RabbitMQ 4.3 dropped the Mnesia metadata store: a node whose `rabbitmq_data`
 volume was created under an earlier 4.x release must have every feature flag
@@ -2569,7 +2571,8 @@ commit; `scripts/check-images.py` rejects a mismatched promoted hash.
 The following operations require explicit approval because they change live
 state:
 
-- `just smoke`, `just smoke-infra`, `just smoke-media`, `just smoke-erasure`, `just smoke-released`, `just smoke-released-fixture`, or `just down`;
+- `just smoke`, `just smoke-infra`, `just smoke-media`, `just smoke-erasure`, `just smoke-released`, `just smoke-released-fixture`, `just smoke-pg-upgrade`, or `just down`;
+- `just pg-upgrade run`, `cutover` or `rollback` ([PostgreSQL 18 to 19 upgrade](postgres-upgrade.md));
 - `docker compose up`, `restart`, `stop`, `down`, or `scale`;
 - database restore, vacuum policy changes, queue deletion, or cache flush;
 - data migration with `--apply`;

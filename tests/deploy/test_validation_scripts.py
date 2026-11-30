@@ -153,6 +153,7 @@ def test_compose_checker_only_expands_supported_configurations(tmp_path: Path) -
         f"{validation} -f docker-compose.yml -f docker-compose.prod.yml config --quiet",
         f"{validation} -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.cache-isolation.yml config --quiet",
         f"{validation} -f docker-compose.yml -f docker-compose.smoke.yml config --quiet",
+        f"{validation} -f docker-compose.yml -f docker-compose.smoke.yml -f docker-compose.pg-upgrade-smoke.yml config --quiet",
         f"{validation} -f docker-compose.yml -f docker-compose.media-smoke.yml config --quiet",
         f"{validation} -f docker-compose.yml -f docker-compose.released-fixture-smoke.yml config --quiet",
         f"{validation} -f docker-compose.yml -f docker-compose.erasure-smoke.yml config --quiet",
