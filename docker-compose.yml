@@ -82,7 +82,7 @@ networks:
 services:
   # Message broker
   rabbitmq:
-    image: rabbitmq:4-management@sha256:61f90c401a5b5ed2486771973ea92ad66046471eacab9c9149f1a6e091c91677
+    image: rabbitmq:4-management@sha256:1c70aa901955dff9c3c86975cf77a9498a6e3448336a2e049dde888b44f9b977
     container_name: groovemap-rabbitmq
     hostname: rabbitmq
     ulimits:
@@ -154,7 +154,7 @@ services:
   # Neither this service nor the policy it declares touches any queue declaration — the
   # four catalog consumers' DLQs stay classic; see docs/admin-guide.md#dlq-size-cap-policy.
   rabbitmq-dlq-policy-init:
-    image: rabbitmq:4-management@sha256:61f90c401a5b5ed2486771973ea92ad66046471eacab9c9149f1a6e091c91677
+    image: rabbitmq:4-management@sha256:1c70aa901955dff9c3c86975cf77a9498a6e3448336a2e049dde888b44f9b977
     container_name: groovemap-rabbitmq-dlq-policy-init
     hostname: rabbitmq-dlq-policy-init
     entrypoint: ["/scripts/rabbitmq-dlq-policy-init.sh"]
@@ -191,7 +191,7 @@ services:
   # network, and it never deletes, chmods or rewrites contents. A no-op when ownership already
   # matches. See docs/docker-security.md.
   data-volume-init:
-    image: rabbitmq:4-management@sha256:61f90c401a5b5ed2486771973ea92ad66046471eacab9c9149f1a6e091c91677
+    image: rabbitmq:4-management@sha256:1c70aa901955dff9c3c86975cf77a9498a6e3448336a2e049dde888b44f9b977
     container_name: groovemap-data-volume-init
     hostname: data-volume-init
     user: "0:0"
@@ -263,7 +263,7 @@ services:
       - no-new-privileges:true
 
   neo4j:
-    image: neo4j:2026.10.2-community@sha256:4a2fd4f41ce384aa7d6a74b399f22c202e154f3966119c28a18ed9a500904f5e
+    image: neo4j:2026.10.2-community@sha256:eedb3acecd599df040cc3eef195f7b2bc723876b12dbef87de470989a3104bf0
     container_name: groovemap-neo4j
     hostname: neo4j
     ulimits:
@@ -312,7 +312,7 @@ services:
       - no-new-privileges:true
 
   valkey:
-    image: valkey/valkey:9.2.0-alpine@sha256:c8e2d17498838af5d91e12eb7c11220b3434a7b7131a333e3af52ad5e0b80882
+    image: valkey/valkey:9.2.1-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
     container_name: groovemap-valkey
     hostname: valkey
     command: valkey-server --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
@@ -369,7 +369,7 @@ services:
   # oliver006/redis_exporter speaks to Valkey; REDIS_ADDR is the exporter's own
   # variable name. The collector relabels its redis_* series to valkey_*.
   valkey-exporter:
-    image: oliver006/redis_exporter:v1.97.0@sha256:f5f903fbe77571d455ede0453b084d6840bc62fc105efac001034421cab83b99
+    image: oliver006/redis_exporter:v1.99.0@sha256:2c0cdc2452096b5af460d870e72fa6ee2ebb971780f443a616885685d2c0ebad
     container_name: groovemap-valkey-exporter
     hostname: valkey-exporter
     environment:
@@ -500,7 +500,7 @@ services:
   # keeps working. It scrapes nothing itself; otel-collector owns all
   # collection and remote-writes here.
   victoria-metrics:
-    image: victoriametrics/victoria-metrics:v1.156.0@sha256:da8a90ac0912f16589be2b96a6441a2fca4bca415c83783d972d92e3b5b66970
+    image: victoriametrics/victoria-metrics:v1.157.0@sha256:322a7a92fdcc269280e9c38af94c83bc76827a31b792acbc60e44394e7f29c20
     container_name: groovemap-victoria-metrics
     hostname: victoria-metrics
     command:
@@ -573,7 +573,7 @@ services:
   # OpenTelemetry collector — the single ingest point for application metrics.
   # Services PUSH OTLP/HTTP-protobuf to :4318; nothing scrapes an application.
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.165.0@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea
+    image: otel/opentelemetry-collector-contrib:0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f
     container_name: groovemap-otel-collector
     hostname: otel-collector
     command: ["--config=file:/etc/otelcol-contrib/config.yaml"]
@@ -625,7 +625,7 @@ services:
   # never edited in the UI. Dev enables anonymous Viewer access; the production
   # overlay disables it and sources the admin password from a Docker secret.
   grafana:
-    image: grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
     container_name: groovemap-grafana
     hostname: grafana
     environment:
