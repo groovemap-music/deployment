@@ -34,10 +34,10 @@ GROOVEMAP_POSTGRES = "ghcr.io/groovemap-music/postgres@sha256:" + "1" * 64  # co
 #   "root":  image config has no USER; the entrypoint (or the wrapper in scripts/) reads the
 #            secret as root, then drops privileges. Needs root and CAP_DAC_OVERRIDE.
 INVENTORY: dict[str, dict[str, str]] = {
-    # Linux/amd64 config sha256:bc5ca66188ced0ed137172d30a53944c7f13e183c099cae842da777103feedaa:
+    # Linux/amd64 config sha256:a9f7f54e0003e765d8f78f74681a6e37af63104e1c8d1b2e17a0ee72d5035238:
     # User 472, entrypoint /run.sh; Compose still runs it as the secret owner.
     "grafana": {
-        "image": "grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf",
+        "image": "grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101",
         "image_user": "472",
         "reads_as": "owner",
     },
@@ -46,8 +46,10 @@ INVENTORY: dict[str, dict[str, str]] = {
         "image_user": "nobody",
         "reads_as": "owner",
     },
+    # Linux/amd64 config sha256:99c18bb74f4ab0ede598ff3862927480c0622f0d98fbcc6ba91c9a3922c46890:
+    # User 59000:59000, entrypoint /redis_exporter; Compose runs it as the secret owner.
     "valkey-exporter": {
-        "image": "oliver006/redis_exporter:v1.97.0@sha256:f5f903fbe77571d455ede0453b084d6840bc62fc105efac001034421cab83b99",
+        "image": "oliver006/redis_exporter:v1.99.0@sha256:2c0cdc2452096b5af460d870e72fa6ee2ebb971780f443a616885685d2c0ebad",
         "image_user": "59000:59000",
         "reads_as": "owner",
     },
@@ -59,32 +61,34 @@ INVENTORY: dict[str, dict[str, str]] = {
         "image_user": "",
         "reads_as": "root",  # docker-entrypoint.sh file_env, before gosu postgres
     },
-    # Linux/amd64 config sha256:5903962107e844811c3f5176676cd6009bfd67ac7f1a925bb100c9c65c1e2ba9:
+    # Linux/amd64 config sha256:9b7be16ac16cbe17dcf08f26ffb8680802dfa8624b75fec021485426dd029b5d:
     # No USER; docker-entrypoint.sh still starts as root.
     "rabbitmq": {
-        "image": "rabbitmq:4-management@sha256:61f90c401a5b5ed2486771973ea92ad66046471eacab9c9149f1a6e091c91677",
+        "image": "rabbitmq:4-management@sha256:1c70aa901955dff9c3c86975cf77a9498a6e3448336a2e049dde888b44f9b977",
         "image_user": "",
         "reads_as": "root",  # scripts/rabbitmq-entrypoint.sh, before docker-entrypoint.sh drops
     },
     "rabbitmq-dlq-policy-init": {
-        "image": "rabbitmq:4-management@sha256:61f90c401a5b5ed2486771973ea92ad66046471eacab9c9149f1a6e091c91677",
+        "image": "rabbitmq:4-management@sha256:1c70aa901955dff9c3c86975cf77a9498a6e3448336a2e049dde888b44f9b977",
         "image_user": "",
         "reads_as": "root",  # runs as the image default (root); scripts/rabbitmq-dlq-policy-init.sh
     },
     "data-volume-init": {
-        "image": "rabbitmq:4-management@sha256:61f90c401a5b5ed2486771973ea92ad66046471eacab9c9149f1a6e091c91677",
+        "image": "rabbitmq:4-management@sha256:1c70aa901955dff9c3c86975cf77a9498a6e3448336a2e049dde888b44f9b977",
         "image_user": "",
         "reads_as": "root",  # user 0:0 with CHOWN + DAC_READ_SEARCH only; scripts/data-volume-init.sh reads no secret
     },
-    # Linux/amd64 config sha256:220fc14aef35347025f2cc7d27032e04ba53ff69de451fb2d98786a2e5c45cc5:
+    # Linux/amd64 config sha256:2a3dda1c1f843460d2985ac8d8805acdb17b226a43100af71666d6b37af6791c:
     # No USER; the tini entrypoint still runs /startup/docker-entrypoint.sh.
     "neo4j": {
-        "image": "neo4j:2026.10.2-community@sha256:4a2fd4f41ce384aa7d6a74b399f22c202e154f3966119c28a18ed9a500904f5e",
+        "image": "neo4j:2026.10.2-community@sha256:eedb3acecd599df040cc3eef195f7b2bc723876b12dbef87de470989a3104bf0",
         "image_user": "",
         "reads_as": "root",  # scripts/neo4j-entrypoint.sh, before /startup/docker-entrypoint.sh drops
     },
+    # Linux/amd64 config sha256:27dc577c8425bf24f1b7815f3233ab765a087e3d0cdc25f9629307b9c242b9c2:
+    # No USER; tini delegates to docker-entrypoint.sh after our wrapper reads the secret.
     "valkey": {
-        "image": "valkey/valkey:9.2.0-alpine@sha256:c8e2d17498838af5d91e12eb7c11220b3434a7b7131a333e3af52ad5e0b80882",
+        "image": "valkey/valkey:9.2.1-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742",
         "image_user": "",
         "reads_as": "root",  # scripts/valkey-entrypoint.sh, before docker-entrypoint.sh drops
     },
@@ -95,7 +99,7 @@ INVENTORY: dict[str, dict[str, str]] = {
         "reads_as": "owner",
     },
     "store-check-valkey": {
-        "image": "valkey/valkey:9.2.0-alpine@sha256:c8e2d17498838af5d91e12eb7c11220b3434a7b7131a333e3af52ad5e0b80882",
+        "image": "valkey/valkey:9.2.1-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742",
         "image_user": "",
         "reads_as": "owner",
     },

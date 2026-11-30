@@ -95,7 +95,7 @@ services:
     restart: "no"
 
   homelab-victoria-metrics:
-    image: victoriametrics/victoria-metrics:v1.156.0@sha256:da8a90ac0912f16589be2b96a6441a2fca4bca415c83783d972d92e3b5b66970
+    image: victoriametrics/victoria-metrics:v1.157.0@sha256:322a7a92fdcc269280e9c38af94c83bc76827a31b792acbc60e44394e7f29c20
     networks:
       monitoring:
         aliases:
@@ -116,7 +116,7 @@ services:
     restart: "no"
 
   homelab-grafana:
-    image: grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
     environment:
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/homelab_admin_password
       GF_ANALYTICS_REPORTING_ENABLED: "false"
