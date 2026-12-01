@@ -10,6 +10,15 @@ volumes:
       type: none
       o: bind
       device: /mnt/tank/groovemap/postgres
+  # Only for `just pg-upgrade` (PostgreSQL 18 to 19, docs/postgres-upgrade.md in the checkout): the
+  # upgraded copy needs its own empty directory, and postgres_data keeps the 18 data for the rollback.
+  # Uncomment and create the directory before the upgrade; a fresh install does not need it.
+  # postgres19_data:
+  #   driver: local
+  #   driver_opts:
+  #     type: none
+  #     o: bind
+  #     device: /mnt/tank/groovemap/postgres19
   neo4j_data:
     driver: local
     driver_opts:

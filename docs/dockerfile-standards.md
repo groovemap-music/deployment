@@ -35,12 +35,14 @@ refresh](maintenance.md#monthly-embedding-refresh)) and to the resumable
 job](maintenance.md#nightly-similar-artists-job)), never a second published
 artifact.
 
-`postgres` runs `ghcr.io/groovemap-music/postgres`: the official `postgres:18-alpine`, pinned by
+`postgres` runs `ghcr.io/groovemap-music/postgres`: the official `postgres:19-alpine`, pinned by
 digest, plus pgvector, published from its own repository. It is promoted and reviewed like every
 other GrooveMap release, so `RELEASED_IMAGE_VERSIONS` records `MAJOR.MINOR.REVISION`, where
-`MAJOR.MINOR` is the PostgreSQL release. It stays on Alpine (musl), so a data directory created
-under `postgres:18-alpine` keeps its `en_US.UTF-8` collation and text indexes. A base digest bump
-is a new release of that repository, which Dependabot proposes there, not a bump here.
+`MAJOR.MINOR` is the PostgreSQL release. It stays on Alpine (musl), so data carried over from
+`postgres:18-alpine` with `pg_upgrade` keeps its `en_US.UTF-8` collation and text indexes. A base
+digest bump is a new release of that repository, which Dependabot proposes there, not a bump here.
+A new PostgreSQL major also needs each data directory upgraded
+([PostgreSQL 18 to 19 upgrade](postgres-upgrade.md)), and `just deploy` refuses a mismatch.
 
 Each primary image therefore has the form
 `ghcr.io/groovemap-music/<source-repository>`. An auxiliary image appends its

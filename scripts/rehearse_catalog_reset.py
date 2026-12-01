@@ -5,7 +5,7 @@ It builds lux's shape on real Docker, loads a small dump through the released ex
 loaders, and then runs scripts/catalog_reset.py, the same tool and stages the runbook gives the
 operator, through reset, forced re-ingest, rollback, a second reset and finish.
 
-- A shared PostgreSQL 18 with TLS (config/homelab-smoke/compose.yml) holding GrooveMap's database
+- A shared PostgreSQL 19 with TLS (config/homelab-smoke/compose.yml) holding GrooveMap's database
   beside two neighbour databases and their role. A neighbour session stays open throughout.
 - The Lux Compose file set: base, prod, external-postgres and an override, in its own project.
 - rehearsal_discogs_mirror.py as data.discogs.com, so the real download path runs.

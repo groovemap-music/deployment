@@ -39,9 +39,10 @@ INTERNAL_IMAGES = {
     "insights": "ANALYTICS_ENGINE_IMAGE",
     "embeddings": "ANALYTICS_ENGINE_IMAGE",
     "similar-artists": "ANALYTICS_ENGINE_IMAGE",
-    # groovemap-music/postgres: the official postgres:18-alpine plus pgvector, published from its own
+    # groovemap-music/postgres: the official postgres:19-alpine plus pgvector, published from its own
     # repository (gm-deployment-p9ql) and reviewed here like every other GrooveMap release. It stays
-    # Alpine (musl), so data directories created under postgres:18-alpine keep their collation.
+    # Alpine (musl), so data carried over from postgres:18-alpine with pg_upgrade keeps its collation
+    # (docs/postgres-upgrade.md). A new major needs its data upgraded; `just deploy` refuses a mismatch.
     "postgres": "POSTGRES_IMAGE",
 }
 
@@ -84,7 +85,7 @@ RELEASED_IMAGE_DIGESTS = {
     "OPERATIONS_CONSOLE_IMAGE": "9d1601c44decb380434b21dbd2f1bb9dbb3b715396158754f669c4877b66f234",  # operations-console v0.4.0  gitleaks:allow
     "GRAPH_EXPLORER_IMAGE": "f73ad3fa6493dd8dc9244195a6ab59f3498189dd948e1c4dcedccf52876217b4",  # graph-explorer v0.8.1  gitleaks:allow
     "ANALYTICS_ENGINE_IMAGE": "11e2d7810f74bd4dbab33ba126b7f77f930064600c9aad14dc62349a3d6d9fa9",  # analytics-engine v0.10.0  gitleaks:allow
-    "POSTGRES_IMAGE": "7887f0365c4c36f007bd9238e69051483ed1617fc93f1e2b672b2cccdb10ae10",  # postgres v18.6.1  gitleaks:allow
+    "POSTGRES_IMAGE": "50ccd5ec793f379be274e447de3aa2adaa0a958249f00182d3bafddc74c40c0f",  # postgres v19.0.0  gitleaks:allow
 }
 
 # Image variable -> the release RELEASED_IMAGE_DIGESTS pins, as written in the comment beside each
@@ -102,7 +103,7 @@ RELEASED_IMAGE_VERSIONS = {
     "GRAPH_EXPLORER_IMAGE": "0.8.1",
     "ANALYTICS_ENGINE_IMAGE": "0.10.0",
     # MAJOR.MINOR is the PostgreSQL release; the last number is groovemap-music/postgres's own revision.
-    "POSTGRES_IMAGE": "18.6.1",
+    "POSTGRES_IMAGE": "19.0.0",
 }
 
 # The digest a release is recorded with before it is published. check_declarations refuses it.

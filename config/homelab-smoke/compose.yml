@@ -1,12 +1,13 @@
 ---
 # The "homelab" PostgreSQL of the homelab-shape smoke (scripts/smoke-homelab.sh): a shared
-# PostgreSQL 18 that GrooveMap does not own, on its own bridge network, with TLS, like lux's.
+# PostgreSQL that GrooveMap does not own, on its own bridge network, with TLS, like lux's.
 # It is a separate Compose project, never merged with docker-compose.yml; the smoke reaches it
 # from the stack only through the external network an override attaches.
 #
 # - The image is the stack's own reviewed postgres (POSTGRES_IMAGE, which the smoke reads from
 #   RELEASED_IMAGE_DIGESTS; tests keep the two equal): groovemap-music/postgres, the official
-#   postgres:18-alpine plus pgvector, the image lux runs. Like lux, it preloads pg_stat_statements
+#   postgres:19-alpine plus pgvector. lux's own server is upgraded separately, and GrooveMap accepts
+#   PostgreSQL 18 or newer. Like lux, it preloads pg_stat_statements
 #   with utility tracking off, and the admin creates vector and pg_stat_statements.
 # - The certificate and key are generated per run by the smoke (a throwaway CA, the server
 #   certificate for homelab-postgres) and bind-mounted read-only. PostgreSQL refuses a key that

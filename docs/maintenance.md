@@ -699,6 +699,61 @@ commit each release tag peels to, `org.opencontainers.image.version` equals the 
 `RELEASED_IMAGE_VERSIONS` as `0.13.0`, `0.6.0`, `0.7.0` and `0.7.0` for the four images; no other pin changes. The
 too-new schema floor tests now use `0.14.0`, since `0.13.0` is the pinned release.
 
+### Promotion of postgres v19.0.0 (2026-11-30)
+
+| Image | Reviewed digest | Source revision | Rollback tag and digest |
+| --- | --- | --- | --- |
+| `postgres:v19.0.0` | `sha256:50ccd5ec793f379be274e447de3aa2adaa0a958249f00182d3bafddc74c40c0f` | `bf1976bb3c05bb8bfc34979245c93e7ea3259bc3` | `v18.6.1` — `sha256:7887f0365c4c36f007bd9238e69051483ed1617fc93f1e2b672b2cccdb10ae10` |
+
+`gh attestation verify oci://ghcr.io/groovemap-music/postgres@sha256:50ccd5ec793f379be274e447de3aa2adaa0a958249f00182d3bafddc74c40c0f
+--owner groovemap-music --signer-repo groovemap-music/automation --source-ref refs/tags/v19.0.0` exited 0 (1 SLSA
+provenance attestation from `groovemap-music/postgres`, signed by automation's `reusable-release.yml@833cb464`). The
+digest is the index the `v19.0.0` tag resolves to, published for `linux/amd64` only.
+`org.opencontainers.image.revision` equals `bf1976bb…`, the commit the annotated tag `v19.0.0` peels to, and
+`org.opencontainers.image.version` is `v19.0.0`. The image's `org.opencontainers.image.description` label still says
+`postgres:18-alpine`; its release Dockerfile is `FROM postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f`
+and the image reports `PG_VERSION=19.0`.
+
+**What changes.** PostgreSQL 18.6 to 19.0. Both releases are Alpine 3.24.4 with pgvector v0.8.7; `pg_stat_statements`
+moves from 1.12 to 1.13. This is a major version: a PostgreSQL 18 data directory cannot start on it.
+
+**Supersedes** `postgres:v18.6.1`, which stays the source and the rollback of `just pg-upgrade`.
+
+**Operator steps (dedicated stack).** Do not just redeploy. `just env-init` writes this image into `.env`, and an
+install on PostgreSQL 18 data then gets exit 3 from `just deploy` until it has been through
+[the PostgreSQL 18 to 19 upgrade](postgres-upgrade.md) in an approved window, or until `just pg-upgrade rollback`
+puts v18.6.1 back ([the check](postgres-upgrade.md#the-check-just-deploy-makes)). A fresh install starts on 19.
+An external PostgreSQL, lux's included, is its administrator's to upgrade; GrooveMap still accepts 18 or newer.
+Nothing was deployed or upgraded by this record.
+
+**Verification.** On the new digest: `just check`; `just smoke-infra` (healthy on this digest); and the data check
+against throwaway volumes made by each release's `initdb` (18 with 19 and 19 with 18 refused, both matching majors
+and a missing volume accepted, the volumes' files unchanged). On an Apple-silicon host, the homelab smoke's stand-in
+server also started on this digest with TLS and took [homelab.md](homelab.md#what-groovemap-needs-from-each-server)'s
+provisioning SQL (`pg_trgm` 1.6, `vector` 0.8.7, `pg_stat_statements` 1.13). The full homelab smoke needs a Linux
+amd64 host, so its result is the `Homelab smoke` workflow's run on the commit that carries this pin.
+
+**PostgreSQL 19 default changes reviewed** against `docker-compose.yml` (development) and `docker-compose.prod.yml`,
+from the [release notes](https://www.postgresql.org/docs/19/release-19.html) and a comparison of every `pg_settings`
+boot value of the two images. None of the settings either Compose file passes to `postgres` was removed, and `jit` is
+the only one whose default changed.
+
+| Change in 19 | This stack | Action |
+| --- | --- | --- |
+| `jit` defaults to `off` (was `on`) | Production sets `jit=on`, so it behaves as before. The development stack sets nothing and now runs without JIT. | None. Production keeps its explicit setting; the development stack takes the upstream default. catalog-api already runs search statements with `jit=off`. |
+| `max_locks_per_transaction` 64 to 128 | Not set. 19 sizes the lock table differently, and the release notes say a setting must be doubled to keep its capacity, so the new default keeps the old capacity. | None. A server that sets it explicitly (an override, an external server) should double its value. |
+| `default_toast_compression` `pglz` to `lz4` | Not set. Only newly stored values use it. `pg_upgrade` carries `pglz` values unchanged, and both stay readable. A dump and restore stores them as `lz4`. | None |
+| `io_workers` removed (`io_min_workers`, `io_max_workers` and two timing settings replace it) | Set nowhere. An override or `postgresql.auto.conf` that sets `io_workers` must drop it. | None |
+| `pg_stat_statements`: `FETCH` sizes are grouped as one constant; generic and custom plan counts added | Preload, `max`, `track=all` and `track_utility=off` are unchanged. Compare a 19 `FETCH` entry with its 18 entries as a group. | None |
+| `log_lock_waits` on by default | Lock waits longer than `deadlock_timeout` are now logged. | None |
+| `log_autoanalyze_min_duration` added (default 10 min); `log_autovacuum_min_duration` now covers only vacuum | Neither is set. | None |
+| Autovacuum scoring and parallel autovacuum (`autovacuum_max_parallel_workers`, default 0) | Production's autovacuum settings are unchanged; parallel autovacuum stays off. | None |
+| Parallel vacuum shares one cost delay budget | Autovacuum is not parallel here. A manual parallel `VACUUM` with a cost delay set can run slower. | None |
+| Socket directory `/var/run/postgresql` to `/run/postgresql` | The same directory in the image (`/var/run` links to `/run`). The extractor smoke's tmpfs at the old path was checked on 19. | None |
+| MD5 warnings, password expiry warnings, RADIUS removed, `standard_conforming_strings` forced on, `btree_gist` `inet`/`cidr` indexes refused | The stack authenticates with SCRAM and uses none of the others. `pg_upgrade --check` refuses such indexes before it copies anything. | None |
+
+Neo4j is unchanged, and nothing here uses PostgreSQL 19's property graph queries (ADR 0012).
+
 ### Promotion of catalog-api v0.16.1 (2026-11-16)
 
 | Image | Reviewed digest | Source revision | Rollback tag and digest |
@@ -1870,7 +1925,7 @@ The pipeline reads and writes through `public.artist_embeddings` and authenticat
 of database-schema's `embedding_pipeline` role — both exist only once `database-schema`'s
 initializer runs against a PostgreSQL instance with the `vector` extension installed. This
 stack's `postgres` service runs `ghcr.io/groovemap-music/postgres` (`POSTGRES_IMAGE`): the official
-`postgres:18-alpine` plus pgvector, published from
+`postgres:19-alpine` plus pgvector, published from
 [groovemap-music/postgres](https://github.com/groovemap-music/postgres) (gm-deployment-p9ql).
 schema-init connects as this stack's superuser, so it creates `vector`, `artist_embeddings` and
 `embedding_pipeline` on its next run. A shared server needs the same image, or an equivalent with
@@ -2374,7 +2429,7 @@ erased subject). The key table and the purge function arrive with `database-sche
 
 Neo4j, RabbitMQ, and Valkey images are declared directly in `docker-compose.yml`
 with a readable tag and immutable digest. PostgreSQL is the exception: `postgres` runs
-`ghcr.io/groovemap-music/postgres` (`POSTGRES_IMAGE`), the official `postgres:18-alpine`
+`ghcr.io/groovemap-music/postgres` (`POSTGRES_IMAGE`), the official `postgres:19-alpine`
 plus pgvector. Its base digest is bumped in
 [groovemap-music/postgres](https://github.com/groovemap-music/postgres), which publishes a
 new release; deployment then promotes that release like any service release
@@ -2391,7 +2446,9 @@ index. An update should include:
 - an approved maintenance window for the live change.
 
 Major database upgrades may require a purpose-built migration plan. A passing
-Compose render does not prove on-disk compatibility.
+Compose render does not prove on-disk compatibility. PostgreSQL 18 to 19 has one:
+[PostgreSQL 18 to 19 upgrade](postgres-upgrade.md) (`just pg-upgrade`, rehearsed by
+`just smoke-pg-upgrade`), a `pg_upgrade --copy` into a new volume with a tested rollback.
 
 RabbitMQ 4.3 dropped the Mnesia metadata store: a node whose `rabbitmq_data`
 volume was created under an earlier 4.x release must have every feature flag
@@ -2569,7 +2626,8 @@ commit; `scripts/check-images.py` rejects a mismatched promoted hash.
 The following operations require explicit approval because they change live
 state:
 
-- `just smoke`, `just smoke-infra`, `just smoke-media`, `just smoke-erasure`, `just smoke-released`, `just smoke-released-fixture`, or `just down`;
+- `just smoke`, `just smoke-infra`, `just smoke-media`, `just smoke-erasure`, `just smoke-released`, `just smoke-released-fixture`, `just smoke-pg-upgrade`, or `just down`;
+- `just pg-upgrade run`, `cutover` or `rollback` ([PostgreSQL 18 to 19 upgrade](postgres-upgrade.md));
 - `docker compose up`, `restart`, `stop`, `down`, or `scale`;
 - database restore, vacuum policy changes, queue deletion, or cache flush;
 - data migration with `--apply`;

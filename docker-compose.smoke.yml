@@ -7,6 +7,9 @@ services:
     ports: !override []
   postgres:
     ports: !override []
+    # groovemap-music/postgres is published for linux/amd64 only. Docker Desktop picks that manifest
+    # by itself on Apple silicon; a containerd image store (colima) needs the platform named.
+    platform: linux/amd64
   neo4j:
     ports: !override []
   valkey:

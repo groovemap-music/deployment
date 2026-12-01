@@ -1,0 +1,30 @@
+---
+# `just smoke-pg-upgrade` only (scripts/rehearse_pg_upgrade.py), after docker-compose.smoke.yml.
+# - postgres preloads pg_stat_statements as docker-compose.prod.yml does, so schema-init creates that
+#   extension and the rehearsal carries it across the upgrade like a production install's.
+# - Every service the rehearsal starts (postgres, neo4j, schema-init and the collector it waits for, with
+#   the collector's own dependencies) runs under a Compose-generated name, never the stack's fixed
+#   groovemap-* names, so a rehearsal cannot collide with a stack on the same host.
+services:
+  postgres:
+    container_name: !reset null
+    command:
+      - "postgres"
+      - "-c"
+      - "max_wal_size=4GB"
+      - "-c"
+      - "checkpoint_completion_target=0.9"
+      - "-c"
+      - "shared_preload_libraries=pg_stat_statements"
+      - "-c"
+      - "pg_stat_statements.track_utility=off"
+  neo4j:
+    container_name: !reset null
+  schema-init:
+    container_name: !reset null
+  otel-collector:
+    container_name: !reset null
+  victoria-metrics:
+    container_name: !reset null
+  victoria-traces:
+    container_name: !reset null

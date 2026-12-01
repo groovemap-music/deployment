@@ -124,7 +124,7 @@ Run the read-only checks in [references/discovery.md](references/discovery.md). 
   a Grafana or read its credentials.
 
 **GrooveMap's images are tested with their own databases.** They are pinned by digest to
-PostgreSQL 18, Neo4j 2026.10 Community with APOC, RabbitMQ 4 with its own plugin set and
+PostgreSQL 19, Neo4j 2026.10 Community with APOC, RabbitMQ 4 with its own plugin set and
 dead-letter policy, and Valkey 9.1. `schema-init` owns the schemas, roles and extensions.
 Neo4j Community has a single user database, so two applications would share one graph, and
 Neo4j and RabbitMQ are always dedicated. Existing PostgreSQL, PgBouncer, Valkey and Redis
@@ -169,7 +169,7 @@ Then explain both options, recommend one, and wait for the answer:
   procedure: [references/shared-services.md](references/shared-services.md).
 
 Recommendation rule: recommend **dedicated** unless every one of compatibility (PostgreSQL 18
-with `pg_trgm` and the connection budget; Valkey 8.0 or newer with `noeviction` and AOF),
+or newer with `pg_trgm` and the connection budget; Valkey 8.0 or newer with `noeviction` and AOF),
 isolation (an instance no other application depends on, or a dedicated database and role and
 a prefix of its own), capacity (connection and memory headroom) and operational impact (the
 operator owns its upgrades, restarts and backups) passes, **and** that store's capability
@@ -384,6 +384,9 @@ Upgrades bring new reviewed digests and Compose changes. The untracked override,
    other line (`APP_BASE_URL`, bind addresses, port remaps, `COMPOSE_PROFILES`, the Neo4j
    sizing) is kept byte for byte. It keeps `.env.<timestamp>.bak` and reports what changed.
    Don't pass `--force` on an upgrade: it regenerates from the template and drops those values.
+   The reviewed PostgreSQL image is v19.0.0. A bundled PostgreSQL that holds 18 data needs the
+   checkout's `docs/postgres-upgrade.md` first, with the user's approval: `just deploy` stops with
+   exit 3 until then. Don't run `docker compose up` in that state, which has no such check.
 4. `just deploy --no-wait`. On a loaded deployment it only brings the stack up to date, and it
    checks the override against the new Compose files first.
 5. Repeat the health checks from step 6.

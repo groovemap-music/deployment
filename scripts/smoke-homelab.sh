@@ -4,7 +4,7 @@
 # installing GrooveMap on lux (gm-deployment-zg3x); this starts the real containers instead.
 #
 # What it builds, on any Linux amd64 Docker host:
-#   - a "homelab" PostgreSQL 18 (config/homelab-smoke/compose.yml, its own Compose project and
+#   - a "homelab" PostgreSQL 19 (config/homelab-smoke/compose.yml, its own Compose project and
 #     bridge network) with a throwaway CA and a server certificate for homelab-postgres, and
 #     GrooveMap's role, database and pg_trgm provisioned by its admin with docs/homelab.md's SQL
 #     (non-superuser, 60-connection limits);
@@ -181,7 +181,7 @@ rm -rf "$STACK/.env" "$STACK/secrets" "$STACK/docker-compose.override.yml"
 
 # --- the homelab PostgreSQL ------------------------------------------------------------
 
-say "Starting the homelab: PostgreSQL 18 with TLS on $NETWORK, shared monitoring on $MONITORING_NETWORK"
+say "Starting the homelab: PostgreSQL 19 with TLS on $NETWORK, shared monitoring on $MONITORING_NETWORK"
 (
   umask 077
   for ca in smoke-ca wrong-ca; do

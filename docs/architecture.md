@@ -70,7 +70,8 @@ map](dockerfile-standards.md#compatibility-identifiers).
 ### Persistent volumes
 
 Compose owns named volumes for RabbitMQ (`rabbitmq_data`), PostgreSQL
-(`postgres_data`), Valkey (`valkey_data`), Grafana (`grafana_data`),
+(`postgres_data`, or `postgres19_data` after the [PostgreSQL 18 to 19
+upgrade](postgres-upgrade.md); `POSTGRES_DATA_VOLUME` picks one), Valkey (`valkey_data`), Grafana (`grafana_data`),
 VictoriaMetrics (`victoria_metrics_data`), and VictoriaTraces
 (`victoria_traces_data`). Neo4j separates `neo4j_data`,
 `neo4j_import`, and `neo4j_plugins`. The producers persist downloads in
@@ -100,7 +101,7 @@ graph TD
     EXT_MB[["musicbrainz-ingestion<br/>Compose: extractor-musicbrainz"]]
     RMQ{{"🐰 RabbitMQ 4.x<br/>Message Broker<br/>8 Fanout Exchanges"}}
     NEO4J[("🔗 Neo4j 2026<br/>Graph Database<br/>Relationships")]
-    PG[("🐘 PostgreSQL 18<br/>Analytics DB<br/>Full-text Search")]
+    PG[("🐘 PostgreSQL 19<br/>Analytics DB<br/>Full-text Search")]
     GRAPH[["discogs-graph-enricher<br/>Compose: graphinator"]]
     TABLE[["discogs-sql-loader<br/>Compose: tableinator"]]
     BGRAPH[["musicbrainz-graph-enricher<br/>Compose: brainzgraphinator"]]
@@ -142,7 +143,7 @@ Shows how user-facing services interact with each other and with the storage lay
 ```mermaid
 graph TD
     NEO4J[("🔗 Neo4j 2026<br/>Graph Database")]
-    PG[("🐘 PostgreSQL 18<br/>Analytics DB")]
+    PG[("🐘 PostgreSQL 19<br/>Analytics DB")]
     VALKEY[("🔴 Valkey<br/>Cache Layer")]
 
     EXPLORE[["graph-explorer<br/>Compose: explore"]]

@@ -165,7 +165,7 @@ end to end, plus the negative cases that must fail closed.
 
 **What it builds**, on a Linux amd64 Docker host:
 
-- a "homelab" PostgreSQL 18 (`config/homelab-smoke/compose.yml`, the stack's own
+- a "homelab" PostgreSQL 19 (`config/homelab-smoke/compose.yml`, the stack's own
   pinned image) in its own Compose project and bridge network, with a throwaway
   CA and a server certificate for `homelab-postgres`. Its admin provisions
   GrooveMap's role, database and `pg_trgm` with the SQL in

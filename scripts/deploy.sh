@@ -25,7 +25,8 @@
 #
 # Exit codes: 0 done (or phase 1 started with --no-wait), 1 a step failed, 2 bad arguments,
 # 3 preflight, the store settings or an external store's check stopped before changing anything,
-# or the override check stopped before any container started, 130 interrupted while waiting (the
+# or the override check or the PostgreSQL data check (the data volume's major differs from the
+# image's, docs/postgres-upgrade.md) stopped before the stack started, 130 interrupted while waiting (the
 # import keeps running in Docker; re-run to resume).
 
 set -euo pipefail
@@ -61,8 +62,8 @@ Options:
   --force               go ahead even below the memory and disk minimums
   -h, --help            show this help
 
-Exit codes: 0 done, 1 a step failed, 2 bad arguments, 3 stopped by the host, store or override
-checks, 130 interrupted while waiting (the import keeps running; re-run to resume).
+Exit codes: 0 done, 1 a step failed, 2 bad arguments, 3 stopped by the host, store, override
+or PostgreSQL data checks, 130 interrupted while waiting (the import keeps running; re-run to resume).
 EOF
 }
 
@@ -313,6 +314,22 @@ if ((status == 3)); then
   exit 3
 elif ((status != 0)); then
   echo "deploy: the disk check failed unexpectedly (exit $status)" >&2
+  exit 1
+fi
+
+# The postgres this run starts must be able to open the data directory it mounts: a PostgreSQL
+# server cannot start on another major's data, and `just env-init` moves POSTGRES_IMAGE to the
+# reviewed major. Judged on the same render (POSTGRES_DATA_VOLUME and the override applied), before
+# anything starts; an external PostgreSQL is its administrator's.
+say "Checking that PostgreSQL can open its data volume"
+data_check_args=(--mode "$mode")
+((render_ok)) && data_check_args+=("$RENDERED")
+status=0
+helper postgres-data-check "${data_check_args[@]}" || status=$?
+if ((status == 3)); then
+  exit 3
+elif ((status != 0)); then
+  echo "deploy: the PostgreSQL data check failed unexpectedly (exit $status)" >&2
   exit 1
 fi
 

@@ -74,12 +74,13 @@ that already has a `postgres_data` volume (a dedicated deployment whose data has
 
 ## What PostgreSQL reuse requires
 
-- **PostgreSQL 18 or newer with pgvector**: `ghcr.io/groovemap-music/postgres` (the image the
-  dedicated stack runs: the official `postgres:18-alpine` plus pgvector) or an equivalent. Keep
-  the libc the data directory was created with. A server on `postgres:18-alpine` switches by
-  changing its image only, while a move between musl and glibc (Debian `pgvector/pgvector`)
-  reorders text and needs a full `REINDEX`. Changing the server's image is the administrator's
-  decision, never yours.
+- **PostgreSQL 18 or newer with pgvector**: `ghcr.io/groovemap-music/postgres` or an equivalent.
+  The image the dedicated stack runs is v19.0.0 (the official `postgres:19-alpine` plus pgvector),
+  which cannot start on a PostgreSQL 18 data directory; a server on 18 uses the v18.6.1 release
+  until its administrator upgrades it. Keep the libc the data directory was created with. A server
+  on `postgres:18-alpine` switches to v18.6.1 by changing its image only, while a move between musl
+  and glibc (Debian `pgvector/pgvector`) reorders text and needs a full `REINDEX`. Changing the
+  server's image is the administrator's decision, never yours.
 - **`shared_preload_libraries = 'pg_stat_statements'` with `pg_stat_statements.track_utility =
   off`.** With utility tracking on, `ALTER ROLE ... PASSWORD` is stored in plaintext. Turning
   it off doesn't purge entries already stored, so the administrator then checks for those role
@@ -160,7 +161,7 @@ and `dashboard` must then reach that address too (see the monitoring network bel
 | | Dedicated (default) | Reuse (external-stores mode) |
 | --- | --- | --- |
 | Deployable | Yes | Yes, when the capability floors are met (they are) and the store checks pass |
-| Compatibility | Pinned versions, tested | PostgreSQL 18, Valkey 8.0+, session-mode PgBouncer; verified by the store checks |
+| Compatibility | Pinned versions, tested | PostgreSQL 18 or newer, Valkey 8.0+, session-mode PgBouncer; verified by the store checks |
 | Isolation | Full | Database and role, and a key prefix; a logical DB or prefix alone is not a security boundary |
 | Capacity | Sized by the overlay | Shared connections and memory with the other application |
 | Operational impact | One more PostgreSQL and Valkey to back up | GrooveMap's upgrades and load affect, and are affected by, the other application |
