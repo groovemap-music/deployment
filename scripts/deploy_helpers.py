@@ -54,7 +54,7 @@ import sys
 import tempfile
 import urllib.parse
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 
@@ -1159,6 +1159,151 @@ def musicbrainz_latch(
     return completed.returncode == 0 and completed.stdout.strip() == "t"
 
 
+# --- can the PostgreSQL image open the data volume? ------------------------------------
+
+# A PostgreSQL server cannot start on another major's data directory, and a reviewed image moves
+# POSTGRES_IMAGE to a new major with `just env-init`. So before anything starts, deploy compares the
+# major of the image Compose is about to run (the image's own PG_MAJOR) with the PG_VERSION of the
+# data directory that render mounts (POSTGRES_DATA_VOLUME and docker-compose.override.yml applied).
+POSTGRES_SERVICE = "postgres"
+POSTGRES_DEFAULT_PGDATA = "/var/lib/postgresql/data/pgdata"
+POSTGRES_UPGRADE_DOCS = "docs/postgres-upgrade.md"
+# Both groovemap-music/postgres releases are published for linux/amd64 only (scripts/pg_upgrade.py).
+POSTGRES_PLATFORM = "linux/amd64"
+# Long enough to pull the image first, which `up` would otherwise do a moment later.
+PG_VERSION_TIMEOUT_SECONDS = 900
+# $1 is the data directory inside the read-only mount. `ls` fails the probe when the directory cannot
+# be read, so an unreadable one is never mistaken for an empty one.
+PG_VERSION_SCRIPT = (
+    'printf "image %s\\n" "${PG_MAJOR:-}"; if [ -e "$1" ]; then ls -A "$1" >/dev/null; fi; '
+    'if [ -f "$1/PG_VERSION" ]; then printf "data %s\\n" "$(cat "$1/PG_VERSION")"; else echo "data none"; fi'
+)
+NO_SUCH_VOLUME = "no such volume"
+NO_BIND_SOURCE = "bind source path does not exist"
+
+
+@dataclass(frozen=True)
+class PostgresData:
+    """Where a render keeps PostgreSQL's data directory: a Docker volume or a host path, and the directory inside it."""
+
+    kind: str  # "volume" or "bind"
+    source: str  # the engine's volume name, or the host path
+    directory: str  # PGDATA relative to the mount, "" for the mount itself
+    definition: Mapping[str, Any]  # the volume's top-level definition ({} for a bind mount)
+
+
+def postgres_data_location(config: Mapping[str, Any]) -> PostgresData | None:
+    """The mount that holds the rendered postgres service's PGDATA, or None when no volume or bind mount does."""
+    service = (config.get("services") or {}).get(POSTGRES_SERVICE) or {}
+    pgdata = PurePosixPath(str((service.get("environment") or {}).get("PGDATA") or POSTGRES_DEFAULT_PGDATA))
+    holding = [
+        mount
+        for mount in service.get("volumes") or []
+        if isinstance(mount, dict) and mount.get("target") and pgdata.is_relative_to(str(mount["target"]))
+    ]
+    if not holding:
+        return None
+    mount = max(holding, key=lambda entry: len(PurePosixPath(str(entry["target"])).parts))
+    kind, source = str(mount.get("type") or "volume"), str(mount.get("source") or "")
+    if kind not in ("volume", "bind") or not source:
+        return None
+    parts = [str((mount.get("volume") or {}).get("subpath") or ""), str(pgdata.relative_to(str(mount["target"])))]
+    directory = "/".join(part.strip("/") for part in parts if part.strip("/") not in ("", "."))
+    if kind == "bind":
+        return PostgresData(kind, source, directory, {})
+    definition = (config.get("volumes") or {}).get(source) or {}
+    return PostgresData(kind, str(definition.get("name") or source), directory, definition)
+
+
+def _bind_device(definition: Mapping[str, Any]) -> str:
+    """The host directory a local volume with `o: bind` driver_opts stands for, else ""."""
+    options = definition.get("driver_opts") or {}
+    if str(definition.get("driver") or "local") != "local" or "bind" not in str(options.get("o", "")).split(","):
+        return ""
+    return str(options.get("device") or "")
+
+
+def _unverified(reason: str) -> Finding:
+    return Finding(
+        "stop",
+        f"cannot tell which PostgreSQL major the data volume holds: {reason}",
+        f"Nothing was started. See {POSTGRES_UPGRADE_DOCS}; fix the cause and re-run.",
+    )
+
+
+def _mismatch(data_major: str, image_major: str, where: str, mode: str) -> Finding:
+    dev = " --dev" if mode == "dev" else ""
+    if data_major.isdigit() and image_major.isdigit() and int(data_major) < int(image_major):
+        way_out = (
+            f"Upgrade the data first: {POSTGRES_UPGRADE_DOCS} (just pg-upgrade). To stay on PostgreSQL {data_major} for now, "
+            f"`just pg-upgrade rollback{dev}` puts the PostgreSQL 18 volume and the v18.6.1 POSTGRES_IMAGE back in .env "
+            "(`just env-init` moves the image forward again)."
+        )
+    else:
+        way_out = (
+            f"Follow {POSTGRES_UPGRADE_DOCS}: `just pg-upgrade cutover{dev}` selects the PostgreSQL 19 copy with the v19.0.0 image, "
+            f"`just pg-upgrade rollback{dev}` the PostgreSQL 18 volume with v18.6.1. Both set POSTGRES_DATA_VOLUME and POSTGRES_IMAGE."
+        )
+    return Finding(
+        "stop",
+        f"{where} holds PostgreSQL {data_major} data, but POSTGRES_IMAGE is PostgreSQL {image_major}, which cannot start on it",
+        way_out,
+    )
+
+
+def postgres_data_finding(config: Mapping[str, Any] | None, docker: Docker, mode: str) -> Finding:
+    """Whether the render's postgres image can open its data directory. Reads only: the data is mounted read-only."""
+    if config is None:
+        return _unverified("docker compose could not render the stack (see above)")
+    service = (config.get("services") or {}).get(POSTGRES_SERVICE)
+    if not service:
+        return Finding("ok", "the stack runs no PostgreSQL of its own")
+    location = postgres_data_location(config)
+    if location is None:
+        return _unverified("no volume or bind mount in the rendered postgres service holds PGDATA")
+    image = str(service.get("image") or "")
+    if not image:
+        return _unverified("the rendered postgres service names no image")
+
+    kind, source = location.kind, location.source
+    where = f"the directory {source}" if kind == "bind" else f"the volume {source}"
+    if kind == "volume":
+        inspected = docker.run("volume", "inspect", source)
+        if inspected is None:
+            return _unverified("docker volume inspect did not answer")
+        if inspected.returncode != 0:
+            if NO_SUCH_VOLUME not in inspected.stderr.lower():
+                return _unverified(f"docker volume inspect {source} failed: {inspected.stderr.strip()[-500:]}")
+            # Not created yet. A relocated volume's directory can already hold data (a removed volume, a restored disk).
+            device = _bind_device(location.definition)
+            if not device:
+                return Finding("ok", f"there is no {source} volume yet: PostgreSQL initialises a new data directory")
+            kind, source, where = "bind", device, f"the directory {device} (the volume {location.source})"
+
+    options = "readonly,volume-nocopy" if kind == "volume" else "readonly"
+    probed = docker.run(
+        "run", "--rm", "--platform", POSTGRES_PLATFORM, "--network", "none", "--user", "0",
+        "--mount", f"type={kind},source={source},target=/data,{options}",
+        "--entrypoint", "sh", image, "-euc", PG_VERSION_SCRIPT, "sh", f"/data/{location.directory}".rstrip("/"),
+        timeout=PG_VERSION_TIMEOUT_SECONDS,
+    )  # fmt: skip
+    if probed is None:
+        return _unverified(f"reading {where} did not finish")
+    if probed.returncode != 0:
+        if kind == "bind" and NO_BIND_SOURCE in probed.stderr:
+            return Finding("ok", f"{where} does not exist yet: PostgreSQL initialises a new data directory")
+        return _unverified(f"reading {where} failed: {probed.stderr.strip()[-500:]}")
+    answers = dict(line.split(" ", 1) for line in probed.stdout.splitlines() if " " in line)
+    image_major, data_major = answers.get("image", "").strip(), answers.get("data", "").strip()
+    if not image_major.isdigit() or not data_major:
+        return _unverified(f"the probe of {where} did not report the image's PG_MAJOR and the data's PG_VERSION")
+    if data_major == "none":
+        return Finding("ok", f"{where} holds no data directory yet: PostgreSQL {image_major} initialises one")
+    if data_major != image_major:
+        return _mismatch(data_major, image_major, where, mode)
+    return Finding("ok", f"{where} holds PostgreSQL {data_major} data, the image's major")
+
+
 # --- talking to Docker (impure) --------------------------------------------------------
 
 
@@ -1166,9 +1311,9 @@ def musicbrainz_latch(
 class Docker:
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
 
-    def run(self, *args: str) -> subprocess.CompletedProcess[str] | None:
+    def run(self, *args: str, timeout: int = 60) -> subprocess.CompletedProcess[str] | None:
         try:
-            return self.runner(["docker", *args], capture_output=True, text=True, check=False, timeout=60)
+            return self.runner(["docker", *args], capture_output=True, text=True, check=False, timeout=timeout)
         except (FileNotFoundError, subprocess.TimeoutExpired):
             return None
 
@@ -2032,6 +2177,12 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "rendered", nargs="?", type=Path, help="`docker compose config --format json`; without it every volume is assumed to be on Docker's data root"
     )
     disk.add_argument("--force", action="store_true", help="go ahead below the disk minimums")
+    data = commands.add_parser(
+        "postgres-data-check",
+        help="check the postgres image's major against the PG_VERSION of the data volume it would mount; exit 0 to go ahead, 3 to stop",
+    )
+    data.add_argument("rendered", nargs="?", type=Path, help="`docker compose --profile '*' config --format json`; without it the check stops")
+    data.add_argument("--mode", choices=("prod", "dev"), default="prod")
     sizing = commands.add_parser("configure", help="write Neo4j sizing and APP_BASE_URL into .env where they are unset (production overlay)")
     sizing.add_argument("--mode", choices=("prod", "dev"), default="prod")
     commands.add_parser("profile-enabled", help=f"exit 0 if COMPOSE_PROFILES (shell or .env) includes {PROFILE}, else 1")
@@ -2098,6 +2249,26 @@ def main(argv: Sequence[str] | None = None, docker: Docker | None = None, enviro
             print(f"error: could not read the rendered stack: {problem}", file=sys.stderr)
             return 1
         return disk_check(config, force=args.force, docker=docker, environ=environ)
+    if args.command == "postgres-data-check":
+        try:
+            configured = stores.read_stores(env_values, environ)
+        except stores.StoreConfigError as invalid:
+            print(f"error: {invalid}", file=sys.stderr)
+            return 3
+        if configured.postgres == stores.EXTERNAL:
+            show(Finding("ok", "PostgreSQL is external: its data directory belongs to that server"))
+            return 0
+        try:
+            config = json.loads(args.rendered.read_text()) if args.rendered else None
+        except (OSError, json.JSONDecodeError) as problem:
+            print(f"error: could not read the rendered stack: {problem}", file=sys.stderr)
+            return 1
+        finding = postgres_data_finding(config, docker, args.mode)
+        show(finding)
+        if finding.level == "stop":
+            print("\nStopping before PostgreSQL starts: no container was started and no data was changed.")
+            return 3
+        return 0
     if args.command == "configure":
         if args.mode == "dev":
             print("    The development stack fixes its own Neo4j sizing and URLs in docker-compose.yml; nothing to write.")

@@ -1310,6 +1310,8 @@ case "$*" in
   *"name=^groovemap-neo4j\$"*) printf '%s' "${FAKE_RUNNING_NEO4J:-}" ;;
   "ps -a --filter name=^groovemap- "*) printf '%s' "${FAKE_CONTAINERS:-}" ;;
   "volume ls "*) printf '%s' "${FAKE_VOLUMES:-}" ;;
+  "volume inspect "*) [[ -n "${FAKE_PG_PROBE:-}" ]] || { echo "Error response from daemon: get $3: no such volume" >&2; exit 1; } ;;
+  "run --rm --platform linux/amd64 --network none --user 0 --mount "*) printf '%s' "${FAKE_PG_PROBE:-}" ;;
   *"catalog-admin-setup --list") printf '%s' "${FAKE_ADMINS:-}" ;;
   *"-f docker-compose.override.yml --profile * config --format json") printf '%s' "${FAKE_RENDER_OVERRIDE:-$empty}" ;;
   *"exec -T postgres sh -c"* | *"run --rm --no-deps -T store-check-postgres sh -c"*) printf '%s' "${FAKE_LATCH:-}"; [[ -n "${FAKE_LATCH:-}" ]] || exit 1 ;;
