@@ -101,7 +101,7 @@ graph TD
     EXT_MB[["musicbrainz-ingestion<br/>Compose: extractor-musicbrainz"]]
     RMQ{{"🐰 RabbitMQ 4.x<br/>Message Broker<br/>8 Fanout Exchanges"}}
     NEO4J[("🔗 Neo4j 2026<br/>Graph Database<br/>Relationships")]
-    PG[("🐘 PostgreSQL 18<br/>Analytics DB<br/>Full-text Search")]
+    PG[("🐘 PostgreSQL 19<br/>Analytics DB<br/>Full-text Search")]
     GRAPH[["discogs-graph-enricher<br/>Compose: graphinator"]]
     TABLE[["discogs-sql-loader<br/>Compose: tableinator"]]
     BGRAPH[["musicbrainz-graph-enricher<br/>Compose: brainzgraphinator"]]
@@ -143,7 +143,7 @@ Shows how user-facing services interact with each other and with the storage lay
 ```mermaid
 graph TD
     NEO4J[("🔗 Neo4j 2026<br/>Graph Database")]
-    PG[("🐘 PostgreSQL 18<br/>Analytics DB")]
+    PG[("🐘 PostgreSQL 19<br/>Analytics DB")]
     VALKEY[("🔴 Valkey<br/>Cache Layer")]
 
     EXPLORE[["graph-explorer<br/>Compose: explore"]]

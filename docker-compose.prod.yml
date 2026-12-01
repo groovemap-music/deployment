@@ -142,6 +142,7 @@ services:
       # --- Query Planner ---
       - "-c"
       - "default_statistics_target=200"
+      # PostgreSQL 19 turns JIT off by default; this keeps it on, as on 18 (docs/maintenance.md, postgres v19.0.0).
       - "-c"
       - "jit=on"
       # --- Connections ---

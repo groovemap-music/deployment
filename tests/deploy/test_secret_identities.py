@@ -53,7 +53,7 @@ INVENTORY: dict[str, dict[str, str]] = {
         "image_user": "59000:59000",
         "reads_as": "owner",
     },
-    # groovemap-music/postgres is the official postgres:18-alpine plus pgvector; it adds no USER and
+    # groovemap-music/postgres is the official postgres:19-alpine plus pgvector; it adds no USER and
     # keeps the base's entrypoint, so it opens secrets exactly as the base does. Compose renders it
     # from config/validation.env here, so the recorded reference is that syntax-only value.
     "postgres": {

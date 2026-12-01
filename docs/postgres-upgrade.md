@@ -24,6 +24,36 @@ v19.0.0). The old binaries reach the v19.0.0 container through a scratch volume,
 layout carried a PostgreSQL 18 data directory across in groovemap-music/postgres PR #7
 (`collation-proof.sh`): text order, index order, amcheck, pgvector rows and HNSW results were identical.
 
+## The check `just deploy` makes
+
+The reviewed `POSTGRES_IMAGE` is v19.0.0, and `just env-init` writes it into an existing `.env`.
+Before it starts anything, `just deploy` renders the stack (`POSTGRES_DATA_VOLUME` and the override
+applied) and compares the major of the `postgres` image in that render (the image's `PG_MAJOR`) with
+the `PG_VERSION` of the data directory it mounts. It reads the volume, or the directory a relocated
+install binds, in a throwaway container with a read-only mount and no network.
+
+| Data directory | Image | `just deploy` |
+| --- | --- | --- |
+| PostgreSQL 18 | PostgreSQL 19 | stops with exit 3 and points here |
+| PostgreSQL 19 | PostgreSQL 18 | stops with exit 3 and points here |
+| none (no volume, or an empty one) | either | goes on; PostgreSQL initialises it |
+| same major | | goes on |
+
+It also stops when it cannot tell: the stack does not render, Docker does not answer, the image does
+not pull, or the directory cannot be read. An external PostgreSQL is not checked.
+
+Only `just deploy` makes this check. A bare `docker compose up` replaces the `postgres` container
+with the image `.env` names; PostgreSQL then refuses to start on the other major's data, and stays
+down until the image or the volume is put back. So between `just env-init` and the cutover, use
+`docker compose stop` and `start`, as the steps below do, never `up`. To keep the stack on
+PostgreSQL 18 for longer, run `just pg-upgrade rollback` (add `--dev` on the development stack): it
+sets `POSTGRES_DATA_VOLUME=postgres_data` and the v18.6.1 `POSTGRES_IMAGE`. `just env-init` moves
+the image to v19.0.0 again each time you run it. `just pg-upgrade run` does not depend on the image
+`.env` names: it runs the two reviewed digests itself.
+
+The check judges only the volume the stack selects. It does not notice that you selected an empty
+one while the other holds your data, so leave `POSTGRES_DATA_VOLUME` to `cutover` and `rollback`.
+
 ## The two volumes
 
 | Compose volume | Docker volume | Holds | After cutover |
@@ -102,7 +132,9 @@ one, so plan for 2 × 252 GB in that period.
 2. **Disk.** Free space as above. On a relocated install, create the `postgres19_data` directory and
    add it to the override (see The two volumes).
 3. **The image pins.** `just status` shows the running `postgres` image. It must be v18.6.1. An
-   older 18 image is upgraded to v18.6.1 first, the usual way.
+   older 18 image is upgraded to v18.6.1 first: set its digest, from the
+   [release log](maintenance.md#promotion-of-postgres-v1861-2026-11-09), as `POSTGRES_IMAGE` after
+   `just env-init`, which writes v19.0.0, and then deploy.
 4. **Optional dry run.** In a short stop, `just pg-upgrade run --check-only --backup-record <file>`
    runs every refusal and `pg_upgrade --check`, copies nothing, and removes the empty volume it made.
 
