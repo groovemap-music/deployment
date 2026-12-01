@@ -17,7 +17,7 @@
 #
 # Requires pgvector and database-schema's `embedding_pipeline` role and
 # `public.artist_embeddings` table (gm-database-schema-lhp2). This stack's
-# postgres service runs groovemap-music/postgres (postgres:18-alpine plus
+# postgres service runs groovemap-music/postgres (postgres:19-alpine plus
 # pgvector), so schema-init creates both; against a server without pgvector this
 # script's `docker compose run` fails at connection or relation-not-found — see
 # docs/maintenance.md#monthly-embedding-refresh.

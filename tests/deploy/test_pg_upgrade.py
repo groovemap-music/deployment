@@ -71,10 +71,11 @@ def test_only_the_two_reviewed_images_by_digest() -> None:
     assert upgrade.PG19.reference.endswith("@sha256:50ccd5ec793f379be274e447de3aa2adaa0a958249f00182d3bafddc74c40c0f")
     for image in (upgrade.PG18, upgrade.PG19):
         assert image.reference.startswith("ghcr.io/groovemap-music/postgres@sha256:")
-    # v18.6.1 is the reviewed release recorded in the release log; until the promotion it is also the pin.
+    # v19.0.0 is the reviewed pin; v18.6.1, the upgrade's source and rollback, stays in the release log.
     maintenance = (ROOT / "docs" / "maintenance.md").read_text()
     assert upgrade.PG18.reference.split("@")[1] in maintenance
-    assert images.RELEASED_IMAGE_DIGESTS["POSTGRES_IMAGE"] in (upgrade.PG18.reference.split(":")[-1], upgrade.PG19.reference.split(":")[-1])
+    assert images.RELEASED_IMAGE_DIGESTS["POSTGRES_IMAGE"] == upgrade.PG19.reference.split(":")[-1]
+    assert images.RELEASED_IMAGE_VERSIONS["POSTGRES_IMAGE"] == upgrade.PG19.version.removeprefix("v")
 
 
 @pytest.mark.parametrize("path", ["scripts/pg_upgrade.py", "scripts/rehearse_pg_upgrade.py"])

@@ -20,7 +20,7 @@
 #
 # `embedding_pipeline` itself is created by schema-init's guarded initializer,
 # only once the `vector` extension is installed. This stack's postgres service
-# runs groovemap-music/postgres (postgres:18-alpine plus pgvector), so the role
+# runs groovemap-music/postgres (postgres:19-alpine plus pgvector), so the role
 # exists once schema-init has run against it; a server without pgvector never
 # gets it (docs/maintenance.md#monthly-embedding-refresh). Until the role exists,
 # this script logs why and exits 0 without creating a login no group role yet

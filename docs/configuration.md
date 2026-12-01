@@ -583,8 +583,10 @@ maintenance window.
 `postgres_data` (the default, where installs so far keep their PostgreSQL 18 data) or
 `postgres19_data`, the copy `just pg-upgrade run` writes. Compose renders no other value. Do not set
 it by hand: `just pg-upgrade cutover` and `just pg-upgrade rollback` set it together with the matching
-`POSTGRES_IMAGE`, because a PostgreSQL 19 image cannot start on the 18 volume or the reverse. See
-[PostgreSQL 18 to 19 upgrade](postgres-upgrade.md).
+`POSTGRES_IMAGE`, because a PostgreSQL 19 image cannot start on the 18 volume or the reverse.
+Before it starts anything, `just deploy` compares the image's major with the `PG_VERSION` of the
+data directory the stack would mount, and stops with exit 3 when they differ. See
+[PostgreSQL 18 to 19 upgrade](postgres-upgrade.md#the-check-just-deploy-makes).
 
 > **Note**: `POSTGRES_HOST` may include a port, e.g. `pgbouncer:6432` (useful when
 > connecting through a connection pooler). An embedded port always takes precedence
@@ -755,8 +757,9 @@ them. No GrooveMap service sets `sslmode` itself (they all connect through libpq
 The server must also have what the dedicated stack has; the administrator sets it up, and the
 SQL is in [homelab.md](homelab.md#what-groovemap-needs-from-each-server):
 
-- **pgvector**: `ghcr.io/groovemap-music/postgres` (the official `postgres:18-alpine` plus
-  pgvector, the stack's own `postgres` image) or an equivalent. Keep the data directory's libc:
+- **pgvector**: `ghcr.io/groovemap-music/postgres` (the official `postgres:19-alpine` plus
+  pgvector, the stack's own `postgres` image) or an equivalent of the server's own major. A
+  PostgreSQL 18 server stays on 18 until its administrator upgrades it. Keep the data directory's libc:
   musl to glibc reorders text and needs a full `REINDEX`.
 - **`shared_preload_libraries=pg_stat_statements` with `pg_stat_statements.track_utility=off`**,
   as `docker-compose.prod.yml` sets for the stack's own server, so `ALTER ROLE ... PASSWORD` is

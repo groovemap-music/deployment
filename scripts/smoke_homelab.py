@@ -1,6 +1,6 @@
 """Helpers for the homelab-shape smoke (`just smoke-homelab`, scripts/smoke-homelab.sh).
 
-The smoke reproduces the lux installation on real Docker: a "homelab" PostgreSQL 18 on its own
+The smoke reproduces the lux installation on real Docker: a "homelab" PostgreSQL 19 on its own
 bridge network with TLS, GrooveMap's production stack in external-PostgreSQL mode with its own
 Valkey, Neo4j and RabbitMQ, an override that attaches exactly the PostgreSQL clients to the
 homelab network, and secrets written by create-secrets.sh. The shell script drives Docker; this
