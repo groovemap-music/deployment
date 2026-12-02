@@ -142,7 +142,7 @@ smoke-released-fixture: _require-uv
 smoke-infra:
     bash scripts/smoke-infra.sh
 
-# lux's homelab shape on real Docker (Linux amd64 only): a TLS "homelab" PostgreSQL on its own
+# lux's homelab shape on real Docker (Linux only): a TLS "homelab" PostgreSQL on its own
 # network, the production stack against it via `just deploy` with uv off PATH, the gate from 3 to 0
 # on the Discogs extractor's packaged fixture, and the negative cases that must fail closed.
 # Disposable: its own projects, removed by label on every exit. CI runs it on PRs touching the stack.
@@ -170,7 +170,7 @@ catalog-reset *args:
     {{operator_python}} scripts/catalog_reset.py "$@"
 
 # PostgreSQL 18 -> 19 for the dedicated stack (docs/postgres-upgrade.md). `run` copies postgres_data into
-# a new postgres19_data volume with pg_upgrade --copy, using only the reviewed v18.6.1 and v19.0.0 images
+# a new postgres19_data volume with pg_upgrade --copy, using only the reviewed v18.6.1 and v19.0.2 images
 # (no build), verifies it against a snapshot of the 18 cluster and re-runs schema-init on it. `cutover` and
 # `rollback` switch .env between the two volumes. `run` refuses unless postgres and its consumers are
 # stopped and --backup-record names the backup. Starts and stops containers: operator-run only, never `check`.

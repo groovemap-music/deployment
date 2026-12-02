@@ -68,10 +68,6 @@ SMOKE_SERVICES = (
     "api",
 )
 
-# The internal images the smoke stack runs. Their platform is named per service so the
-# emulation an operator may need stays off the broker and both stores.
-PLATFORM_PINNED_SERVICES = ("schema-init", "tableinator", "brainztableinator", "graphinator", "brainzgraphinator", "api")
-
 # The two endpoints the run needs from the host, and the only two the overlay may publish:
 # the broker it publishes fixture events onto, and the API the barcode lookup resolves
 # through. Both on loopback.
@@ -737,8 +733,7 @@ def test_overlay_isolates_the_run_from_an_operator_environment() -> None:
     overlay_subnet = overlay["networks"]["groovemap"]["ipam"]["config"][0]["subnet"]
     assert base_subnet not in overlay_subnet, "the disposable run must not ask for the base stack's subnet"
 
-    for name in PLATFORM_PINNED_SERVICES:
-        assert services[name]["platform"] == "${SMOKE_MEDIA_SERVICE_PLATFORM:-linux/amd64}"
+    assert not [name for name, service in services.items() if "platform" in service], "the images are multi-arch: no service pins a platform"
 
 
 class FakeHttpResponse:

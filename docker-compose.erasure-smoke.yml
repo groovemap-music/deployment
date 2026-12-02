@@ -12,14 +12,6 @@
 # fixed ones, and no published port except the API on loopback. PostgreSQL,
 # Neo4j, and Valkey stay unpublished; the assertions reach them through
 # `docker compose exec`.
-#
-# The internal images are published for one architecture, so the workstation
-# running the assertion is often not the architecture the services ship for.
-# Naming the platform per service keeps the emulation confined to them and lets
-# both stores and the cache stay native. Set SMOKE_ERASURE_SERVICE_PLATFORM to
-# the architecture an environment actually promotes.
-x-service-platform: &service-platform "${SMOKE_ERASURE_SERVICE_PLATFORM:-linux/amd64}"
-
 services:
   postgres:
     container_name: !reset null
@@ -43,10 +35,8 @@ services:
     ports: !override []
   schema-init:
     container_name: !reset null
-    platform: *service-platform
   api:
     container_name: !reset null
-    platform: *service-platform
     # The one endpoint the driver needs. The health port stays unpublished:
     # Compose's own `--wait` reads the container-side healthcheck.
     ports: !override

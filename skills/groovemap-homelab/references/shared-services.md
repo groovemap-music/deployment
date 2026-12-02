@@ -75,7 +75,7 @@ that already has a `postgres_data` volume (a dedicated deployment whose data has
 ## What PostgreSQL reuse requires
 
 - **PostgreSQL 18 or newer with pgvector**: `ghcr.io/groovemap-music/postgres` or an equivalent.
-  The image the dedicated stack runs is v19.0.0 (the official `postgres:19-alpine` plus pgvector),
+  The image the dedicated stack runs is v19.0.2 (the official `postgres:19-alpine` plus pgvector),
   which cannot start on a PostgreSQL 18 data directory; a server on 18 uses the v18.6.1 release
   until its administrator upgrades it. Keep the libc the data directory was created with. A server
   on `postgres:18-alpine` switches to v18.6.1 by changing its image only, while a move between musl

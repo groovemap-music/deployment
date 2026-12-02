@@ -22,8 +22,6 @@ days to rebuild.
 
 - **"Port N (...) is already in use":** set the named `*_HOST_PORT` variable in `.env` to a
   free port. `--force` doesn't override a port conflict.
-- **"linux/amd64 only" on arm64:** explain the emulation cost to the user. With their consent,
-  re-run with `--yes`. On Linux, register binfmt first (deploy prints the command).
 - **"Only N GB free under …":** the named disk is short for the volumes listed on it; see [storage.md](storage.md#the-disk-check-when-data-lives-elsewhere).
 - **"Docker has about N GB of memory":** on Docker Desktop, raise the VM's memory. Elsewhere, the
   host is below the minimum. Going ahead with `--force` is the user's call, and it will be slow.
@@ -118,8 +116,8 @@ days to rebuild.
   3 in progress, 2 cannot determine.
 - **Exit 2 (cannot determine):** usually the stack isn't running or a store isn't answering.
   Run `gm ps` and check `postgres`, `neo4j` and `rabbitmq`.
-- **Slow import:** expect about two days on the reference hardware, longer on smaller or
-  emulated hosts. Watch queue depths in the operations console or Grafana. A queue that drains
+- **Slow import:** expect about two days on the reference hardware, longer on smaller
+  hosts. Watch queue depths in the operations console or Grafana. A queue that drains
   slowly is still progressing.
 - **MusicBrainz didn't start after the import:** something has to run `just deploy` again. It
   turns the profile on when the gate reports complete. Never add `musicbrainz` to

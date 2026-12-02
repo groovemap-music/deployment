@@ -22,7 +22,12 @@ merging.
 ## Promote a service release
 
 1. Confirm that the owning source repository released the intended `v*` tag.
-2. Resolve its GHCR manifest digest for the target platform.
+2. Resolve the **multi-arch index digest** the release tag points to, never a per-platform manifest
+   digest, and confirm the index lists `linux/amd64` and `linux/arm64`:
+   `docker buildx imagetools inspect --raw ghcr.io/groovemap-music/<image>:<tag> | python3 scripts/check-images.py --index-platforms`
+   prints the platforms and exits non-zero for a single-platform manifest or an index that lacks one.
+   Record the platforms in `RELEASED_IMAGE_PLATFORMS` beside the digest; `just check` refuses a pin
+   whose recorded platforms miss either.
 3. Update the corresponding image value in the environment's untracked `.env`.
 4. Run `just config` and, for production, `just config-prod`.
 5. Review the rendered diff and rollback digest.
@@ -150,6 +155,61 @@ Later image promotions below record their current rollback pins.
 These are records of what was published, not an instruction to deploy. Verify a
 digest against the registry before promoting it, and re-resolve it for any
 platform other than the one the release workflow published.
+
+### Promotion of the multi-arch index set (2026-12-02)
+
+Every internal image now publishes an index with `linux/amd64` and `linux/arm64`, so an arm64 homelab runs the
+whole stack natively. `RELEASED_IMAGE_DIGESTS` pins each release's **index digest** (never a per-platform
+manifest digest), and `RELEASED_IMAGE_PLATFORMS` records the platforms each index lists. `just check` refuses a
+pin whose recorded platforms lack `linux/amd64` or `linux/arm64`, and `scripts/check-images.py --index-platforms`
+checks a raw index the same way at promotion time. The index digests below were resolved from the release tags;
+each index and both of its platform images passed `gh attestation verify` (`--owner groovemap-music
+--signer-repo groovemap-music/automation`), and a native arm64 run of each was checked, by the dispatcher on
+2026-12-02. Recording a digest is not an instruction to deploy it.
+
+| Variable | Reviewed index digest | Rollback tag and digest (single-platform index, amd64) |
+| --- | --- | --- |
+| `DATABASE_SCHEMA_IMAGE` `v0.17.0` | `sha256:9d045eb387ad4e1cd93b161e50516196d05cb6192c0096ff207b00d237010d4a` | `v0.16.1` — `sha256:57a31631cc672bc38c2879c2992bf7aace22b070e0659c2c2a4f68417c75f092` |
+| `CATALOG_API_IMAGE` `v0.17.0` | `sha256:71f0f3ec674033c6faee3dd2d3e504607e7e0b172e1fffd061e908468504b613` | `v0.16.1` — `sha256:17a085b04de1a00859158058f5f905ef109ba5caa6c3e80667e010adf6988ac0` |
+| `DISCOGS_INGESTION_IMAGE` `v0.4.2` | `sha256:e10bac0a762f2d4068ddc1838dc1986cb6c442e2669c9688ce3e85796365ad68` | `v0.4.1` — `sha256:aff3558504b8166ec8fb11a96b48eaee2754a57209b4b57a5f39603000dc74d9` |
+| `MUSICBRAINZ_INGESTION_IMAGE` `v0.5.0` | `sha256:d8600dafda02fe9e48f8b8e83507d353e1a53dcaef4a48f277b9ef72db40c602` | `v0.4.1` — `sha256:b3f03785faa03b0d445b74a3ab31f82d842bc0e739500b2021ac515fcf6a712c` |
+| `DISCOGS_GRAPH_ENRICHER_IMAGE` `v0.10.0` | `sha256:e6e97883144e538d1b9d9557f07c50a1bd89a15e48971daef178059f48814ea3` | `v0.9.0` — `sha256:911f549dc4b39c8ca55388be8efcd4f813122fb7c7fcdada026339e0dbd35f3d` |
+| `MUSICBRAINZ_GRAPH_ENRICHER_IMAGE` `v0.6.0` | `sha256:9db0a51847cdaf4fd0d94d3366dcd185a2ab0d7ff058e3c9bd88789d1f1c5e4f` | `v0.5.0` — `sha256:f382c6d1497fb598948876acb310ec355f98d99fbffe5820582e30df6d0c5329` |
+| `DISCOGS_SQL_LOADER_IMAGE` `v0.7.0` | `sha256:5ba8f9041b886ce75027a94c9e1a70556ecd1da920eebf9149b11ecd3006ea7a` | `v0.6.0` — `sha256:64e18ea3554d5e3c944a59fd73397c6f5d0d2bb6ad821e939e0a3f5965b9f491` |
+| `MUSICBRAINZ_SQL_LOADER_IMAGE` `v0.8.1` | `sha256:177bb633af8dafe4d16c710332fba3a15d34f2fba10046220c7357eb9311b691` | `v0.8.0` — `sha256:aadae1176b8137ad638cb9e5fc97a99919b46df5c6bfe5c9112fe7904bf08bd1` |
+| `OPERATIONS_CONSOLE_IMAGE` `v0.5.0` | `sha256:461c8516b6fd34eccb3151611ca65a4e70c26a5eec3c6ce883a049429aa97fc2` | `v0.4.0` — `sha256:9d1601c44decb380434b21dbd2f1bb9dbb3b715396158754f669c4877b66f234` |
+| `GRAPH_EXPLORER_IMAGE` `v0.9.0` | `sha256:1befdb317687bb4d25e9e00973fda628bfe8d29f2ec0c0f92837277a88da5d21` | `v0.8.1` — `sha256:f73ad3fa6493dd8dc9244195a6ab59f3498189dd948e1c4dcedccf52876217b4` |
+| `ANALYTICS_ENGINE_IMAGE` `v0.11.0` | `sha256:47b45a39c3f655e62fc1bfd0cbee39ee3673de11b8aa580b06210f01457801ce` | `v0.10.0` — `sha256:11e2d7810f74bd4dbab33ba126b7f77f930064600c9aad14dc62349a3d6d9fa9` |
+| `POSTGRES_IMAGE` `v19.0.2` | `sha256:254193c0b0eff66cce5c0327b8afd7427d7a20034c23238d581ba3009756bf72` | `v19.0.0` — `sha256:50ccd5ec793f379be274e447de3aa2adaa0a958249f00182d3bafddc74c40c0f` |
+
+A rollback pin is amd64 only: rolling back on an arm64 host runs it under emulation (or fails on a containerd
+image store), so prefer rolling forward there. `scripts/pg_upgrade.py` and the `just smoke-pg-upgrade` rehearsal
+still name `linux/amd64`, because they upgrade from `postgres` `v18.6.1`, which is published for that platform only;
+`PG19` there now pins `v19.0.2`.
+
+#### Native arm64 smoke evidence (2026-12-02)
+
+Host: Apple-silicon Mac, Docker engine 29.5.2 on an `aarch64` Ubuntu 24.04.4 VM (`docker info` reports
+`Architecture: aarch64`), no emulation, `DOCKER_DEFAULT_PLATFORM` unset (`env -u DOCKER_DEFAULT_PLATFORM`), Compose
+files unmodified (no `platform` anywhere), the reviewed `.env` from `just env-init`, and unique project names
+(`gm-pp91-*`, all removed afterwards; label-filtered `docker ps -a`, `docker volume ls` and `docker network ls` were empty).
+`docker image inspect` reported `Architecture: arm64`, `Os: linux` for all twelve pinned internal images, from the
+digests above.
+
+| Command | Result |
+| --- | --- |
+| `just smoke-released` (`GM_RELEASED_STACK_PROJECT=gm-pp91-released`) | exit 0: every service healthy, clean stop |
+| `just smoke-media` (`SMOKE_MEDIA_PROJECT=gm-pp91-media`) | 15/15 PASS |
+| `just smoke-erasure` (`SMOKE_ERASURE_PROJECT=gm-pp91-erasure`) | 32/32 PASS |
+| `just smoke-released-fixture` (`SMOKE_RELEASED_FIXTURE_PROJECT=gm-pp91-fixture`) | 7/7 PASS |
+
+All four were rerun after the fix below and passed. The first fixture run failed: `smoke_media.py` ran the extractor with
+`compose run --no-deps`, which skips `data-volume-init` (the one-shot production orders before the extractors), so the
+`nocopy` `/discogs-data` volume stayed root-owned and the extractor, running as uid 1000, got `EACCES`
+(`Failed to download Discogs data`). The smoke now runs `data-volume-init` first and requires it to report the hand-over, and it
+fails when the extractor logs an error or nothing (`gm-deployment-q7ow`); a test fails on the old ordering. This was not an
+image regression and not an architecture problem. The `linux/amd64` host run (acceptance 4) was not made from this Mac; it is
+the `Homelab smoke` workflow's run (`.github/workflows/smoke-homelab.yml`) on the commit that carries these pins.
 
 ### Promotion of the lagging service images (2026-10-31)
 

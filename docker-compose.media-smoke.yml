@@ -16,14 +16,6 @@
 # smoke: that stack runs the API but no broker and no loaders, so it could only
 # look up an alias row it had inserted itself, which proves nothing about the
 # path from a published release event to a resolvable identifier.
-#
-# The internal images are published for one architecture, so the workstation
-# running the assertion is often not the architecture the services ship for.
-# Naming the platform per service keeps the emulation confined to them and lets
-# the broker and both stores stay native. Set SMOKE_MEDIA_SERVICE_PLATFORM to
-# the architecture an environment actually promotes.
-x-service-platform: &service-platform "${SMOKE_MEDIA_SERVICE_PLATFORM:-linux/amd64}"
-
 services:
   rabbitmq:
     container_name: !reset null
@@ -51,25 +43,19 @@ services:
     ports: !override []
   schema-init:
     container_name: !reset null
-    platform: *service-platform
   tableinator:
     container_name: !reset null
-    platform: *service-platform
   brainztableinator:
     container_name: !reset null
-    platform: *service-platform
   graphinator:
     container_name: !reset null
-    platform: *service-platform
   brainzgraphinator:
     container_name: !reset null
-    platform: *service-platform
   # The catalog API, for the one lookup the identifier assertion ends at. The
   # health port stays unpublished: Compose's own `--wait` reads the
   # container-side healthcheck.
   api:
     container_name: !reset null
-    platform: *service-platform
     ports: !override
       - "127.0.0.1:${SMOKE_MEDIA_API_PORT:-18005}:8004"
 
