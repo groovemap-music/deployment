@@ -11,13 +11,14 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
 OVERLAY = ROOT / "docker-compose.released-fixture-smoke.yml"
 SCRIPT = ROOT / "scripts" / "smoke-released-fixture.sh"
-RELEASE_DIGEST = "aff3558504b8166ec8fb11a96b48eaee2754a57209b4b57a5f39603000dc74d9"
+RELEASE_DIGEST = "e10bac0a762f2d4068ddc1838dc1986cb6c442e2669c9688ce3e85796365ad68"
 FIXTURE_MANIFEST = "/usr/share/discogs-ingestion/contracts/extractor-smoke/v1/manifest.json"
 EXPECTED_EVENTS = "/usr/share/discogs-ingestion/contracts/extractor-smoke/v1/expected-events.ndjson"
 
@@ -146,6 +147,7 @@ class FixtureStack:
 
     def __init__(self) -> None:
         self.extractor_ran = False
+        self.calls: list[str] = []
 
     def queue_consumers(self, _queue: str) -> int:
         return 1
@@ -159,6 +161,9 @@ class FixtureStack:
         timeout: float = 120.0,
     ) -> str:
         del timeout
+        self.calls.append(_service)
+        if _service == "data-volume-init":
+            return "data-volume-init: /volumes/discogs-data: re-owned 1 entries to 1000:1000"
         if entrypoint == "cat":
             assert list(command) == [EXPECTED_EVENTS]
             return json.dumps(
@@ -172,7 +177,10 @@ class FixtureStack:
                 }
             )
         self.extractor_ran = True
-        return ""
+        # An extractor that runs before the volumes are handed over gets EACCES, as in production without init.
+        if "data-volume-init" not in self.calls[:-1]:
+            return '{"level":"error","event":"discogs-ingestion failed: Failed to download Discogs data"}'
+        return '{"level":"info","event":"Download phase completed"}'
 
     def psql(self, sql: str) -> str:
         return '["vinyl"]' if "media->'families'" in sql else "t"
@@ -204,3 +212,29 @@ def test_extractor_mode_reads_expected_values_from_image_then_asserts_both_store
     )
     assert result == 0
     assert stack.extractor_ran
+
+
+def test_extractor_runs_only_after_data_volume_init_and_its_errors_fail_the_smoke(monkeypatch: Any) -> None:
+    args = ["--project", "offline", "--env-file", "released.env", "--compose-file", "docker-compose.yml", "--broker-port", "1", "--timeout", "1"]
+    args += ["--extractor-service", "extractor-discogs"]
+    stack = FixtureStack()
+    monkeypatch.setattr(smoke_media, "Stack", lambda *_a, **_k: stack)
+    assert smoke_media.main(args) == 0
+    assert stack.calls.index("data-volume-init") < len(stack.calls) - 1 and stack.calls[-1] == "extractor-discogs"
+
+    # The old ordering: no init before the extractor. The double reproduces the EACCES failure and the smoke must fail on it.
+    skipped = FixtureStack()
+    original = skipped.compose_run
+
+    def init_that_does_nothing(service: str, *a: Any, **k: Any) -> str:
+        return "" if service == "data-volume-init" else original(service, *a, **k)
+
+    monkeypatch.setattr(skipped, "compose_run", init_that_does_nothing)
+    monkeypatch.setattr(smoke_media, "Stack", lambda *_a, **_k: skipped)
+    with pytest.raises(smoke_media.SmokeError, match="data-volume-init"):
+        smoke_media.main(args)
+    assert not skipped.extractor_ran
+    with pytest.raises(smoke_media.SmokeError, match="logged 1 error"):
+        smoke_media.assert_extractor_succeeded('{"level":"error","event":"x"}')
+    with pytest.raises(smoke_media.SmokeError, match="no output"):
+        smoke_media.assert_extractor_succeeded("")

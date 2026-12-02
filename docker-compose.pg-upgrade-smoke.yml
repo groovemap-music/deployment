@@ -5,9 +5,13 @@
 # - Every service the rehearsal starts (postgres, neo4j, schema-init and the collector it waits for, with
 #   the collector's own dependencies) runs under a Compose-generated name, never the stack's fixed
 #   groovemap-* names, so a rehearsal cannot collide with a stack on the same host.
+# - postgres runs as linux/amd64: the rehearsal upgrades from postgres v18.6.1, which is published for
+#   that platform only, and scripts/pg_upgrade.py runs both releases as one platform. Every other smoke
+#   overlay runs the multi-arch images natively.
 services:
   postgres:
     container_name: !reset null
+    platform: linux/amd64
     command:
       - "postgres"
       - "-c"

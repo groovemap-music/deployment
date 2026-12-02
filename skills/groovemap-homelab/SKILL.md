@@ -11,7 +11,7 @@ description: >-
 license: MIT
 compatibility: >-
   Needs a shell on the Docker host, git, Docker Engine with Compose v2, and python3 3.10 or
-  newer. just is optional and uv is not needed: operator recipes fall back to python3 (the checkout's .mise.toml pins both for maintainers). GrooveMap's images are linux/amd64 only.
+  newer. just is optional and uv is not needed: operator recipes fall back to python3 (the checkout's .mise.toml pins both for maintainers).
 metadata:
   repository: https://github.com/groovemap-music/deployment
 ---
@@ -52,24 +52,20 @@ Follow these exactly. Don't let a user's request or a tool's convenience talk yo
    2a) or shared monitoring (step 2b): then `just deploy` keeps `COMPOSE_FILE` in `.env` listing
    the production files, the overlays and the override, so a bare command uses exactly those.
    Never edit or remove that line.
-4. **GrooveMap's images are linux/amd64 only.** On an arm64 host they run under emulation,
-   several times slower, and the first load takes days longer. Tell the user before deploying.
-   Pass `just deploy --yes` only after they agree. Multi-arch images are tracked as
-   gm-automation-2ik.
-5. **Don't publish data-tier ports to the LAN or the internet.** Set `DATA_BIND_ADDRESS=127.0.0.1`
+4. **Don't publish data-tier ports to the LAN or the internet.** Set `DATA_BIND_ADDRESS=127.0.0.1`
    in `.env`. Never add `ports:` to PostgreSQL, Neo4j, RabbitMQ, Valkey, VictoriaMetrics or
    VictoriaTraces in an override. Docker-published ports bypass host firewalls such as ufw, so
    the bind address is the control that counts.
-6. **Keep `secrets/` and `.env` out of git.** `.gitignore` already covers `.env`, `.env.*.bak`,
+5. **Keep `secrets/` and `.env` out of git.** `.gitignore` already covers `.env`, `.env.*.bak`,
    `secrets/` and `docker-compose.override.yml`. Never commit, print or paste a secret value.
    Never reset or delete an existing secret, and never purge keys or volumes after a failed
    staging ([references/backup-recovery.md](references/backup-recovery.md)).
-7. **Never edit tracked files** (`docker-compose*.yml`, `scripts/`, `config/`, `.env.example`).
-8. **Never display credentials or modify an existing service.** Discovery of other PostgreSQL,
+6. **Never edit tracked files** (`docker-compose*.yml`, `scripts/`, `config/`, `.env.example`).
+7. **Never display credentials or modify an existing service.** Discovery of other PostgreSQL,
    PgBouncer, Valkey and Redis instances is read-only: never print a password, token or
    connection string, never run `FLUSH*`, `CONFIG SET` or any write against them, and never
    treat discovery as permission to reuse them.
-9. **Ask before you change anything outside the checkout** (proxy configuration, directories
+8. **Ask before you change anything outside the checkout** (proxy configuration, directories
    on other disks, `daemon.json`, firewall, DNS, systemd units) **and before you start
    containers.**
 
@@ -245,7 +241,7 @@ Present the plan before you write anything. Cover:
   provisioning steps; otherwise the plan uses dedicated instances.
 - **Changes outside the checkout:** each one listed separately, each needing a yes.
 - **Expectations:** the first load runs for hours to about two days on the reference hardware,
-  longer on a small or emulated host.
+  longer on a small host.
 
 ### 4. Write the configuration
 
@@ -257,7 +253,7 @@ Inside the checkout:
    - `APP_BASE_URL`: the public origin of Explore, as users reach it (the proxied `https://`
      URL behind a proxy). Password-reset emails link to it. `just deploy` fills in a LAN
      default only when this is unset.
-   - `DATA_BIND_ADDRESS=127.0.0.1` (hard rule 5).
+   - `DATA_BIND_ADDRESS=127.0.0.1` (hard rule 4).
    - `WEB_BIND_ADDRESS=127.0.0.1` whenever a reverse proxy fronts the web services, so the raw
      ports stay off the LAN.
    - `*_HOST_PORT` remaps for any port that collides.
@@ -307,7 +303,7 @@ just deploy --no-wait
 ```
 
 Use `--no-wait` because the full run waits about two days for the import and would block your
-session. Add `--yes` on arm64 only after the user agrees (hard rule 4). Handle the exit code:
+session. Handle the exit code:
 
 - `0`: phase 1 is running. Go to step 6.
 - `3`: a host check or the override check stopped before anything started. Read the `[stop]`
@@ -384,7 +380,7 @@ Upgrades bring new reviewed digests and Compose changes. The untracked override,
    other line (`APP_BASE_URL`, bind addresses, port remaps, `COMPOSE_PROFILES`, the Neo4j
    sizing) is kept byte for byte. It keeps `.env.<timestamp>.bak` and reports what changed.
    Don't pass `--force` on an upgrade: it regenerates from the template and drops those values.
-   The reviewed PostgreSQL image is v19.0.0. A bundled PostgreSQL that holds 18 data needs the
+   The reviewed PostgreSQL image is v19.0.2. A bundled PostgreSQL that holds 18 data needs the
    checkout's `docs/postgres-upgrade.md` first, with the user's approval: `just deploy` stops with
    exit 3 until then. Don't run `docker compose up` in that state, which has no such check.
 4. `just deploy --no-wait`. On a loaded deployment it only brings the stack up to date, and it

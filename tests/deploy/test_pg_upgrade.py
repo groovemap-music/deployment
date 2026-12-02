@@ -68,10 +68,10 @@ EXTENSIONS_19 = ["pg_stat_statements 1.13 1.13", "pg_trgm 1.6 1.6", "vector 0.8.
 
 def test_only_the_two_reviewed_images_by_digest() -> None:
     assert upgrade.PG18.reference.endswith("@sha256:7887f0365c4c36f007bd9238e69051483ed1617fc93f1e2b672b2cccdb10ae10")
-    assert upgrade.PG19.reference.endswith("@sha256:50ccd5ec793f379be274e447de3aa2adaa0a958249f00182d3bafddc74c40c0f")
+    assert upgrade.PG19.reference.endswith("@sha256:254193c0b0eff66cce5c0327b8afd7427d7a20034c23238d581ba3009756bf72")
     for image in (upgrade.PG18, upgrade.PG19):
         assert image.reference.startswith("ghcr.io/groovemap-music/postgres@sha256:")
-    # v19.0.0 is the reviewed pin; v18.6.1, the upgrade's source and rollback, stays in the release log.
+    # v19.0.2 is the reviewed pin; v18.6.1, the upgrade's source and rollback, stays in the release log.
     maintenance = (ROOT / "docs" / "maintenance.md").read_text()
     assert upgrade.PG18.reference.split("@")[1] in maintenance
     assert images.RELEASED_IMAGE_DIGESTS["POSTGRES_IMAGE"] == upgrade.PG19.reference.split(":")[-1]
@@ -297,7 +297,7 @@ def test_extension_findings() -> None:
     versions, findings = upgrade.extension_findings(EXTENSIONS_19, ["pg_stat_statements", "pg_trgm", "vector"])
     assert findings == [] and versions == {"pg_stat_statements": "1.13", "pg_trgm": "1.6", "vector": "0.8.7"}
     _, stale = upgrade.extension_findings(["pg_stat_statements 1.12 1.13", "vector 0.8.7 0.8.7"], ["pg_stat_statements", "vector", "pg_trgm"])
-    assert "extension pg_stat_statements is at 1.12, but the v19.0.0 image ships 1.13" in stale
+    assert "extension pg_stat_statements is at 1.12, but the v19.0.2 image ships 1.13" in stale
     assert "extension pg_trgm was installed on 18 and is missing on 19" in stale
     _, missing = upgrade.extension_findings(["pg_trgm 1.6 1.6"], ["pg_trgm", "vector", "pg_stat_statements"])
     assert "extension vector was installed on 18 and is missing on 19" in missing

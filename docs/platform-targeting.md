@@ -6,10 +6,13 @@ architecture each container runs on.
 
 ## Internal GrooveMap images
 
-Each source repository builds and publishes its own image. The released internal images currently target
-`linux/amd64`. When promoting a release, resolve the GHCR manifest digest for the environment's architecture (see
-[Promote a service release](maintenance.md#promote-a-service-release)), and re-resolve it for any platform other than
-the one the release workflow published.
+Each source repository builds and publishes its own image as a multi-arch index listing `linux/amd64` and
+`linux/arm64`, so an arm64 homelab runs the whole stack natively. `RELEASED_IMAGE_DIGESTS` pins each release's
+**index digest**, never a per-platform manifest digest: a per-platform digest runs on that platform only.
+`scripts/check-images.py` records the platforms each pinned index lists (`RELEASED_IMAGE_PLATFORMS`) and refuses a
+pin whose index lacks `linux/amd64` or `linux/arm64`. When promoting a release, resolve the index digest and verify its
+platforms (see [Promote a service release](maintenance.md#promote-a-service-release)). An override may not pin a
+`platform` on any service.
 
 ## Third-party images
 
@@ -24,18 +27,11 @@ binary segfaulted at startup on an arm64 engine.
 
 ## Disposable smoke stacks
 
-On a workstation whose architecture differs from the released images (for example Apple silicon), the smoke overlays
-pin only the internal application services to their released platform, so Docker emulates them while the broker,
-stores, and cache stay host-native:
-
-| Overlay | Internal-service platform |
-| --- | --- |
-| `docker-compose.smoke.yml` (`just smoke-infra`, `just smoke-released`) | `linux/amd64` |
-| `docker-compose.media-smoke.yml` (`just smoke-media`) | `SMOKE_MEDIA_SERVICE_PLATFORM`, default `linux/amd64` |
-| `docker-compose.erasure-smoke.yml` (`just smoke-erasure`) | `SMOKE_ERASURE_SERVICE_PLATFORM`, default `linux/amd64` |
-| `docker-compose.released-fixture-smoke.yml` (`just smoke-released-fixture`) | `SMOKE_RELEASED_FIXTURE_SERVICE_PLATFORM`, default `linux/amd64` |
-
-Set the variable to the architecture an environment actually promotes.
+No smoke overlay (`docker-compose.smoke.yml`, `docker-compose.media-smoke.yml`, `docker-compose.erasure-smoke.yml`,
+`docker-compose.released-fixture-smoke.yml`) names a platform, and `DOCKER_DEFAULT_PLATFORM` must be unset: every
+service runs the host's native architecture. The one exception is `docker-compose.pg-upgrade-smoke.yml`
+(`just smoke-pg-upgrade`), whose postgres stays `linux/amd64` because the rehearsal upgrades from `postgres` v18.6.1,
+which is published for that platform only.
 
 ## Validation toolchain
 

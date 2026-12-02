@@ -58,7 +58,7 @@ Options:
   --admin-email EMAIL   create the first admin with this email (asks for the password)
   -p, --project-name N  Compose project name (default: COMPOSE_PROJECT_NAME or this directory)
   --interval SECONDS    seconds between import status checks while waiting (default 300)
-  -y, --yes             go ahead under amd64 emulation on an arm64 host without asking
+  -y, --yes             accepted for compatibility; deploy no longer asks anything on arm64
   --force               go ahead even below the memory and disk minimums
   -h, --help            show this help
 

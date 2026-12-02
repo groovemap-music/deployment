@@ -805,6 +805,24 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def assert_extractor_succeeded(output: str) -> None:
+    """Refuse an extractor run that logged an error, so a failed run cannot pass on stale or missing data."""
+    errors = []
+    for line in output.splitlines():
+        if not line.startswith("{"):
+            continue
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(record, dict) and str(record.get("level", "")).lower() in ("error", "critical"):
+            errors.append(str(record.get("event", line)))
+    if errors:
+        raise SmokeError(f"the extractor logged {len(errors)} error(s): {errors[0]}")
+    if not output.strip():
+        raise SmokeError("the extractor produced no output, so its completion cannot be asserted")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Publish the fixture events, wait for both stores, and report every assertion."""
     args = parse_args(argv)
@@ -826,8 +844,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not isinstance(discogs.get("media"), dict):
             raise SmokeError("packaged extractor fixture data event carries no canonical media block")
 
+        # `compose run --no-deps` skips the data-volume-init one-shot that production orders before the
+        # extractor, and the extractor's nocopy volume is root-owned until it has run (uid 1000 then
+        # gets EACCES). Run it first, as production does, and require it to have handed the volumes over.
+        init_output = stack.compose_run("data-volume-init", timeout=args.timeout)
+        if "re-owned" not in init_output:
+            raise SmokeError("data-volume-init did not report handing over the data volumes")
         print(f"running {args.extractor_service} against its packaged v1 local manifest")
-        stack.compose_run(args.extractor_service, timeout=args.timeout)
+        assert_extractor_succeeded(stack.compose_run(args.extractor_service, timeout=args.timeout))
         results = wait_for(discogs_probes(stack, discogs), time.monotonic() + args.timeout)
         print(render(results))
         return exit_code(results)

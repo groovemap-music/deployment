@@ -184,9 +184,9 @@ The following groups are interpolated by the executable stack:
 | `BRAINZTABLEINATOR_MEMORY_LIMIT`, `BRAINZGRAPHINATOR_MEMORY_LIMIT` | Production overlay hard caps on the MusicBrainz SQL and graph loaders. Default `1g` each: the first load on lux (2026-11-07, 164 samples) peaked at 160 MiB and 136 MiB, so that is about 6x and 7x headroom. Each sets both `mem_limit` and `memswap_limit`, so the container cannot spill into swap. `0` removes the cap. Set them here, not with `docker update`, which a recreate drops |
 | `EXTERNAL_POSTGRES_HOST`, `EXTERNAL_POSTGRES_PORT`, `EXTERNAL_POSTGRES_DATABASE`, `EXTERNAL_VALKEY_HOST`, `EXTERNAL_VALKEY_PORT`, `EXTERNAL_VALKEY_DB`, `EXTERNAL_VALKEY_KEY_PREFIX` | External-store overlays only, selected by `GROOVEMAP_POSTGRES` and `GROOVEMAP_VALKEY`; see [External PostgreSQL and Valkey](#external-postgresql-and-valkey) |
 | `GM_EXTRACTION_RULES_FILE` | Optional host path for the Discogs extraction rules mounted by the infrastructure-smoke overlay (`docker-compose.smoke.yml`) |
-| `SMOKE_MEDIA_API_PORT`, `SMOKE_MEDIA_RABBITMQ_PORT`, `SMOKE_MEDIA_SERVICE_PLATFORM`, `SMOKE_MEDIA_SUBNET` | Isolated media-smoke settings only |
-| `SMOKE_ERASURE_API_PORT`, `SMOKE_ERASURE_SERVICE_PLATFORM`, `SMOKE_ERASURE_SUBNET` | Isolated erasure-smoke settings only |
-| `SMOKE_RELEASED_FIXTURE_RABBITMQ_PORT`, `SMOKE_RELEASED_FIXTURE_SERVICE_PLATFORM`, `SMOKE_RELEASED_FIXTURE_SUBNET` | Isolated released-fixture-smoke settings only |
+| `SMOKE_MEDIA_API_PORT`, `SMOKE_MEDIA_RABBITMQ_PORT`, `SMOKE_MEDIA_SUBNET` | Isolated media-smoke settings only |
+| `SMOKE_ERASURE_API_PORT`, `SMOKE_ERASURE_SUBNET` | Isolated erasure-smoke settings only |
+| `SMOKE_RELEASED_FIXTURE_RABBITMQ_PORT`, `SMOKE_RELEASED_FIXTURE_SUBNET` | Isolated released-fixture-smoke settings only |
 
 ### Loader seen-list modes
 

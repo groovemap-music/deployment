@@ -107,7 +107,6 @@ def test_skill_states_the_hard_rules_verbatim() -> None:
         "Never start the MusicBrainz profile before the gate reports complete.",
         "Never use image tags or `latest`.",
         "Never deploy the base file alone as production.",
-        "GrooveMap's images are linux/amd64 only.",
         "Don't publish data-tier ports to the LAN or the internet.",
         "Keep `secrets/` and `.env` out of git.",
         "Never edit tracked files",
@@ -115,7 +114,8 @@ def test_skill_states_the_hard_rules_verbatim() -> None:
         "Existing deployments keep MusicBrainz.",
     ):
         assert rule in body, rule
-    assert "gm-automation-2ik" in body
+    assert "amd64 only" not in _skill_text(), "the images are multi-arch; the skill must not describe them as amd64 only"
+    assert "emulation" not in _skill_text()
     assert "-f docker-compose.yml -f docker-compose.prod.yml" in body
 
 

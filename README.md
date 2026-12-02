@@ -25,7 +25,7 @@ bash scripts/deploy.sh
 
 The script checks the host, creates `.env` and `secrets/`, starts the stack, waits for the
 Discogs import (hours to about two days), then starts MusicBrainz and prints your URLs. It is
-safe to interrupt and re-run. The images are `linux/amd64` only, and the operations console
+safe to interrupt and re-run. The images are multi-arch (`linux/amd64` and `linux/arm64`) and run natively on either, and the operations console
 needs HTTPS in front of it to sign in.
 
 Prefer to have an AI agent fit GrooveMap into your reverse proxy, storage and ports? In

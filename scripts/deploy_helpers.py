@@ -133,7 +133,7 @@ DATA_TIER = ("postgres", "neo4j", "rabbitmq", "valkey", "victoria-metrics", "vic
 OVERRIDE_FIXED = (
     ("image", "images come only from the reviewed digests in .env (`just env-init`), never a tag or `latest`"),
     ("build", "the stack runs the released images; it never builds them"),
-    ("platform", "GrooveMap's images are linux/amd64 only"),
+    ("platform", "GrooveMap's images are multi-arch indexes: every engine pulls its native build, so nothing may pin a platform"),
     ("container_name", "just deploy finds the stack by its groovemap-* container names"),
     ("profiles", "only just deploy turns on the musicbrainz profile, once the Discogs import gate reports complete"),
 )
@@ -393,7 +393,7 @@ def project_name(explicit: str | None, env_values: Mapping[str, str], environ: M
 
 @dataclass(frozen=True)
 class Finding:
-    """One preflight result. `level` is ok, warn, confirm (needs a yes) or stop."""
+    """One preflight result. `level` is ok, warn, confirm (a note to read) or stop."""
 
     level: str
     message: str
@@ -423,23 +423,18 @@ def check_compose(version: str | None) -> Finding:
     return Finding("ok", f"Docker Compose {version.strip().removeprefix('v')}")
 
 
-def check_architecture(arch: str, desktop: bool, amd64_emulation: bool | None) -> Finding:
-    if arch in ("x86_64", "amd64"):
-        return Finding("ok", f"CPU architecture {arch}")
-    message = (
-        f"This Docker host is {arch or 'an unknown architecture'}, but GrooveMap's own images are built for linux/amd64 only. "
-        "They will run under emulation, which works but is much slower: expect the Discogs import to take several times longer."
+SUPPORTED_ARCHITECTURES = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
+
+
+def check_architecture(arch: str) -> Finding:
+    """GrooveMap's images are multi-arch indexes (linux/amd64 and linux/arm64): both run natively."""
+    if arch in SUPPORTED_ARCHITECTURES:
+        return Finding("ok", f"CPU architecture {arch} (GrooveMap's images run natively)")
+    return Finding(
+        "stop",
+        f"This Docker host is {arch or 'an unknown architecture'}, and GrooveMap's images are published for linux/amd64 and linux/arm64 only.",
+        "Run it on an amd64 or arm64 Docker host.",
     )
-    if desktop:
-        hint = "Docker Desktop emulates amd64 for you (turn on Rosetta in Settings > General for better speed)."
-    elif amd64_emulation:
-        hint = "amd64 emulation (binfmt) is registered on this host."
-    else:
-        hint = (
-            "Linux needs amd64 emulation registered first, for example: "
-            "docker run --privileged --rm tonistiigi/binfmt --install amd64 (or install qemu-user-static and binfmt-support)."
-        )
-    return Finding("confirm", message, hint)
 
 
 def check_memory(mem_bytes: int, mode: str, desktop: bool, available_bytes: int | None = None, source: str = "", existing: bool = False) -> Finding:
@@ -1168,8 +1163,6 @@ def musicbrainz_latch(
 POSTGRES_SERVICE = "postgres"
 POSTGRES_DEFAULT_PGDATA = "/var/lib/postgresql/data/pgdata"
 POSTGRES_UPGRADE_DOCS = "docs/postgres-upgrade.md"
-# Both groovemap-music/postgres releases are published for linux/amd64 only (scripts/pg_upgrade.py).
-POSTGRES_PLATFORM = "linux/amd64"
 # Long enough to pull the image first, which `up` would otherwise do a moment later.
 PG_VERSION_TIMEOUT_SECONDS = 900
 # $1 is the data directory inside the read-only mount. `ls` fails the probe when the directory cannot
@@ -1241,7 +1234,7 @@ def _mismatch(data_major: str, image_major: str, where: str, mode: str) -> Findi
         )
     else:
         way_out = (
-            f"Follow {POSTGRES_UPGRADE_DOCS}: `just pg-upgrade cutover{dev}` selects the PostgreSQL 19 copy with the v19.0.0 image, "
+            f"Follow {POSTGRES_UPGRADE_DOCS}: `just pg-upgrade cutover{dev}` selects the PostgreSQL 19 copy with the v19.0.2 image, "
             f"`just pg-upgrade rollback{dev}` the PostgreSQL 18 volume with v18.6.1. Both set POSTGRES_DATA_VOLUME and POSTGRES_IMAGE."
         )
     return Finding(
@@ -1282,7 +1275,7 @@ def postgres_data_finding(config: Mapping[str, Any] | None, docker: Docker, mode
 
     options = "readonly,volume-nocopy" if kind == "volume" else "readonly"
     probed = docker.run(
-        "run", "--rm", "--platform", POSTGRES_PLATFORM, "--network", "none", "--user", "0",
+        "run", "--rm", "--network", "none", "--user", "0",
         "--mount", f"type={kind},source={source},target=/data,{options}",
         "--entrypoint", "sh", image, "-euc", PG_VERSION_SCRIPT, "sh", f"/data/{location.directory}".rstrip("/"),
         timeout=PG_VERSION_TIMEOUT_SECONDS,
@@ -1396,15 +1389,6 @@ def available_memory(
 def local_engine(environ: Mapping[str, str]) -> bool:
     host = environ.get("DOCKER_HOST", "")
     return not host or host.startswith(("unix://", "npipe://"))
-
-
-def amd64_emulation_registered(binfmt: Path = Path("/proc/sys/fs/binfmt_misc")) -> bool | None:
-    if not binfmt.is_dir():
-        return None
-    try:
-        return any("x86_64" in entry.name or "rosetta" in entry.name for entry in binfmt.iterdir())
-    except OSError:
-        return None
 
 
 @dataclass(frozen=True)
@@ -1883,15 +1867,11 @@ def show(finding: Finding) -> None:
 def preflight(
     mode: str,
     *,
-    assume_yes: bool,
     force: bool,
     docker: Docker,
     environ: Mapping[str, str],
     env_values: Mapping[str, str],
     in_use: Callable[[str, int], bool] = port_in_use,
-    binfmt: Callable[[], bool | None] = amd64_emulation_registered,
-    interactive: bool = False,
-    ask: Callable[[str], str] = input,
     meminfo: Callable[[], int | None] = linux_mem_available,
     linux: bool | None = None,
 ) -> int:
@@ -1912,7 +1892,7 @@ def preflight(
     )
     running = bool(docker.groovemap_containers(all_states=False))
     findings = [
-        check_architecture(str(info.get("Architecture", "")), desktop, binfmt() if local else None),
+        check_architecture(str(info.get("Architecture", ""))),
         check_memory(total, mode, desktop, available, source, existing=running),
         *decision_findings(env_values, environ),
     ]
@@ -1933,13 +1913,6 @@ def preflight(
     if stops:
         print("\n--force given: going ahead below the minimums. Expect it to be slow, and it may run out of memory or disk.")
 
-    if any(finding.level == "confirm" for finding in findings) and not assume_yes:
-        if not interactive:
-            print("\nRe-run with --yes to go ahead under emulation.")
-            return 3
-        if ask("\nContinue under emulation? [y/N] ").strip().lower() not in ("y", "yes"):
-            print("Stopped; nothing was changed.")
-            return 3
     return 0
 
 
@@ -2170,7 +2143,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     commands = parser.add_subparsers(dest="command", required=True)
     check = commands.add_parser("preflight", help="check Docker, architecture, memory and ports; exit 0 to go ahead, 3 to stop")
     check.add_argument("--mode", choices=("prod", "dev"), default="prod")
-    check.add_argument("--yes", action="store_true", help="go ahead under amd64 emulation without asking")
+    check.add_argument("--yes", action="store_true", help="accepted for compatibility; deploy no longer asks anything on arm64")
     check.add_argument("--force", action="store_true", help="go ahead below the memory minimum")
     disk = commands.add_parser("disk-check", help="check free space on the filesystem behind each data volume; exit 0 to go ahead, 3 to stop")
     disk.add_argument(
@@ -2239,9 +2212,7 @@ def main(argv: Sequence[str] | None = None, docker: Docker | None = None, enviro
     environ = os.environ if environ is None else environ
     env_values = read_env(ENV_FILE)
     if args.command == "preflight":
-        return preflight(
-            args.mode, assume_yes=args.yes, force=args.force, docker=docker, environ=environ, env_values=env_values, interactive=sys.stdin.isatty()
-        )
+        return preflight(args.mode, force=args.force, docker=docker, environ=environ, env_values=env_values)
     if args.command == "disk-check":
         try:
             config = json.loads(args.rendered.read_text()) if args.rendered else None

@@ -163,7 +163,7 @@ Mocks and Compose renders missed every failure found installing GrooveMap on lux
 in `scripts/smoke_homelab.py`) rebuilds lux's shape on real Docker and checks it
 end to end, plus the negative cases that must fail closed.
 
-**What it builds**, on a Linux amd64 Docker host:
+**What it builds**, on a Linux Docker host (amd64 or arm64):
 
 - a "homelab" PostgreSQL 19 (`config/homelab-smoke/compose.yml`, the stack's own
   pinned image) in its own Compose project and bridge network, with a throwaway
@@ -258,7 +258,7 @@ runs the real Discogs extractor binary.
 | 7. Disabled-job interpolation | every render and `up` of the production stack with no `SOURCE_DUMP_*` set |
 | 8. Backup and recovery | `just recovery-manifest` exits 0 on the external-store deployment, and deploy's secret-change guard runs on every deploy |
 
-**Run it locally** on any Linux amd64 Docker host with `just`, `uv`, `python3`,
+**Run it locally** on any Linux Docker host with `just`, `uv`, `python3`,
 `openssl` and `git`: `just setup && just smoke-homelab`. Run it as the user whose
 UID the stack should use. It refuses to start where `groovemap-*` containers
 exist, because the stack's container names are fixed. It never touches another
@@ -266,8 +266,8 @@ Compose project. Optional settings: `SMOKE_HOMELAB_RUN` (unique suffix),
 `SMOKE_HOMELAB_SUBNET` (stack network, default `172.29.0.0/16`),
 `SMOKE_HOMELAB_EVIDENCE_DIR` (keeps the report and logs) and
 `SMOKE_HOMELAB_GATE_TIMEOUT` (seconds, default 600). It cannot run on Docker
-Desktop for macOS: bind-mount ownership and UIDs are not the host's, and the
-images are amd64 only.
+Desktop for macOS: bind-mount ownership and UIDs are not the host's. It runs on a
+Linux amd64 or arm64 host.
 
 **In CI**, the workflow runs on `main`, on bead branches (`wt/**`) and on pull
 requests that touch Compose files, `scripts/`, `config/`, `skills/`, the
@@ -374,7 +374,7 @@ import.
 a shared PostgreSQL holding neighbour databases, the Lux Compose file set, and a local stand-in for
 `data.discogs.com` serving a small dump. It populates the stack, resets it, re-ingests, rolls back,
 then resets again through `finish`, and writes `REPORT.json`. It runs on Linux or on an arm64 Mac
-under emulation, is removed by Compose label on every exit, and is never part of `just check` or CI.
+natively, is removed by Compose label on every exit, and is never part of `just check` or CI.
 `tests/deploy/test_catalog_reset.py` pins the tool's guards in `just check`.
 
 ## Live and performance checks
@@ -500,9 +500,8 @@ the broker's management API and the catalog API — keep it away from a running 
 **Knobs**, all optional and all environment variables: `SMOKE_MEDIA_PROJECT`,
 `SMOKE_MEDIA_ENV_FILE`, `SMOKE_MEDIA_RABBITMQ_PORT`, `SMOKE_MEDIA_API_PORT`,
 `SMOKE_MEDIA_TIMEOUT`,
-`SMOKE_MEDIA_SUBNET`, and `SMOKE_MEDIA_SERVICE_PLATFORM`. The last one matters when the
-workstation's architecture is not the one the internal images are published for; it applies
-only to those services, so the broker and both stores stay native.
+and `SMOKE_MEDIA_SUBNET`. Every image is a multi-arch index, so each service runs on the
+host's own architecture; no platform is named.
 
 ### The erasure and export assertion
 
@@ -564,9 +563,8 @@ from a running environment, the same isolation `just smoke-media` uses.
 
 **Knobs**, all optional and all environment variables: `SMOKE_ERASURE_PROJECT`,
 `SMOKE_ERASURE_ENV_FILE`, `SMOKE_ERASURE_API_PORT`, `SMOKE_ERASURE_TIMEOUT`,
-`SMOKE_ERASURE_SUBNET`, and `SMOKE_ERASURE_SERVICE_PLATFORM`. The last one matters when the
-workstation's architecture is not the one the internal images are published for; it applies
-only to the schema initializer and the API, so PostgreSQL, Neo4j, and Valkey stay native.
+and `SMOKE_ERASURE_SUBNET`. Every image is a multi-arch index, so each service runs on the
+host's own architecture; no platform is named.
 
 `just check` and CI never run `just smoke-erasure`: it starts containers and registers,
 exports and erases a throwaway account in its own disposable stack, so it requires the

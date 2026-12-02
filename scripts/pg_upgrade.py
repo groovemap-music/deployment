@@ -7,13 +7,13 @@ runs (this run's snapshot, then pg_upgrade, each start and stop the old server o
 start/stops write the server's own bookkeeping files (postmaster.pid, pg_control, WAL, the shutdown
 checkpoint, logs). Every step that only reads it mounts it read-only. `just smoke-pg-upgrade` checks
 that v18.6.1 restarts on it with the same catalog, row counts and probe. Only the two reviewed images run: v18.6.1 supplies the old binaries, which reach the
-v19.0.0 container through a scratch volume (`cp -a /usr/local`, no image build), and v19.0.0 runs
+v19.0.2 container through a scratch volume (`cp -a /usr/local`, no image build), and v19.0.2 runs
 initdb, pg_upgrade and the checks. The runbook is docs/postgres-upgrade.md.
 
     run       refuse unless it is safe, then snapshot the 18 cluster, pg_upgrade --check, pg_upgrade
               --copy, verify the 19 cluster against the snapshot, and re-run schema-init on it.
               --check-only stops after pg_upgrade --check and removes the new volume it made.
-    cutover   point .env at the new volume and the v19.0.0 image (then `just deploy`).
+    cutover   point .env at the new volume and the v19.0.2 image (then `just deploy`).
     rollback  point .env back at postgres_data and v18.6.1 (then `just deploy`). Writes made on 19
               after cutover are not in the 18 volume and are lost.
 
@@ -89,10 +89,13 @@ class Image:
 REPOSITORY = "ghcr.io/groovemap-music/postgres"
 # The two reviewed releases (docs/maintenance.md release log), by digest, never by tag.
 PG18 = Image("v18.6.1", f"{REPOSITORY}@sha256:7887f0365c4c36f007bd9238e69051483ed1617fc93f1e2b672b2cccdb10ae10", 18)  # gitleaks:allow
-PG19 = Image("v19.0.0", f"{REPOSITORY}@sha256:50ccd5ec793f379be274e447de3aa2adaa0a958249f00182d3bafddc74c40c0f", 19)  # gitleaks:allow
+PG19 = Image("v19.0.2", f"{REPOSITORY}@sha256:254193c0b0eff66cce5c0327b8afd7427d7a20034c23238d581ba3009756bf72", 19)  # gitleaks:allow
 TARGET_SERVER_VERSION = "19.0"
-# Both releases are published for linux/amd64 only. Naming it lets an arm64 engine with emulation run
-# them (a containerd image store refuses an amd64-only index otherwise); on amd64 it changes nothing.
+# v19.0.2 is a multi-arch index, but v18.6.1 (the release being upgraded from) is still linux/amd64 only
+# and pg_upgrade runs the old release's binaries inside the new release's container, so both must run as
+# the one platform the old release offers. Naming it lets an arm64 engine with emulation run the rehearsal
+# (a containerd image store refuses an amd64-only index otherwise); on amd64 it changes nothing. Drop it
+# when the upgrade source is a multi-arch release.
 PLATFORM = "linux/amd64"
 
 VOLUME_VARIABLE = "POSTGRES_DATA_VOLUME"
@@ -388,7 +391,7 @@ def extension_findings(lines: Sequence[str], source_extensions: Iterable[str]) -
         name, installed, default = [*line.split(), "", "", ""][:3]
         versions[name] = installed
         if installed != default:
-            findings.append(f"extension {name} is at {installed}, but the v19.0.0 image ships {default}")
+            findings.append(f"extension {name} is at {installed}, but the v19.0.2 image ships {default}")
     for name in sorted(set(source_extensions) - set(versions)):
         findings.append(f"extension {name} was installed on 18 and is missing on 19")
     return versions, findings
@@ -811,7 +814,7 @@ def verify(docker: Docker, current: Plan, before: Mapping[str, Any], report: Rep
 
 
 def schema_init(docker: Docker, stack: Stack) -> None:
-    """schema-init through Compose on the new volume and the v19.0.0 image, then postgres stopped again until cutover."""
+    """schema-init through Compose on the new volume and the v19.0.2 image, then postgres stopped again until cutover."""
     env = stack.env(**{VOLUME_VARIABLE: TARGET_VOLUME, IMAGE_VARIABLE: PG19.reference})
     try:
         docker.stream(*stack.compose("run", "--rm", SCHEMA_INIT), env=env, what="schema-init on the new volume")
@@ -981,7 +984,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     sub = parser.add_subparsers(dest="command", required=True)
     for name, helptext in (
         ("run", "check, snapshot, pg_upgrade --check and --copy into postgres19_data, verify, schema-init"),
-        ("cutover", "point .env at postgres19_data and v19.0.0"),
+        ("cutover", "point .env at postgres19_data and v19.0.2"),
         ("rollback", "point .env back at postgres_data and v18.6.1"),
     ):
         command = sub.add_parser(name, help=helptext)
