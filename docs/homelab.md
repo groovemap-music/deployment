@@ -26,9 +26,8 @@ nothing: the import keeps running in Docker, and running `bash scripts/deploy.sh
 `tmux` or `screen` anyway so you can watch it. If you use [mise](https://mise.jdx.dev/) and
 [just](https://just.systems/), both optional, `just deploy` runs the same script.
 
-Before you start, read these three notes:
+Before you start, read these two notes:
 
-- GrooveMap's images are `linux/amd64` only. See [Architecture support](#architecture-support).
 - Putting a reverse proxy with HTTPS in front is required to sign in to the operations console.
   See [Known limitations](#known-limitations).
 - Already running GrooveMap? See [Upgrading an existing deployment](#upgrading-an-existing-deployment).
@@ -146,10 +145,9 @@ with the sizes instead, and you check those yourself.
 
 ### Architecture support
 
-GrooveMap's own images are built for `linux/amd64` only. On an arm64 host they run under
-emulation, much more slowly, and the first load takes far longer. Deploy asks before going
-ahead (`-y`/`--yes` to skip the question); on Linux, amd64 binfmt emulation has to be
-registered first. Multi-arch images are tracked as gm-automation-2ik.
+GrooveMap's own images are multi-arch (`linux/amd64` and `linux/arm64`), so an arm64 host runs the
+whole stack natively, with no emulation and no question from deploy. Deploy stops on any other
+architecture.
 
 ## What `just deploy` does
 
@@ -318,7 +316,7 @@ just env-init      # or: python3 scripts/env-init.py
 just deploy        # or: bash scripts/deploy.sh
 ```
 
-> **PostgreSQL 19.** The reviewed `POSTGRES_IMAGE` is now v19.0.0, and `just env-init` writes it.
+> **PostgreSQL 19.** The reviewed `POSTGRES_IMAGE` is now v19.0.2, and `just env-init` writes it.
 > An install whose bundled PostgreSQL holds 18 data needs
 > [the PostgreSQL 18 to 19 upgrade](postgres-upgrade.md) in a maintenance window. Until then
 > `just deploy` stops with exit 3 before starting anything; `just pg-upgrade rollback` puts the
@@ -427,7 +425,7 @@ PostgreSQL:
 - **PostgreSQL 18 or newer** (the schema uses `uuidv7()`).
 - **pgvector on the server**: run `ghcr.io/groovemap-music/postgres`, built from
   [groovemap-music/postgres](https://github.com/groovemap-music/postgres), or an equivalent
-  PostgreSQL 18 or newer with pgvector. The image the dedicated stack runs is v19.0.0 (the official
+  PostgreSQL 18 or newer with pgvector. The image the dedicated stack runs is v19.0.2 (the official
   `postgres:19-alpine` plus pgvector); a PostgreSQL 18 data directory cannot start on it, so a
   server on PostgreSQL 18 runs the v18.6.1 release (`postgres:18-alpine` plus pgvector) until its
   administrator upgrades it. Keep the libc your data directory was initialised with: both releases

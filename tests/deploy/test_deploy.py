@@ -196,14 +196,15 @@ def test_engine_finding() -> None:
     assert "Docker Desktop" in helpers.check_engine({"ServerVersion": "29.5.2", "OperatingSystem": "Docker Desktop"}, "").message
 
 
-def test_arm64_needs_confirmation_and_says_how_to_emulate() -> None:
-    assert helpers.check_architecture("x86_64", desktop=False, amd64_emulation=None).level == "ok"
-    linux = helpers.check_architecture("aarch64", desktop=False, amd64_emulation=False)
-    assert linux.level == "confirm"
-    assert "linux/amd64 only" in linux.message
-    assert "binfmt" in linux.hint
-    assert "registered" in helpers.check_architecture("aarch64", desktop=False, amd64_emulation=True).hint
-    assert "Rosetta" in helpers.check_architecture("aarch64", desktop=True, amd64_emulation=None).hint
+def test_both_published_architectures_run_natively_and_others_stop() -> None:
+    for arch in ("x86_64", "amd64", "aarch64", "arm64"):
+        finding = helpers.check_architecture(arch)
+        assert finding.level == "ok", arch
+        assert "emulat" not in finding.message
+    unsupported = helpers.check_architecture("s390x")
+    assert unsupported.level == "stop"
+    assert "linux/amd64 and linux/arm64" in unsupported.message
+    assert helpers.check_architecture("").level == "stop"
 
 
 @pytest.mark.parametrize(
@@ -462,7 +463,7 @@ def test_override_may_add_proxy_networks_labels_storage_and_restart_policies() -
     [
         ("explore", {"image": "explore:latest"}, "never a tag or `latest`"),
         ("explore", {"build": {"context": "."}}, "never builds them"),
-        ("explore", {"platform": "linux/arm64"}, "linux/amd64 only"),
+        ("explore", {"platform": "linux/arm64"}, "nothing may pin a platform"),
         ("explore", {"container_name": "explore"}, "groovemap-* container names"),
         ("extractor-musicbrainz", {"profiles": []}, "import gate reports complete"),
         ("postgres", {"ports": [{"target": 5432, "published": "5432", "host_ip": "192.168.1.20"}]}, "DATA_BIND_ADDRESS"),
@@ -1029,13 +1030,6 @@ def test_published_ports_are_read_from_docker_ps() -> None:
     assert helpers.published_ports("groovemap-explore\t0.0.0.0:8006-8007->8006-8007/tcp, [::]:8006-8007->8006-8007/tcp") == {8006, 8007}
 
 
-def test_amd64_emulation_detection(tmp_path: Path) -> None:
-    assert helpers.amd64_emulation_registered(tmp_path / "absent") is None
-    assert helpers.amd64_emulation_registered(tmp_path) is False
-    (tmp_path / "qemu-x86_64").write_text("enabled")
-    assert helpers.amd64_emulation_registered(tmp_path) is True
-
-
 # --- preflight end to end, with Docker faked -------------------------------------------
 
 
@@ -1081,12 +1075,10 @@ class FakeRunner:
 
 def run_preflight(runner: FakeRunner, mode: str = "prod", **kwargs: Any) -> int:
     options: dict[str, Any] = {
-        "assume_yes": False,
         "force": False,
         "environ": {},
         "env_values": {},
         "in_use": lambda _address, _port: False,
-        "binfmt": lambda: False,
         # FakeRunner's Docker total is fixture data. Keep ordinary direct tests deterministic;
         # the available-memory cases below pass their own values explicitly.
         "linux": True,
@@ -1105,7 +1097,7 @@ def test_preflight_passes_a_ready_host(capsys: pytest.CaptureFixture[str]) -> No
 
 @pytest.mark.parametrize("runner", [FakeRunner(info={}), FakeRunner(compose=None)])
 def test_preflight_stops_without_working_docker(runner: FakeRunner, capsys: pytest.CaptureFixture[str]) -> None:
-    assert run_preflight(runner, force=True, assume_yes=True) == 3
+    assert run_preflight(runner, force=True) == 3
     assert "[stop]" in capsys.readouterr().out
 
 
@@ -1241,13 +1233,14 @@ def test_remote_engine_skips_the_local_port_probe(capsys: pytest.CaptureFixture[
     assert "remote" in capsys.readouterr().out
 
 
-def test_arm64_asks_or_needs_yes(capsys: pytest.CaptureFixture[str]) -> None:
+def test_arm64_runs_natively_with_no_question(capsys: pytest.CaptureFixture[str]) -> None:
     arm = FakeRunner(docker_info(Architecture="aarch64"))
-    assert run_preflight(arm) == 3
-    assert "--yes" in capsys.readouterr().out
-    assert run_preflight(arm, assume_yes=True) == 0
-    assert run_preflight(arm, interactive=True, ask=lambda _prompt: "y") == 0
-    assert run_preflight(arm, interactive=True, ask=lambda _prompt: "") == 3
+    assert run_preflight(arm) == 0
+    out = capsys.readouterr().out
+    assert "[ok  ] CPU architecture aarch64" in out
+    assert "--yes" not in out and "emulation" not in out
+    assert run_preflight(FakeRunner(docker_info(Architecture="s390x"))) == 3
+    assert "[stop]" in capsys.readouterr().out
 
 
 # --- endpoints and the command line ----------------------------------------------------
@@ -1311,7 +1304,7 @@ case "$*" in
   "ps -a --filter name=^groovemap- "*) printf '%s' "${FAKE_CONTAINERS:-}" ;;
   "volume ls "*) printf '%s' "${FAKE_VOLUMES:-}" ;;
   "volume inspect "*) [[ -n "${FAKE_PG_PROBE:-}" ]] || { echo "Error response from daemon: get $3: no such volume" >&2; exit 1; } ;;
-  "run --rm --platform linux/amd64 --network none --user 0 --mount "*) printf '%s' "${FAKE_PG_PROBE:-}" ;;
+  "run --rm --network none --user 0 --mount "*) printf '%s' "${FAKE_PG_PROBE:-}" ;;
   *"catalog-admin-setup --list") printf '%s' "${FAKE_ADMINS:-}" ;;
   *"-f docker-compose.override.yml --profile * config --format json") printf '%s' "${FAKE_RENDER_OVERRIDE:-$empty}" ;;
   *"exec -T postgres sh -c"* | *"run --rm --no-deps -T store-check-postgres sh -c"*) printf '%s' "${FAKE_LATCH:-}"; [[ -n "${FAKE_LATCH:-}" ]] || exit 1 ;;
@@ -1737,15 +1730,16 @@ def test_an_existing_admin_is_not_offered_again(deploy: Deploy) -> None:
     assert "An admin account already exists" in result.stdout
 
 
-def test_arm64_stops_before_changing_anything_unless_confirmed(deploy: Deploy) -> None:
+def test_arm64_deploys_without_a_confirmation(deploy: Deploy) -> None:
     arm = json.dumps(docker_info(Architecture="aarch64"))
-    result = deploy.run(FAKE_DOCKER_INFO=arm)
-    assert result.returncode == 3
-    assert "linux/amd64 only" in result.stdout
-    assert not (deploy.root / ".env").exists()
-    assert deploy.ups == []
-    assert deploy.run("--yes", "--no-wait", FAKE_DOCKER_INFO=arm).returncode == 0
+    result = deploy.run("--no-wait", FAKE_DOCKER_INFO=arm)
+    assert result.returncode == 0
+    assert "emulation" not in result.stdout
     assert deploy.ups
+    # --yes is still accepted, so an existing invocation keeps working.
+    assert deploy.run("--yes", "--no-wait", FAKE_DOCKER_INFO=arm).returncode == 0
+    unsupported = json.dumps(docker_info(Architecture="s390x"))
+    assert deploy.run(FAKE_DOCKER_INFO=unsupported).returncode == 3
 
 
 def test_deploy_stops_on_low_memory_unless_forced(deploy: Deploy) -> None:

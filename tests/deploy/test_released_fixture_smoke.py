@@ -17,7 +17,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 OVERLAY = ROOT / "docker-compose.released-fixture-smoke.yml"
 SCRIPT = ROOT / "scripts" / "smoke-released-fixture.sh"
-RELEASE_DIGEST = "aff3558504b8166ec8fb11a96b48eaee2754a57209b4b57a5f39603000dc74d9"
+RELEASE_DIGEST = "e10bac0a762f2d4068ddc1838dc1986cb6c442e2669c9688ce3e85796365ad68"
 FIXTURE_MANIFEST = "/usr/share/discogs-ingestion/contracts/extractor-smoke/v1/manifest.json"
 EXPECTED_EVENTS = "/usr/share/discogs-ingestion/contracts/extractor-smoke/v1/expected-events.ndjson"
 

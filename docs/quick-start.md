@@ -51,7 +51,7 @@ MusicBrainz keeps it.
 | `--admin-email EMAIL` | Create the first admin with this email (prompts for the password) |
 | `-p`, `--project-name NAME` | Compose project name |
 | `--interval SECONDS` | Seconds between import checks while waiting (default 300) |
-| `-y`, `--yes` | Go ahead under amd64 emulation on an arm64 host without asking |
+| `-y`, `--yes` | Accepted for compatibility; deploy no longer asks anything on arm64 |
 | `--force` | Go ahead below the memory and disk minimums |
 
 Exit codes: `0` done (or phase 1 started with `--no-wait`), `1` a step failed,
@@ -76,10 +76,9 @@ volumes relocated there; see [Hardware and sizing](homelab.md#hardware-and-sizin
 
 On an existing deployment the disk check only warns below 20 GB free. Every
 configured host port must be free (ports the stack already holds are fine), and
-Docker Engine with Compose v2 must be working. GrooveMap's own images are built
-for `linux/amd64` only; on an arm64 host they run under emulation, much more
-slowly, and deploy asks before going ahead (Linux needs amd64 binfmt emulation
-registered first).
+Docker Engine with Compose v2 must be working. GrooveMap's own images are
+multi-arch (`linux/amd64` and `linux/arm64`) and run natively on either; deploy stops
+on any other architecture.
 
 To see where an install stands without changing anything, run `just status` (or
 `python3 scripts/status.py`): services, the Discogs gate, the store and monitoring decisions

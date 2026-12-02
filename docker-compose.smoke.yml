@@ -7,24 +7,13 @@ services:
     ports: !override []
   postgres:
     ports: !override []
-    # groovemap-music/postgres is published for linux/amd64 only. Docker Desktop picks that manifest
-    # by itself on Apple silicon; a containerd image store (colima) needs the platform named.
-    platform: linux/amd64
   neo4j:
     ports: !override []
   valkey:
     ports: !override []
 
-  # Release images currently target linux/amd64. Keep the infrastructure
-  # images on the host-native architecture because their immutable digests
-  # are platform-specific, while Docker Desktop emulates the application
-  # containers on Apple silicon.
-  schema-init:
-    platform: linux/amd64
-  api:
-    platform: linux/amd64
+  # Every image is a multi-arch index, so each service runs on the host-native architecture.
   extractor-discogs:
-    platform: linux/amd64
     volumes: !override
       # Long syntax: Compose merges mounts by target, so a short entry here would drop `nocopy`.
       - type: volume
@@ -33,19 +22,3 @@ services:
         volume:
           nocopy: true
       - ${GM_EXTRACTION_RULES_FILE:-./config/extraction-rules.yaml}:/config/extraction-rules.yaml:ro
-  extractor-musicbrainz:
-    platform: linux/amd64
-  graphinator:
-    platform: linux/amd64
-  brainzgraphinator:
-    platform: linux/amd64
-  tableinator:
-    platform: linux/amd64
-  brainztableinator:
-    platform: linux/amd64
-  dashboard:
-    platform: linux/amd64
-  explore:
-    platform: linux/amd64
-  insights:
-    platform: linux/amd64

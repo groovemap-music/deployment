@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import runpy
 import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -213,3 +215,79 @@ def test_resilience_rehearsal_retains_recovery_and_stays_operator_only() -> None
     assert "resilience" not in check_line
     for workflow in (ROOT / ".github/workflows").glob("*.yml"):
         assert "test-database-resilience" not in workflow.read_text()
+
+
+def _index(*platforms: str) -> dict[str, Any]:
+    """The JSON of an OCI image index listing `platforms`, plus the attestation entry buildx adds."""
+    entries = [{"platform": {"os": p.split("/")[0], "architecture": p.split("/")[1]}} for p in platforms]
+    return {
+        "mediaType": "application/vnd.oci.image.index.v1+json",
+        "manifests": [*entries, {"platform": {"os": "unknown", "architecture": "unknown"}}],
+    }
+
+
+def test_every_reviewed_pin_is_recorded_as_a_multi_arch_index() -> None:
+    policy = image_policy()
+    assert set(policy["RELEASED_IMAGE_PLATFORMS"]) == set(policy["RELEASED_IMAGE_DIGESTS"])
+    for variable, platforms in policy["RELEASED_IMAGE_PLATFORMS"].items():
+        assert {"linux/amd64", "linux/arm64"} <= set(platforms), variable
+
+
+@pytest.mark.parametrize("recorded", [("linux/amd64",), ("linux/arm64",), (), ("linux/amd64", "linux/386")])
+def test_image_policy_refuses_a_pin_whose_index_lacks_a_required_platform(recorded: tuple[str, ...]) -> None:
+    policy = image_policy()
+    check = policy["check_declarations"]
+    platforms = check.__globals__["RELEASED_IMAGE_PLATFORMS"]
+    original = dict(platforms)
+    try:
+        platforms["CATALOG_API_IMAGE"] = recorded
+        with pytest.raises(AssertionError, match=r"CATALOG_API_IMAGE pin is not a multi-arch index"):
+            check()
+        del platforms["CATALOG_API_IMAGE"]
+        with pytest.raises(AssertionError, match="recorded index platforms"):
+            check()
+    finally:
+        platforms.clear()
+        platforms.update(original)
+
+
+def test_index_platforms_accepts_only_an_index_with_amd64_and_arm64() -> None:
+    index_platforms = image_policy()["index_platforms"]
+    assert index_platforms(_index("linux/amd64", "linux/arm64")) == ["linux/amd64", "linux/arm64"]
+    with pytest.raises(AssertionError, match="single-platform manifest"):
+        index_platforms({"schemaVersion": 2, "config": {}, "layers": []})
+    with pytest.raises(AssertionError, match="lacks linux/arm64"):
+        index_platforms(_index("linux/amd64"))
+    with pytest.raises(AssertionError, match="lacks linux/amd64"):
+        index_platforms(_index("linux/arm64"))
+    with pytest.raises(AssertionError, match="lacks linux/arm64"):
+        index_platforms(_index("linux/amd64", "linux/386"))
+    with pytest.raises(AssertionError, match="no platform"):
+        index_platforms({"manifests": [{"digest": "sha256:" + "0" * 64}]})
+
+
+def test_index_platforms_cli_reads_a_raw_index_from_stdin() -> None:
+    script = str(ROOT / "scripts/check-images.py")
+    good = subprocess.run(
+        [sys.executable, script, "--index-platforms"],
+        input=json.dumps(_index("linux/amd64", "linux/arm64")),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert good.returncode == 0 and good.stdout.split() == ["linux/amd64", "linux/arm64"]
+    bad = subprocess.run(
+        [sys.executable, script, "--index-platforms"], input=json.dumps(_index("linux/amd64")), capture_output=True, text=True, check=False
+    )
+    assert bad.returncode != 0
+
+
+def test_no_smoke_overlay_pins_or_defaults_a_platform() -> None:
+    """Every image is a multi-arch index, so a smoke runs natively; only the PostgreSQL 18 -> 19 rehearsal keeps its source's platform."""
+    overlays = sorted(ROOT.glob("docker-compose.*smoke*.yml"))
+    assert overlays
+    for overlay in overlays:
+        text = overlay.read_text()
+        assert "SERVICE_PLATFORM" not in text, overlay.name
+        pinned = re.findall(r"^\s+platform:\s*(\S+)", text, flags=re.MULTILINE)
+        assert pinned == (["linux/amd64"] if overlay.name == "docker-compose.pg-upgrade-smoke.yml" else []), overlay.name

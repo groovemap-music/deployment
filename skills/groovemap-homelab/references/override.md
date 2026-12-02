@@ -28,7 +28,7 @@ changes any of these on a GrooveMap service:
 | Key | Why |
 | --- | --- |
 | `image`, `build` | Images come only from the reviewed digests in `.env`, never a tag or `latest` |
-| `platform` | The images are linux/amd64 only |
+| `platform` | The images are multi-arch indexes: every engine pulls its native build, so nothing may pin a platform |
 | `container_name` | deploy finds the stack by its `groovemap-*` container names |
 | `profiles` | Only deploy turns on `musicbrainz`, after the import gate reports complete |
 | `ports`, `network_mode` on postgres, neo4j, rabbitmq, valkey, victoria-metrics, victoria-traces | Data-tier ports move only through `.env` bind addresses and `*_HOST_PORT` |

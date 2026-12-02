@@ -1,7 +1,7 @@
 # PostgreSQL 18 to 19 upgrade (dedicated stack)
 
 This runbook moves an existing dedicated-stack install from `groovemap-music/postgres` v18.6.1
-(PostgreSQL 18.6) to v19.0.0 (PostgreSQL 19.0). A PostgreSQL 19 server cannot start on a PostgreSQL 18
+(PostgreSQL 18.6) to v19.0.2 (PostgreSQL 19.0). A PostgreSQL 19 server cannot start on a PostgreSQL 18
 data directory, so the data directory has to be upgraded once, in a maintenance window.
 
 It applies when PostgreSQL is the stack's own container (`GROOVEMAP_POSTGRES` unset or `local`). An
@@ -18,15 +18,15 @@ v18.6.1: rolling back means pinning v18.6.1 again and attaching it. The rehearsa
 v18.6.1 restarts on the 18 volume after the upgrade with the same catalog, row counts and probe.
 `pg_dumpall` with the PostgreSQL 19
 client, restored into a new volume, is the fallback. Only the two reviewed images run, by digest
-(`ghcr.io/groovemap-music/postgres@sha256:7887f036…ae10` for v18.6.1, `@sha256:50ccd5ec…0c0f` for
-v19.0.0). The old binaries reach the v19.0.0 container through a scratch volume, filled with
+(`ghcr.io/groovemap-music/postgres@sha256:7887f036…ae10` for v18.6.1, `@sha256:254193c0…bf72` for
+v19.0.2). The old binaries reach the v19.0.2 container through a scratch volume, filled with
 `cp -a /usr/local` from v18.6.1. No image is built, published or added as a build context. The same
 layout carried a PostgreSQL 18 data directory across in groovemap-music/postgres PR #7
 (`collation-proof.sh`): text order, index order, amcheck, pgvector rows and HNSW results were identical.
 
 ## The check `just deploy` makes
 
-The reviewed `POSTGRES_IMAGE` is v19.0.0, and `just env-init` writes it into an existing `.env`.
+The reviewed `POSTGRES_IMAGE` is v19.0.2, and `just env-init` writes it into an existing `.env`.
 Before it starts anything, `just deploy` renders the stack (`POSTGRES_DATA_VOLUME` and the override
 applied) and compares the major of the `postgres` image in that render (the image's `PG_MAJOR`) with
 the `PG_VERSION` of the data directory it mounts. It reads the volume, or the directory a relocated
@@ -48,7 +48,7 @@ down until the image or the volume is put back. So between `just env-init` and t
 `docker compose stop` and `start`, as the steps below do, never `up`. To keep the stack on
 PostgreSQL 18 for longer, run `just pg-upgrade rollback` (add `--dev` on the development stack): it
 sets `POSTGRES_DATA_VOLUME=postgres_data` and the v18.6.1 `POSTGRES_IMAGE`. `just env-init` moves
-the image to v19.0.0 again each time you run it. `just pg-upgrade run` does not depend on the image
+the image to v19.0.2 again each time you run it. `just pg-upgrade run` does not depend on the image
 `.env` names: it runs the two reviewed digests itself.
 
 The check judges only the volume the stack selects. It does not notice that you selected an empty
@@ -63,7 +63,7 @@ one while the other holds your data, so leave `POSTGRES_DATA_VOLUME` to `cutover
 
 `POSTGRES_DATA_VOLUME` in `.env` selects the volume that `postgres` mounts. Unset, it is
 `postgres_data`. Compose renders only these two values and creates only the volume `postgres` mounts.
-`just pg-upgrade cutover` sets `POSTGRES_DATA_VOLUME=postgres19_data` and the v19.0.0 `POSTGRES_IMAGE`.
+`just pg-upgrade cutover` sets `POSTGRES_DATA_VOLUME=postgres19_data` and the v19.0.2 `POSTGRES_IMAGE`.
 `just pg-upgrade rollback` puts both back. The external-PostgreSQL overlay mounts neither volume, and
 `just deploy` refuses to switch a project to an external server while either volume exists.
 
@@ -134,7 +134,7 @@ one, so plan for 2 × 252 GB in that period.
 3. **The image pins.** `just status` shows the running `postgres` image. It must be v18.6.1. An
    older 18 image is upgraded to v18.6.1 first: set its digest, from the
    [release log](maintenance.md#promotion-of-postgres-v1861-2026-11-09), as `POSTGRES_IMAGE` after
-   `just env-init`, which writes v19.0.0, and then deploy.
+   `just env-init`, which writes v19.0.2, and then deploy.
 4. **Optional dry run.** In a short stop, `just pg-upgrade run --check-only --backup-record <file>`
    runs every refusal and `pg_upgrade --check`, copies nothing, and removes the empty volume it made.
 
@@ -158,13 +158,13 @@ stack, add `--dev` to every `just pg-upgrade` command.
    Pause anything outside Compose that writes to it (Cronduit's similar-artists job, the monthly
    embeddings run).
 3. **Back up and record it** (`docs/maintenance.md`, Backups and restore drills). The dump below also
-   serves the fallback. It uses the PostgreSQL 19 client, run from the v19.0.0 image on the stack's
+   serves the fallback. It uses the PostgreSQL 19 client, run from the v19.0.2 image on the stack's
    network, with the password read from the secret file inside the container:
 
    ```bash
    docker run --rm --network <project>_groovemap \
      -v "$PWD/secrets/postgres_password.txt:/run/secrets/pw:ro" --entrypoint sh \
-     ghcr.io/groovemap-music/postgres@sha256:50ccd5ec793f379be274e447de3aa2adaa0a958249f00182d3bafddc74c40c0f \
+     ghcr.io/groovemap-music/postgres@sha256:254193c0b0eff66cce5c0327b8afd7427d7a20034c23238d581ba3009756bf72 \
      -c 'PGPASSWORD="$(cat /run/secrets/pw)" exec pg_dumpall -h postgres -U "$0"' "$(cat secrets/postgres_username.txt)" \
      | gzip > /backups/groovemap-pg18-$(date -u +%Y%m%dT%H%MZ).sql.gz
    sha256sum /backups/groovemap-pg18-*.sql.gz
@@ -175,7 +175,7 @@ stack, add `--dev` to every `just pg-upgrade` command.
    that writes to PostgreSQL:
 
    ```text
-   tool: pg_dumpall (PostgreSQL 19.0 client, postgres v19.0.0 image)
+   tool: pg_dumpall (PostgreSQL 19.0 client, postgres v19.0.2 image)
    timestamp: 2026-12-01T02:30:00Z
    size: 41 GB
    checksum: sha256:<the sha256sum above>
@@ -194,7 +194,7 @@ stack, add `--dev` to every `just pg-upgrade` command.
      the 18 cluster's encoding, locale provider, locales, checksum setting and install user. Then
      `pg_upgrade --check`, and only if that passes, `pg_upgrade --copy`. `pg_hba.conf`,
      `pg_ident.conf` and `postgresql.auto.conf` are carried over.
-   - It starts v19.0.0 on the new volume with no network and verifies: the server is 19.0;
+   - It starts v19.0.2 on the new volume with no network and verifies: the server is 19.0;
      `update_extensions.sql` (when pg_upgrade writes one) has run and every extension, `vector` and
      `pg_stat_statements` included, is at the version the image ships; `vacuumdb --all
      --analyze-in-stages --missing-stats-only` has rebuilt the planner statistics pg_upgrade did not
@@ -202,13 +202,13 @@ stack, add `--dev` to every `just pg-upgrade` command.
      the snapshot (the Discogs tables and the `musicbrainz` schema among them); and amcheck's
      `bt_index_parent_check(index, heapallindexed => true)` is clean on every B-tree index. The run
      prints how long amcheck took.
-   - Last, it runs `schema-init` through Compose on the new volume and the v19.0.0 image (this
+   - Last, it runs `schema-init` through Compose on the new volume and the v19.0.2 image (this
      starts neo4j and the collector if they are stopped), then stops `postgres` again.
    - A failure after the copy (exit 1) leaves the user data in the 18 volume unmodified and `.env` pointing at it. The
      message names the new volume to inspect and remove before a retry. Never run the
      `delete_old_cluster.sh` that pg_upgrade leaves in the new volume.
 6. **Cut over:** `just pg-upgrade cutover`, then `just deploy`. Check with `just status` (postgres on
-   v19.0.0, healthy) and `docker compose ... exec postgres psql -U <user> -d groovemap -c 'SHOW server_version'`.
+   v19.0.2, healthy) and `docker compose ... exec postgres psql -U <user> -d groovemap -c 'SHOW server_version'`.
    Resume the jobs you paused in step 2.
 7. **Afterwards.** Keep the 18 volume (see below). Take a fresh backup of the 19 cluster once the
    stack is back. The rehearsal records that one written row is lost on rollback; every write after
@@ -270,7 +270,7 @@ same rollback applies.
    stack's settings:
 
    ```bash
-   POSTGRES_DATA_VOLUME=postgres19_data POSTGRES_IMAGE=ghcr.io/groovemap-music/postgres@sha256:50ccd5ec793f379be274e447de3aa2adaa0a958249f00182d3bafddc74c40c0f \
+   POSTGRES_DATA_VOLUME=postgres19_data POSTGRES_IMAGE=ghcr.io/groovemap-music/postgres@sha256:254193c0b0eff66cce5c0327b8afd7427d7a20034c23238d581ba3009756bf72 \
      docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps --wait postgres
    ```
 

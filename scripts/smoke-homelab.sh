@@ -3,7 +3,7 @@
 # negative cases that must fail closed. Mocks and Compose renders missed every failure found
 # installing GrooveMap on lux (gm-deployment-zg3x); this starts the real containers instead.
 #
-# What it builds, on any Linux amd64 Docker host:
+# What it builds, on any Linux Docker host (amd64 or arm64):
 #   - a "homelab" PostgreSQL 19 (config/homelab-smoke/compose.yml, its own Compose project and
 #     bridge network) with a throwaway CA and a server certificate for homelab-postgres, and
 #     GrooveMap's role, database and pg_trgm provisioned by its admin with docs/homelab.md's SQL
@@ -157,8 +157,6 @@ if [[ -n "$GRAPH_LOADER_IMAGE" ]]; then
   [[ "$GRAPH_LOADER_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$GRAPH_LOADER_REVISION" =~ ^[0-9a-f]{40}$ ]] || die "a graph candidate needs its expected OCI version and full source revision"
 fi
 docker compose version >/dev/null 2>&1 || die "the docker compose plugin is not installed"
-arch="$(docker info --format '{{.Architecture}}')"
-[[ "$arch" == x86_64 ]] || die "the GrooveMap images are linux/amd64 only and this engine is $arch; run it on an amd64 host"
 existing="$(docker ps -a --filter name=^groovemap- --format '{{.Names}} (project {{.Label "com.docker.compose.project"}})')"
 if [[ -n "$existing" ]]; then
   die "this Docker host already has groovemap-* containers, and the stack's container names are fixed, so the smoke would collide with them:

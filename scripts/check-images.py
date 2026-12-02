@@ -69,42 +69,50 @@ IMAGE_OWNERS = {
     "POSTGRES_IMAGE": "postgres",
 }
 
-# Image variable -> the manifest digest of the release this deployment has reviewed. The
+# Image variable -> the multi-arch INDEX digest of the release this deployment has reviewed (never a
+# per-platform manifest digest). The
 # released-stack smoke (`just smoke-released`) refuses an operator env file that promotes
 # anything else. `.env.example` and `config/validation.env` deliberately stay on
 # placeholder and syntax-only digests, so these are the only real digests in the tree.
 RELEASED_IMAGE_DIGESTS = {
-    "DATABASE_SCHEMA_IMAGE": "57a31631cc672bc38c2879c2992bf7aace22b070e0659c2c2a4f68417c75f092",  # database-schema v0.16.1  gitleaks:allow
-    "CATALOG_API_IMAGE": "17a085b04de1a00859158058f5f905ef109ba5caa6c3e80667e010adf6988ac0",  # catalog-api v0.16.1  gitleaks:allow
-    "DISCOGS_INGESTION_IMAGE": "aff3558504b8166ec8fb11a96b48eaee2754a57209b4b57a5f39603000dc74d9",  # discogs-ingestion v0.4.1  gitleaks:allow
-    "MUSICBRAINZ_INGESTION_IMAGE": "b3f03785faa03b0d445b74a3ab31f82d842bc0e739500b2021ac515fcf6a712c",  # musicbrainz-ingestion v0.4.1  gitleaks:allow
-    "DISCOGS_GRAPH_ENRICHER_IMAGE": "911f549dc4b39c8ca55388be8efcd4f813122fb7c7fcdada026339e0dbd35f3d",  # discogs-graph-enricher v0.9.0  gitleaks:allow
-    "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "f382c6d1497fb598948876acb310ec355f98d99fbffe5820582e30df6d0c5329",  # musicbrainz-graph-enricher v0.5.0  gitleaks:allow
-    "DISCOGS_SQL_LOADER_IMAGE": "64e18ea3554d5e3c944a59fd73397c6f5d0d2bb6ad821e939e0a3f5965b9f491",  # discogs-sql-loader v0.6.0  gitleaks:allow
-    "MUSICBRAINZ_SQL_LOADER_IMAGE": "aadae1176b8137ad638cb9e5fc97a99919b46df5c6bfe5c9112fe7904bf08bd1",  # musicbrainz-sql-loader v0.8.0  gitleaks:allow
-    "OPERATIONS_CONSOLE_IMAGE": "9d1601c44decb380434b21dbd2f1bb9dbb3b715396158754f669c4877b66f234",  # operations-console v0.4.0  gitleaks:allow
-    "GRAPH_EXPLORER_IMAGE": "f73ad3fa6493dd8dc9244195a6ab59f3498189dd948e1c4dcedccf52876217b4",  # graph-explorer v0.8.1  gitleaks:allow
-    "ANALYTICS_ENGINE_IMAGE": "11e2d7810f74bd4dbab33ba126b7f77f930064600c9aad14dc62349a3d6d9fa9",  # analytics-engine v0.10.0  gitleaks:allow
-    "POSTGRES_IMAGE": "50ccd5ec793f379be274e447de3aa2adaa0a958249f00182d3bafddc74c40c0f",  # postgres v19.0.0  gitleaks:allow
+    "DATABASE_SCHEMA_IMAGE": "9d045eb387ad4e1cd93b161e50516196d05cb6192c0096ff207b00d237010d4a",  # database-schema v0.17.0  gitleaks:allow
+    "CATALOG_API_IMAGE": "71f0f3ec674033c6faee3dd2d3e504607e7e0b172e1fffd061e908468504b613",  # catalog-api v0.17.0  gitleaks:allow
+    "DISCOGS_INGESTION_IMAGE": "e10bac0a762f2d4068ddc1838dc1986cb6c442e2669c9688ce3e85796365ad68",  # discogs-ingestion v0.4.2  gitleaks:allow
+    "MUSICBRAINZ_INGESTION_IMAGE": "d8600dafda02fe9e48f8b8e83507d353e1a53dcaef4a48f277b9ef72db40c602",  # musicbrainz-ingestion v0.5.0  gitleaks:allow
+    "DISCOGS_GRAPH_ENRICHER_IMAGE": "e6e97883144e538d1b9d9557f07c50a1bd89a15e48971daef178059f48814ea3",  # discogs-graph-enricher v0.10.0  gitleaks:allow
+    "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "9db0a51847cdaf4fd0d94d3366dcd185a2ab0d7ff058e3c9bd88789d1f1c5e4f",  # musicbrainz-graph-enricher v0.6.0  gitleaks:allow
+    "DISCOGS_SQL_LOADER_IMAGE": "5ba8f9041b886ce75027a94c9e1a70556ecd1da920eebf9149b11ecd3006ea7a",  # discogs-sql-loader v0.7.0  gitleaks:allow
+    "MUSICBRAINZ_SQL_LOADER_IMAGE": "177bb633af8dafe4d16c710332fba3a15d34f2fba10046220c7357eb9311b691",  # musicbrainz-sql-loader v0.8.1  gitleaks:allow
+    "OPERATIONS_CONSOLE_IMAGE": "461c8516b6fd34eccb3151611ca65a4e70c26a5eec3c6ce883a049429aa97fc2",  # operations-console v0.5.0  gitleaks:allow
+    "GRAPH_EXPLORER_IMAGE": "1befdb317687bb4d25e9e00973fda628bfe8d29f2ec0c0f92837277a88da5d21",  # graph-explorer v0.9.0  gitleaks:allow
+    "ANALYTICS_ENGINE_IMAGE": "47b45a39c3f655e62fc1bfd0cbee39ee3673de11b8aa580b06210f01457801ce",  # analytics-engine v0.11.0  gitleaks:allow
+    "POSTGRES_IMAGE": "254193c0b0eff66cce5c0327b8afd7427d7a20034c23238d581ba3009756bf72",  # postgres v19.0.2  gitleaks:allow
 }
 
 # Image variable -> the release RELEASED_IMAGE_DIGESTS pins, as written in the comment beside each
 # digest (tests keep the two in step). The capability floors below are judged against these.
 RELEASED_IMAGE_VERSIONS = {
-    "DATABASE_SCHEMA_IMAGE": "0.16.1",
-    "CATALOG_API_IMAGE": "0.16.1",
-    "DISCOGS_INGESTION_IMAGE": "0.4.1",
-    "MUSICBRAINZ_INGESTION_IMAGE": "0.4.1",
-    "DISCOGS_GRAPH_ENRICHER_IMAGE": "0.9.0",
-    "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "0.5.0",
-    "DISCOGS_SQL_LOADER_IMAGE": "0.6.0",
-    "MUSICBRAINZ_SQL_LOADER_IMAGE": "0.8.0",
-    "OPERATIONS_CONSOLE_IMAGE": "0.4.0",
-    "GRAPH_EXPLORER_IMAGE": "0.8.1",
-    "ANALYTICS_ENGINE_IMAGE": "0.10.0",
+    "DATABASE_SCHEMA_IMAGE": "0.17.0",
+    "CATALOG_API_IMAGE": "0.17.0",
+    "DISCOGS_INGESTION_IMAGE": "0.4.2",
+    "MUSICBRAINZ_INGESTION_IMAGE": "0.5.0",
+    "DISCOGS_GRAPH_ENRICHER_IMAGE": "0.10.0",
+    "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "0.6.0",
+    "DISCOGS_SQL_LOADER_IMAGE": "0.7.0",
+    "MUSICBRAINZ_SQL_LOADER_IMAGE": "0.8.1",
+    "OPERATIONS_CONSOLE_IMAGE": "0.5.0",
+    "GRAPH_EXPLORER_IMAGE": "0.9.0",
+    "ANALYTICS_ENGINE_IMAGE": "0.11.0",
     # MAJOR.MINOR is the PostgreSQL release; the last number is groovemap-music/postgres's own revision.
-    "POSTGRES_IMAGE": "19.0.0",
+    "POSTGRES_IMAGE": "19.0.2",
 }
+
+# The platforms a release's index lists, as read from the index at promotion (see
+# docs/maintenance.md, "Promote a service release"). A pin is only reviewable when its index lists
+# both of these, so an arm64 host runs the whole stack natively. check_declarations fails closed
+# on any variable whose recorded platforms miss one.
+REQUIRED_PLATFORMS = ("linux/amd64", "linux/arm64")
+RELEASED_IMAGE_PLATFORMS = dict.fromkeys(RELEASED_IMAGE_DIGESTS, REQUIRED_PLATFORMS)
 
 # The digest a release is recorded with before it is published. check_declarations refuses it.
 UNPUBLISHED_DIGEST = "0" * 64
@@ -244,6 +252,10 @@ def check_declarations() -> None:
     assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in RELEASED_IMAGE_DIGESTS.values()), (
         "a reviewed release digest must be a full manifest digest"
     )
+    assert set(RELEASED_IMAGE_PLATFORMS) == set(RELEASED_IMAGE_DIGESTS), "every reviewed release digest needs its recorded index platforms"
+    for variable, platforms in RELEASED_IMAGE_PLATFORMS.items():
+        missing = [platform for platform in REQUIRED_PLATFORMS if platform not in platforms]
+        assert not missing, f"{variable} pin is not a multi-arch index: its recorded platforms lack {', '.join(missing)}"
     unpinned = sorted(variable for variable, digest in RELEASED_IMAGE_DIGESTS.items() if digest == UNPUBLISHED_DIGEST)
     assert not unpinned, f"replace the placeholder digest with the reviewed published digest for: {', '.join(unpinned)}"
     assert set(RELEASED_IMAGE_VERSIONS) == set(RELEASED_IMAGE_DIGESTS), "every reviewed release digest needs its version"
@@ -268,6 +280,28 @@ def check_declarations() -> None:
     assert all(
         repository and "@" not in repository and ":" not in repository.rsplit("/", 1)[-1] for repository in THIRD_PARTY_REPOSITORIES.values()
     ), "a reviewed third-party repository is a bare name, with no tag or digest"
+
+
+def index_platforms(manifest: Mapping[str, Any]) -> list[str]:
+    """The platforms an OCI image index or Docker manifest list lists; fails closed on anything else.
+
+    `manifest` is the raw JSON of a pin (`docker buildx imagetools inspect --raw <ref>@sha256:...`).
+    A single-platform image manifest has no `manifests` list and is refused, as is an index whose
+    entries lack a platform. Attestation entries (`unknown/unknown`) are not platforms.
+    """
+    entries = manifest.get("manifests")
+    assert isinstance(entries, list) and entries, "the pin is a single-platform manifest, not a multi-arch index"
+    platforms = []
+    for entry in entries:
+        platform = entry.get("platform") or {}
+        os_name, architecture = platform.get("os"), platform.get("architecture")
+        assert os_name and architecture, "an index entry has no platform"
+        if os_name == "unknown" and architecture == "unknown":
+            continue
+        platforms.append(f"{os_name}/{architecture}")
+    missing = [required for required in REQUIRED_PLATFORMS if required not in platforms]
+    assert not missing, f"the index lists {', '.join(platforms) or 'no platforms'} and lacks {', '.join(missing)}"
+    return platforms
 
 
 def version_key(version: str) -> tuple[int, ...]:
@@ -379,7 +413,10 @@ def released_digest_lines() -> str:
 
 
 if __name__ == "__main__":
-    if "--released-digests" in sys.argv[1:]:
+    if "--index-platforms" in sys.argv[1:]:
+        # Promotion step: docker buildx imagetools inspect --raw ghcr.io/...@sha256:<digest> | check-images.py --index-platforms
+        print("\n".join(index_platforms(json.load(sys.stdin))))
+    elif "--released-digests" in sys.argv[1:]:
         print(released_digest_lines())
     else:
         check_repository()

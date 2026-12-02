@@ -16,8 +16,8 @@ docker context show; echo "${DOCKER_HOST:-local}"
 docker info --format 'arch={{.Architecture}} mem={{.MemTotal}} cpus={{.NCPU}} root={{.DockerRootDir}} os={{.OperatingSystem}}'
 ```
 
-- `arch` other than `x86_64` means GrooveMap runs under amd64 emulation (hard rule 4).
-  `just deploy` checks for binfmt emulation on Linux and explains how to register it.
+- `arch` is `x86_64` or `aarch64`: GrooveMap's images are multi-arch and run natively on both.
+  `just deploy` stops on any other architecture.
 - `mem` is what Docker can use (on Docker Desktop, the VM's share). Production needs 16 GB and
   recommends 32 GB.
 - `os` containing `Docker Desktop` means the data lives in the VM's disk image, so free space on

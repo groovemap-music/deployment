@@ -55,7 +55,6 @@ SMOKE_SERVICES = (
     "api",
 )
 
-PLATFORM_PINNED_SERVICES = ("schema-init", "api")
 
 USER_ID = "3f1d2c4a-0000-4000-8000-00000000abcd"
 SUBJECT_ID = "9a8b7c6d-0000-4000-8000-0000000012ef"
@@ -757,8 +756,7 @@ def test_overlay_isolates_the_run_from_an_operator_environment() -> None:
     overlay_subnet = overlay["networks"]["groovemap"]["ipam"]["config"][0]["subnet"]
     assert base_subnet not in overlay_subnet, "the disposable run must not ask for the base stack's subnet"
 
-    for name in PLATFORM_PINNED_SERVICES:
-        assert services[name]["platform"] == "${SMOKE_ERASURE_SERVICE_PLATFORM:-linux/amd64}"
+    assert not [name for name, service in services.items() if "platform" in service], "the images are multi-arch: no service pins a platform"
 
 
 def test_the_overlay_does_not_reuse_another_disposable_run_s_subnet_or_port() -> None:
