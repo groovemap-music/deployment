@@ -57,7 +57,10 @@ SQL_LOADER_IMAGE="${SMOKE_HOMELAB_SQL_LOADER_IMAGE:-}"
 GRAPH_LOADER_IMAGE="${SMOKE_HOMELAB_GRAPH_LOADER_IMAGE:-}"
 GRAPH_LOADER_VERSION="${SMOKE_HOMELAB_GRAPH_LOADER_VERSION:-}"
 GRAPH_LOADER_REVISION="${SMOKE_HOMELAB_GRAPH_LOADER_REVISION:-}"
-FIXTURE_MANIFEST=/usr/share/discogs-ingestion/contracts/extractor-smoke/v1/manifest.json
+FIXTURE_DIR=/usr/share/discogs-ingestion/contracts/extractor-smoke/v1
+# One packaged manifest per type; together they are one complete dump (stamp 20000101).
+FIXTURE_TYPES=(releases artists labels masters)
+fixture_manifest() { if [[ "$1" == releases ]]; then echo "$FIXTURE_DIR/manifest.json"; else echo "$FIXTURE_DIR/manifest-$1.json"; fi; }
 LABEL=com.docker.compose.project
 STARTED=$SECONDS
 
@@ -655,20 +658,31 @@ until [[ "$(health)" == healthy ]] || ((SECONDS > deadline)); do sleep 5; done
 
 # --- the Discogs fixture ---------------------------------------------------------------
 
-# The released extractor image packages a one-record Discogs dump. Run once, it publishes the
-# record and extraction_complete to all four exchanges; the real loaders record their latches and
-# the SQL loader runs its derived-relation pass. No latch row is written by the smoke itself.
+# The released extractor image packages four one-record manifests, one per Discogs type, that form
+# one complete dump. Each run extracts only its own type, so each broadcasts extraction_complete to
+# only that type's exchange: a single-type run must not purge the other types' rows. The gate
+# requires all four signals, so the four runs together are what completes the import; the real
+# loaders record their latches and the SQL loader runs its derived-relation pass. No latch row is
+# written by the smoke itself.
 # FAILURE_COOLDOWN_SECS=0 (smoke only; the production default is untouched): the extractor sleeps
 # that long after a failure before exiting 1, which would otherwise outlast timeout 600 and hide
 # its real error behind exit 124.
-say "Running the reviewed Discogs extractor once against its packaged fixture"
-status=0
-timeout 600 env -u COMPOSE_FILE -u COMPOSE_PROFILES docker compose run --rm --no-deps -T --entrypoint discogs-ingestion \
-  -e FAILURE_COOLDOWN_SECS=0 -e LOCAL_MANIFEST="$FIXTURE_MANIFEST" extractor-discogs >"$EVIDENCE/fixture.log" 2>&1 || status=$?
-((status == 0)) || fail "the Discogs fixture extraction exited $status (see fixture.log)"
-grep -qF "Extraction complete message sent to all 4 exchanges" "$EVIDENCE/fixture.log" ||
-  fail "the fixture extraction did not broadcast extraction_complete (see fixture.log)"
-pass "fixture: the reviewed extractor published its packaged dump and extraction_complete to all four exchanges"
+say "Running the reviewed Discogs extractor once per type against its packaged four-type fixture"
+for type in "${FIXTURE_TYPES[@]}"; do
+  status=0
+  timeout 600 env -u COMPOSE_FILE -u COMPOSE_PROFILES docker compose run --rm --no-deps -T --entrypoint discogs-ingestion \
+    -e FAILURE_COOLDOWN_SECS=0 -e LOCAL_MANIFEST="$(fixture_manifest "$type")" extractor-discogs >"$EVIDENCE/fixture-$type.log" 2>&1 || status=$?
+  ((status == 0)) || fail "the Discogs $type fixture extraction exited $status (see fixture-$type.log)"
+  # Scoped completion: the run finished exactly its own type's file, and its one
+  # extraction_complete went to exactly one exchange (that type's).
+  grep -qF "File processing complete for $type!" "$EVIDENCE/fixture-$type.log" ||
+    fail "the $type fixture run did not finish the $type file (see fixture-$type.log)"
+  grep -qF "Finished files: {\"discogs_20000101_$type.xml.gz\"}" "$EVIDENCE/fixture-$type.log" ||
+    fail "the $type fixture run finished files other than discogs_20000101_$type.xml.gz (see fixture-$type.log)"
+  grep -qF "Extraction complete message sent to all 1 exchanges (version: 20000101)" "$EVIDENCE/fixture-$type.log" ||
+    fail "the $type fixture run did not send extraction_complete to exactly one exchange (see fixture-$type.log)"
+  pass "fixture ($type): the reviewed extractor published its packaged $type dump and extraction_complete for $type only"
+done
 
 # A gate that never completes blocks phase 2 but not the remaining negative case: it is recorded,
 # phase 2 is skipped, and the run still fails at the end.
@@ -685,7 +699,7 @@ if ((status != 0)); then
     "tableinator image $SQL_LOADER_IMAGE logged 'Received extraction_complete' $received time(s); inspect gate-complete.log and logs/groovemap-tableinator.log for the failing latch or refresh"
   record "SKIP phase 2: it needs the gate at 0"
 else
-  pass "gate (uv off PATH): exit 0 once both loaders signalled all four types and the refresh was stamped"
+  pass "gate (uv off PATH): exit 0 once both loaders signalled all four types (one scoped signal per run) and the refresh was stamped"
   status_report gate-complete "Discogs gate: COMPLETE (exit 0)" "phase 1 finished"
 
   # --- phase 2 -------------------------------------------------------------------------

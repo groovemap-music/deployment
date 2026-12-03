@@ -290,7 +290,7 @@ Queues are named `{exchange_prefix}-{consumer}-{entity}` (for example
 
 - `data` — Individual records with SHA256 hash
 - `file_complete` — Sent per data type when a file finishes processing
-- `extraction_complete` — Sent once to all 4 exchanges after all files finish, carrying `started_at` timestamp and per-type record counts
+- `extraction_complete` — Sent after a run finishes, only to the exchanges of the data types that run extracted (a full dump covers all four; a run that extracted one type signals only that type), carrying `started_at` timestamp and per-type record counts. It is scoped so that a single-type run cannot make a consumer purge the other types' rows' stale data. The deployment gate requires all four types' signals before the import counts as complete
 
 ```json
 {

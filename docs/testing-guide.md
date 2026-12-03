@@ -214,10 +214,14 @@ end to end, plus the negative cases that must fail closed.
    MusicBrainz container. Its store check, which every `docker compose up` runs
    again, must count the stack's own connections against the 60-connection
    limits as GrooveMap's.
-6. The reviewed `discogs-ingestion` image runs once against the one-record dump
+6. The reviewed `discogs-ingestion` image runs once per type against the four one-record dumps
    it packages (`LOCAL_MANIFEST`, see
-   [the released fixture](#live-and-performance-checks)). It publishes the record
-   and `extraction_complete` to all four exchanges. The real loaders then record
+   [the released fixture](#live-and-performance-checks)). The image packages one
+   manifest per type (releases, artists, labels, masters), which together form one
+   dump, and the smoke runs all four against the shared data volume. Each run
+   publishes its own record and `extraction_complete` to its own type's exchange
+   only, because a single-type run must not purge the other types; the smoke asserts
+   that for every run. The gate still requires all four types' signals. The real loaders then record
    their latches and the SQL loader stamps its refresh. The smoke never writes a
    latch row itself.
 7. The gate reaches 0, `just status` shows phase 1 finished, and re-running deploy
