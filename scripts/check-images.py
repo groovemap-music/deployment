@@ -77,7 +77,7 @@ IMAGE_OWNERS = {
 RELEASED_IMAGE_DIGESTS = {
     "DATABASE_SCHEMA_IMAGE": "9d045eb387ad4e1cd93b161e50516196d05cb6192c0096ff207b00d237010d4a",  # database-schema v0.17.0  gitleaks:allow
     "CATALOG_API_IMAGE": "71f0f3ec674033c6faee3dd2d3e504607e7e0b172e1fffd061e908468504b613",  # catalog-api v0.17.0  gitleaks:allow
-    "DISCOGS_INGESTION_IMAGE": "e10bac0a762f2d4068ddc1838dc1986cb6c442e2669c9688ce3e85796365ad68",  # discogs-ingestion v0.4.2  gitleaks:allow
+    "DISCOGS_INGESTION_IMAGE": "73bb0c86c85ecb95c03c1531810ef2c5162be0d24f738009094d1b87de4c56bd",  # discogs-ingestion v0.5.0  gitleaks:allow
     "MUSICBRAINZ_INGESTION_IMAGE": "d8600dafda02fe9e48f8b8e83507d353e1a53dcaef4a48f277b9ef72db40c602",  # musicbrainz-ingestion v0.5.0  gitleaks:allow
     "DISCOGS_GRAPH_ENRICHER_IMAGE": "e6e97883144e538d1b9d9557f07c50a1bd89a15e48971daef178059f48814ea3",  # discogs-graph-enricher v0.10.0  gitleaks:allow
     "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "9db0a51847cdaf4fd0d94d3366dcd185a2ab0d7ff058e3c9bd88789d1f1c5e4f",  # musicbrainz-graph-enricher v0.6.0  gitleaks:allow
@@ -94,7 +94,7 @@ RELEASED_IMAGE_DIGESTS = {
 RELEASED_IMAGE_VERSIONS = {
     "DATABASE_SCHEMA_IMAGE": "0.17.0",
     "CATALOG_API_IMAGE": "0.17.0",
-    "DISCOGS_INGESTION_IMAGE": "0.4.2",
+    "DISCOGS_INGESTION_IMAGE": "0.5.0",
     "MUSICBRAINZ_INGESTION_IMAGE": "0.5.0",
     "DISCOGS_GRAPH_ENRICHER_IMAGE": "0.10.0",
     "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "0.6.0",

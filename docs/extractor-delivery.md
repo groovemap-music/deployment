@@ -57,9 +57,10 @@ For both actual provider digests, establish:
    never overwrite the real marker or run the fixture against the real dump root.
 
 The existing Discogs packaged `LOCAL_MANIFEST` lane covers `data` and `file_complete`,
-with timestamp-only normalization. Its packaged expected stream omits run-level
-`extraction_complete`; the actual one-shot processing function can emit that broadcast
-to all Discogs data types. Capture and assert the actual completion frames rather than
+with timestamp-only normalization. Its packaged expected streams omit run-level
+`extraction_complete`; a one-shot run emits that broadcast only for the data types it
+extracted (v0.5.0 packages one manifest per type, so four runs form one complete dump),
+which keeps a single-type run from purging the other types. Capture and assert the actual completion frames rather than
 assuming the expected fixture stream lists every frame. The packaged lane does not
 prove MusicBrainz extraction or exact legacy consumers. Add those isolated proofs before
 recording their categories as passed. MusicBrainz needs an isolated synthetic dump
