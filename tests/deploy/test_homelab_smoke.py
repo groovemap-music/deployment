@@ -615,3 +615,65 @@ def test_the_smoke_sizes_the_similar_artists_job_to_the_host() -> None:
     script = (ROOT / "scripts" / "smoke-homelab.sh").read_text()
     assert 'set_env SIMILAR_ARTISTS_THREADS "$(python3 -c' in script
     assert "min(8," in script
+
+
+# --- the Discogs fixture's completion events (scripts/smoke-homelab.sh, "the Discogs fixture") ---
+# Trimmed from the v0.5.0 extractor's real output on homelab smoke run 47056070005: a banner line
+# and the three completion events. The extractor's log is JSON, so the file list is escaped in
+# the raw text and only the decoded event matches the script's expectations.
+
+V050_BANNER = "  discogs-ingestion"
+V050_PROCESSING = (
+    '{"environment":"production","event":"🎉 File processing complete for releases! Total records processed: 1",'
+    '"level":"info","lineno":467,"logger":"extractor::message_queue","service":"discogs-ingestion",'
+    '"span":{"entity":"releases","name":"extract","otel.kind":"internal","otel.name":"extract discogs releases","source":"discogs"},'
+    '"spans":[{"entity":"releases","name":"extract","otel.kind":"internal","otel.name":"extract discogs releases","source":"discogs"}],'
+    '"timestamp":"2026-12-03T07:21:27.298850Z"}'
+)
+V050_FINISHED = (
+    '{"environment":"production","event":"🎉 All processing complete! Finished files: {\\"discogs_20000101_releases.xml.gz\\"}",'
+    '"level":"info","lineno":378,"logger":"extractor::discogs","service":"discogs-ingestion","timestamp":"2026-12-03T07:21:27.305294Z"}'
+)
+V050_SENT = (
+    '{"environment":"production","event":"🏁 Extraction complete message sent to all 1 exchanges (version: 20000101)",'
+    '"level":"info","lineno":493,"logger":"extractor::message_queue","service":"discogs-ingestion","timestamp":"2026-12-03T07:21:27.326223Z"}'
+)
+
+
+def _fixture_run(*lines: str) -> str:
+    return "\n".join([V050_BANNER, *lines, "Container gm-homelab-smoke-1-extractor-discogs-run-x Created"]) + "\n"
+
+
+def _fixture_ok(text: str, fixture_type: str = "releases") -> bool:
+    return all(finding.ok for finding in smoke.fixture_completion(text, fixture_type))
+
+
+def test_the_real_v050_fixture_log_passes_the_completion_checks() -> None:
+    decoded = '🎉 All processing complete! Finished files: {"discogs_20000101_releases.xml.gz"}'
+    assert smoke.decoded_events(V050_FINISHED) == [decoded]
+    assert _fixture_ok(_fixture_run(V050_PROCESSING, V050_FINISHED, V050_SENT))
+
+
+def test_a_wrong_file_in_finished_files_fails_the_completion_checks() -> None:
+    wrong = V050_FINISHED.replace("discogs_20000101_releases", "discogs_20000101_artists")
+    findings = smoke.fixture_completion(_fixture_run(V050_PROCESSING, wrong, V050_SENT), "releases")
+    assert [finding.ok for finding in findings] == [True, False, True]
+    assert "finished exactly discogs_20000101_releases.xml.gz" in findings[1].text
+
+
+def test_two_exchanges_fail_the_completion_checks() -> None:
+    two = V050_SENT.replace("sent to all 1 exchanges", "sent to all 2 exchanges")
+    findings = smoke.fixture_completion(_fixture_run(V050_PROCESSING, V050_FINISHED, two), "releases")
+    assert [finding.ok for finding in findings] == [True, True, False]
+
+
+def test_the_checks_are_scoped_to_the_run_type() -> None:
+    # The same log is not a completion for another type: the file list and the processing event name releases.
+    assert not _fixture_ok(_fixture_run(V050_PROCESSING, V050_FINISHED, V050_SENT), "artists")
+
+
+def test_the_script_checks_fixture_completion_through_the_decoding_helper() -> None:
+    text = SCRIPT.read_text()
+    assert 'helper fixture-check "$EVIDENCE/fixture-$type.log" "$type"' in text
+    assert 'grep -qF "Finished files' not in text
+    assert 'grep -qF "Extraction complete' not in text

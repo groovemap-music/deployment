@@ -68,8 +68,9 @@ WORK="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gm-homelab-smoke.XXXXXX")"
 STACK="$WORK/stack"
 TLS="$WORK/tls"
 EVIDENCE="${SMOKE_HOMELAB_EVIDENCE_DIR:-$WORK/evidence}"
-REPORT="$EVIDENCE/report.txt"
 mkdir -p "$EVIDENCE"
+EVIDENCE="$(cd "$EVIDENCE" && pwd)" # absolute: helper runs from $ROOT and reads these logs
+REPORT="$EVIDENCE/report.txt"
 : >"$REPORT"
 
 say() { printf '\n==> %s\n' "$*"; }
@@ -674,13 +675,10 @@ for type in "${FIXTURE_TYPES[@]}"; do
     -e FAILURE_COOLDOWN_SECS=0 -e LOCAL_MANIFEST="$(fixture_manifest "$type")" extractor-discogs >"$EVIDENCE/fixture-$type.log" 2>&1 || status=$?
   ((status == 0)) || fail "the Discogs $type fixture extraction exited $status (see fixture-$type.log)"
   # Scoped completion: the run finished exactly its own type's file, and its one
-  # extraction_complete went to exactly one exchange (that type's).
-  grep -qF "File processing complete for $type!" "$EVIDENCE/fixture-$type.log" ||
-    fail "the $type fixture run did not finish the $type file (see fixture-$type.log)"
-  grep -qF "Finished files: {\"discogs_20000101_$type.xml.gz\"}" "$EVIDENCE/fixture-$type.log" ||
-    fail "the $type fixture run finished files other than discogs_20000101_$type.xml.gz (see fixture-$type.log)"
-  grep -qF "Extraction complete message sent to all 1 exchanges (version: 20000101)" "$EVIDENCE/fixture-$type.log" ||
-    fail "the $type fixture run did not send extraction_complete to exactly one exchange (see fixture-$type.log)"
+  # extraction_complete went to exactly one exchange (that type's). The extractor logs JSON, so
+  # the helper decodes each line's event before matching; raw grep never sees the unescaped quotes.
+  checks="$(helper fixture-check "$EVIDENCE/fixture-$type.log" "$type")" ||
+    fail "the $type fixture run failed its completion checks (see fixture-$type.log): $checks"
   pass "fixture ($type): the reviewed extractor published its packaged $type dump and extraction_complete for $type only"
 done
 

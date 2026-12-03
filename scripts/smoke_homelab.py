@@ -432,6 +432,52 @@ def check_secrets(directory: Path, uid: int) -> list[Finding]:
     return findings
 
 
+# --- the Discogs fixture's completion events -------------------------------------------
+
+# The extractor writes one JSON object per log line, so its messages are JSON-escaped in the raw
+# text (`Finished files: {\"discogs_....xml.gz\"}`). The checks decode each line and match the
+# decoded `event` text instead; non-JSON lines (the banner, Compose's progress) are not events.
+FINISHED_FILES = re.compile(r"Finished files: \{([^{}]*)\}\s*$")
+EXCHANGES_SENT = re.compile(r"Extraction complete message sent to all (\d+) exchanges \(version: ([^)]*)\)")
+
+
+def decoded_events(text: str) -> list[str]:
+    events: list[str] = []
+    for line in text.splitlines():
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict) and isinstance(record.get("event"), str):
+            events.append(record["event"])
+    return events
+
+
+def fixture_completion(text: str, fixture_type: str, version: str = "20000101") -> list[Finding]:
+    """One Discogs fixture run finished exactly its own file, sent one extraction_complete to one exchange."""
+    events = decoded_events(text)
+    processing = [event for event in events if f"File processing complete for {fixture_type}!" in event]
+    finished = [match for event in events if (match := FINISHED_FILES.search(event))]
+    sent = [match for event in events if (match := EXCHANGES_SENT.search(event))]
+    own_file = f"discogs_{version}_{fixture_type}.xml.gz"
+    files = re.findall(r'"([^"]*)"', finished[0].group(1)) if len(finished) == 1 else []
+    return [
+        Finding(
+            len(processing) == 1,
+            f"the {fixture_type} run finished the {fixture_type} file (File processing complete for {fixture_type}!: {len(processing)} event(s))",
+        ),
+        Finding(
+            len(finished) == 1 and files == [own_file],
+            f"the {fixture_type} run finished exactly {own_file} (Finished files: {files if len(finished) == 1 else f'{len(finished)} events'})",
+        ),
+        Finding(
+            len(sent) == 1 and sent[0].group(1) == "1" and sent[0].group(2) == version,
+            f"extraction_complete went to exactly one exchange at version {version} "
+            f"(Extraction complete message sent: {[match.groups() for match in sent]})",
+        ),
+    ]
+
+
 # --- command line ----------------------------------------------------------------------
 
 
@@ -478,6 +524,9 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     up.add_argument("answer", type=Path)
     up.add_argument("--job", action="append", required=True)
     commands.add_parser("console-probe", help="print the Python the console container runs to read its own probes")
+    fixture = commands.add_parser("fixture-check", help="one Discogs fixture run's completion events, decoded from its JSON log lines")
+    fixture.add_argument("log", type=Path)
+    fixture.add_argument("type", choices=("releases", "artists", "labels", "masters"))
     secrets = commands.add_parser("check-secrets", help="secrets/ 0700, every file 0600, owned by the deploying user")
     secrets.add_argument("directory", type=Path)
     secrets.add_argument("--uid", type=int, required=True)
@@ -510,6 +559,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.command == "check-console":
             return _report(check_console(_load_json(args.rows) or []))
+        if args.command == "fixture-check":
+            return _report(fixture_completion(args.log.read_text(), args.type))
         if args.command == "check-up":
             return _report(check_up(_load_json(args.answer) or {}, args.job))
         rendered = _load_json(args.rendered) or {}
