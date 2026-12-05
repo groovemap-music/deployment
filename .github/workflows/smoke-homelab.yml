@@ -159,17 +159,44 @@ jobs:
           # The pinned tools live under the runner's home; let the operator reach them, read-only.
           dir="$(dirname "$(command -v just)")"
           while [[ "$dir" != / ]]; do sudo chmod o+x "$dir"; dir="$(dirname "$dir")"; done
+          # The operator's session is built from nothing but what a login provides (HOME, USER,
+          # LOGNAME, LANG, PATH), never from the runner's job environment. The runner's
+          # XDG_RUNTIME_DIR (/run/user/<runner uid>) and its other RUNNER_*, GITHUB_* and ACTIONS_*
+          # variables belong to the runner, not to an operator who logged in. `env -i` drops them
+          # whatever sudo's env_reset policy keeps, and the explicit names below are the whole list.
+          # A real login without a logind session has no XDG_RUNTIME_DIR either; just then writes
+          # its shebang bodies to its temp-dir fallback, which the probe below exercises.
+          operator_env() {
+            sudo -u "$operator" env -i HOME="$home" USER="$operator" LOGNAME="$operator" LANG=C.UTF-8 "PATH=$PATH" "$@"
+          }
           for tool in just uv python3 docker git; do
-            sudo -u "$operator" -H env "PATH=$PATH" bash -c "command -v $tool >/dev/null" || { echo "::error::$tool is not usable as $operator"; exit 1; }
+            operator_env bash -c "command -v $tool >/dev/null" || { echo "::error::$tool is not usable as $operator"; exit 1; }
           done
-          test "$(sudo -u "$operator" -H env "PATH=$PATH" docker compose version --short)" = 5.6.1
+          test "$(operator_env docker compose version --short)" = 5.6.1
+          # Fail fast if the operator's environment cannot run a just shebang recipe (just writes its
+          # body under $XDG_RUNTIME_DIR, or its temp dir when that is unset). `just setup` runs one
+          # (`just hygiene --fetch`), so a regression here must stop the job at this step.
+          probe="$(operator_env bash -s <<'PROBE'
+          set -euo pipefail
+          test -z "${XDG_RUNTIME_DIR:-}" || { echo "XDG_RUNTIME_DIR leaked into the operator session: ${XDG_RUNTIME_DIR}" >&2; exit 1; }
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' 'probe:' '    #!/usr/bin/env bash' '    echo "shebang recipe ran as $(id -un)"' >"$dir/justfile"
+          just --justfile "$dir/justfile" --working-directory "$dir" probe
+          PROBE
+          )" || { echo "::error::just cannot run a shebang recipe as $operator (see the error above)"; exit 1; }
+          [[ "$probe" == "shebang recipe ran as $operator" ]] || { echo "::error::shebang probe printed '$probe', expected it to run as $operator"; exit 1; }
           echo "OPERATOR=$operator" >>"$GITHUB_ENV"
           echo "operator: $operator ($(id "$operator"))"
 
       - name: Run the homelab smoke as the operator
         shell: bash
         run: |
-          sudo -u "$OPERATOR" -H env "PATH=$PATH" \
+          home="$(getent passwd "$OPERATOR" | cut -d: -f6)"
+          # Same operator session as the probe step (see there): nothing from the runner's job
+          # environment crosses the sudo boundary. The names below are the smoke's own inputs.
+          sudo -u "$OPERATOR" env -i HOME="$home" USER="$OPERATOR" LOGNAME="$OPERATOR" LANG=C.UTF-8 \
+            "PATH=$PATH" \
             "SMOKE_HOST_UID=$SMOKE_HOST_UID" \
             "SMOKE_HOMELAB_SQL_LOADER_IMAGE=$SMOKE_HOMELAB_SQL_LOADER_IMAGE" \
             "SMOKE_HOMELAB_GRAPH_LOADER_IMAGE=$SMOKE_HOMELAB_GRAPH_LOADER_IMAGE" \

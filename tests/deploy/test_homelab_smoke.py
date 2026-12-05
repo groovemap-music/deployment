@@ -584,7 +584,23 @@ def test_the_workflow_runs_on_linux_with_pinned_tools_and_no_secrets() -> None:
     assert "secrets." not in text
     assert "47737f4236e6d3ccea7291995203f8f018058783b4c3a9469119811a0b5db8c0" in text  # Docker Compose 5.6.1, lux's version
     assert "just smoke-homelab" in text
+    assert "bash -c 'just setup && just smoke-homelab'" in text  # setup stays the operator's, hygiene included
     assert 'getent passwd "$SMOKE_HOST_UID"' in text  # lux's operator UID
+    # The operator session starts from a login-shaped environment, not the runner's job environment
+    # (the runner's XDG_RUNTIME_DIR broke `just hygiene --fetch`, run 47481572018). Every sudo that
+    # runs as the operator must go through `env -i`, and the probe must run a real shebang recipe.
+    operator_sudos = [line.strip() for line in text.splitlines() if "sudo -u" in line]
+    assert len(operator_sudos) == 2, operator_sudos
+    assert all("env -i" in line for line in operator_sudos), operator_sudos
+    assert "XDG_RUNTIME_DIR" in text  # named by the probe, so a leak fails there with a clear message
+    assert "just --justfile" in text and "#!/usr/bin/env bash" in text
+    assert "shebang recipe ran as" in text
+    # RUNNER_TEMP is runner-owned: the operator must not be handed it. The smoke then falls back to
+    # its own mktemp under /tmp, as a real operator's shell would, and the evidence and uv cache keep
+    # their explicit operator-owned paths.
+    smoke_sudo = next(line for line in operator_sudos if '"$OPERATOR"' in line)
+    assert '"RUNNER_TEMP=' not in text[text.index(smoke_sudo) : text.index("bash -c 'just setup && just smoke-homelab'")]
+    assert "UV_CACHE_DIR=$RUNNER_TEMP/smoke-homelab-uv-cache" in text
     # The label opt-in and the path filter agree on what counts as a change to the stack.
     for path in ("docker-compose", "scripts/", "config/", "skills/"):
         assert path in text
