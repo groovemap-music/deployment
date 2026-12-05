@@ -595,6 +595,12 @@ def test_the_workflow_runs_on_linux_with_pinned_tools_and_no_secrets() -> None:
     assert "XDG_RUNTIME_DIR" in text  # named by the probe, so a leak fails there with a clear message
     assert "just --justfile" in text and "#!/usr/bin/env bash" in text
     assert "shebang recipe ran as" in text
+    # RUNNER_TEMP is runner-owned: the operator must not be handed it. The smoke then falls back to
+    # its own mktemp under /tmp, as a real operator's shell would, and the evidence and uv cache keep
+    # their explicit operator-owned paths.
+    smoke_sudo = next(line for line in operator_sudos if '"$OPERATOR"' in line)
+    assert '"RUNNER_TEMP=' not in text[text.index(smoke_sudo) : text.index("bash -c 'just setup && just smoke-homelab'")]
+    assert "UV_CACHE_DIR=$RUNNER_TEMP/smoke-homelab-uv-cache" in text
     # The label opt-in and the path filter agree on what counts as a change to the stack.
     for path in ("docker-compose", "scripts/", "config/", "skills/"):
         assert path in text

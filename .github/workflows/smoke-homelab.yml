@@ -195,7 +195,6 @@ jobs:
           home="$(getent passwd "$OPERATOR" | cut -d: -f6)"
           # Same operator session as the probe step (see there): nothing from the runner's job
           # environment crosses the sudo boundary. The names below are the smoke's own inputs.
-          # RUNNER_TEMP is passed on purpose: the smoke keeps its work and evidence under it.
           sudo -u "$OPERATOR" env -i HOME="$home" USER="$OPERATOR" LOGNAME="$OPERATOR" LANG=C.UTF-8 \
             "PATH=$PATH" \
             "SMOKE_HOST_UID=$SMOKE_HOST_UID" \
@@ -203,7 +202,6 @@ jobs:
             "SMOKE_HOMELAB_GRAPH_LOADER_IMAGE=$SMOKE_HOMELAB_GRAPH_LOADER_IMAGE" \
             "SMOKE_HOMELAB_GRAPH_LOADER_VERSION=$SMOKE_HOMELAB_GRAPH_LOADER_VERSION" \
             "SMOKE_HOMELAB_GRAPH_LOADER_REVISION=$SMOKE_HOMELAB_GRAPH_LOADER_REVISION" \
-            "RUNNER_TEMP=$RUNNER_TEMP" \
             "UV_CACHE_DIR=$RUNNER_TEMP/smoke-homelab-uv-cache" \
             "SMOKE_HOMELAB_RUN=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
             "SMOKE_HOMELAB_EVIDENCE_DIR=$RUNNER_TEMP/smoke-homelab-evidence" \
