@@ -316,7 +316,7 @@ def test_host_executor_cleanup_remains_available_after_work_deadline(monkeypatch
 
     monkeypatch.setattr(runner.subprocess, "run", execute)
     with pytest.raises(subprocess.TimeoutExpired):
-        delivery.isolated_startup_probe(image, "discogs", "remote-lux-sudo-docker", "b" * 40, executor=lane.command)
+        delivery.isolated_startup_probe(image, "discogs", "remote-lux-sudo-docker", "b" * 40, "linux/amd64", executor=lane.command)
     assert called[-1] == ["rm", "--force", "c" * 64]
     clock = 900
     with pytest.raises(ValueError, match="deadline"):
@@ -339,7 +339,15 @@ def test_missing_non_null_legacy_graph_projection_rejected(entity: str) -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["extractor_delivery.py", "extractor_managed_fragment.py", "extractor_smoke_run.py", "extractor_smoke_driver.py", "extractor_smoke_prepare.py"],
+    [
+        "delivery_platform.py",
+        "check-images.py",
+        "extractor_delivery.py",
+        "extractor_managed_fragment.py",
+        "extractor_smoke_run.py",
+        "extractor_smoke_driver.py",
+        "extractor_smoke_prepare.py",
+    ],
 )
 def test_remote_helpers_parse_on_python313(name: str) -> None:
     source = (Path(__file__).resolve().parents[2] / "scripts" / name).read_text()

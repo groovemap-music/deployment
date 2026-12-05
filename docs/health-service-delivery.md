@@ -16,7 +16,9 @@ Old inventory receipts establish history, not the current host state.
 The private JSON manifest has `format_version: 1`, `baseline_reference` and exactly two entries
 under `services`: `explore` and `insights`. Each entry contains the actual mapped `service`,
 `baseline_configured_image`, inspected immutable `rollback_image`, approved immutable source-owner
-`image`, `platform: linux/amd64`, full source `revision`, versioned `version`, and references named
+`image` (the multi-arch index digest, never a per-platform one), `platform` (what the target host
+runs: `linux/amd64` or `linux/arm64`), `index_manifest` (the exact raw index text, captured as in
+[Index evidence](extractor-delivery.md#index-evidence)), full source `revision`, versioned `version`, and references named
 `release_reference`, `attestation_reference`, `ancestry_reference`, `independent_review_reference`.
 Root must independently verify those references, release checksums, OCI labels and trusted signed
 provenance against the exact published digest and source revision. The preparation tool requires

@@ -7,11 +7,17 @@ import copy
 import json
 import re
 import subprocess
+import sys
 import uuid
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+
+sys.path.append(str(Path(__file__).resolve().parent))
+
+from delivery_platform import SUPPORTED_PLATFORMS, require_index_platform
 
 
 PROVIDERS = {
@@ -72,7 +78,7 @@ def validate_manifest(manifest: dict[str, Any]) -> None:
         require(isinstance(record.get("image_revision"), str), f"{provider}: OCI revision string required")
         require(bool(SHA.fullmatch(record["image_revision"])), f"{provider}: full OCI source revision required")
         require(record.get("reviewed_main") == source_main, f"{provider}: reviewed logging source prerequisite mismatch")
-        require(record.get("platform") == "linux/amd64", f"{provider}: target platform evidence required")
+        require_index_platform(image, record.get("platform"), record.get("index_manifest"))
         require(bool(record.get("release_review_reference")), f"{provider}: independent image release review reference required")
         ancestry = record.get("source_ancestry", {})
         require(isinstance(ancestry, dict), f"{provider}: trusted source ancestry record required")
@@ -196,12 +202,13 @@ def validate_json_log(text: str, environment: str) -> dict[str, Any]:
     return {"json_events": events, "root_environment": environment, "missing_environment": 0, "wrong_environment": 0}
 
 
-def isolated_startup_probe(image: str, provider: str, context: str, revision: str, executor: Any = None) -> dict[str, Any]:
+def isolated_startup_probe(image: str, provider: str, context: str, revision: str, platform: str, executor: Any = None) -> dict[str, Any]:
     """Probe an already-pulled approved image without network, host mounts or production credentials."""
     require(provider in PROVIDERS, "unknown provider")
     require(bool(re.fullmatch(rf"ghcr\.io/groovemap-music/{provider}-ingestion@sha256:[0-9a-f]{{64}}", image)), "immutable provider image required")
     require(bool(re.fullmatch(r"[a-zA-Z0-9_.-]+", context)), "explicit Docker context required")
     require(bool(SHA.fullmatch(revision)), "verified OCI revision required")
+    require(platform in SUPPORTED_PLATFORMS, "unsupported target platform")
     docker = ["docker", "--context", context]
 
     def execute(arguments: list[str], timeout: int = 30, cleanup: bool = False) -> subprocess.CompletedProcess[str]:
@@ -213,7 +220,7 @@ def isolated_startup_probe(image: str, provider: str, context: str, revision: st
     inspection = execute(["image", "inspect", image])
     require(inspection.returncode == 0, "approved image must already be pulled in selected context")
     metadata = json.loads(inspection.stdout)[0]
-    require(metadata.get("Architecture") == "amd64" and metadata.get("Os") == "linux", "wrong inspected image platform")
+    require(f"{metadata.get('Os')}/{metadata.get('Architecture')}" == platform, "wrong inspected image platform")
     require(metadata.get("Config", {}).get("Labels", {}).get("org.opencontainers.image.revision") == revision, "inspected OCI revision mismatch")
     require(metadata.get("Config", {}).get("Entrypoint") == [f"{provider}-ingestion"], "unexpected provider image entrypoint")
     require(not metadata.get("Config", {}).get("Cmd"), "unexpected provider image default command")
@@ -259,7 +266,7 @@ def isolated_startup_probe(image: str, provider: str, context: str, revision: st
             "--user",
             "1000:1000",
             "--platform",
-            "linux/amd64",
+            platform,
             "--tmpfs",
             "/tmp:rw,noexec,nosuid,size=16m",
             "--env",
@@ -325,7 +332,7 @@ def isolated_startup_probe(image: str, provider: str, context: str, revision: st
         "image": image,
         "provider": provider,
         "image_revision": revision,
-        "platform": "linux/amd64",
+        "platform": platform,
         "scenarios": scenarios,
         "limitations": "CLI/negative secret-file/startup JSON only; no valid-secret broker, legacy consumer or resume acceptance.",
     }
@@ -346,6 +353,7 @@ def main() -> int:
     parser.add_argument("--provider", choices=tuple(PROVIDERS))
     parser.add_argument("--docker-context")
     parser.add_argument("--image-revision")
+    parser.add_argument("--platform", choices=SUPPORTED_PLATFORMS, help="platform the target host runs")
     parser.add_argument("--inspect-log", type=Path, help="check private captured JSON logs; reports only aggregate counts")
     parser.add_argument("--expected-environment", choices=("production", "development"), default="production")
     parser.add_argument("--baseline", type=Path, help="private resolved baseline Compose JSON")
@@ -354,8 +362,12 @@ def main() -> int:
     args = parser.parse_args()
     try:
         if args.probe_image:
-            require(bool(args.provider and args.docker_context and args.image_revision), "provider, context and verified image revision required")
-            print(json.dumps(isolated_startup_probe(args.probe_image, args.provider, args.docker_context, args.image_revision)))
+            require(
+                bool(args.provider and args.docker_context and args.image_revision and args.platform),
+                "provider, context, verified image revision and target platform required",
+            )
+            report = isolated_startup_probe(args.probe_image, args.provider, args.docker_context, args.image_revision, args.platform)
+            print(json.dumps(report))
             return 0
         if args.inspect_log:
             print(json.dumps(validate_json_log(args.inspect_log.read_text(), args.expected_environment)))

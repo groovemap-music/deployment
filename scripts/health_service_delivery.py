@@ -7,10 +7,16 @@ import copy
 import hashlib
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+
+sys.path.append(str(Path(__file__).resolve().parent))
+
+from delivery_platform import require_index_platform
 
 
 SERVICES = {"explore": ("graph-explorer", 8007), "insights": ("analytics-engine", 8009)}
@@ -42,7 +48,7 @@ def validate_manifest(manifest: dict[str, Any]) -> None:
         require(bool(re.fullmatch(rf"ghcr\.io/groovemap-music/{owner}@sha256:[0-9a-f]{{64}}", image)), "wrong owner or mutable image")
         require(bool(re.fullmatch(r"[a-zA-Z0-9./_-]+@sha256:[0-9a-f]{64}", record.get("rollback_image", ""))), "immutable rollback required")
         require(bool(record.get("baseline_configured_image")), "baseline image required")
-        require(record.get("platform") == "linux/amd64", "verified AMD64 platform required")
+        require_index_platform(image, record.get("platform"), record.get("index_manifest"))
         require(bool(re.fullmatch(r"[0-9a-f]{40}", record.get("revision", ""))), "full source revision required")
         require(bool(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", record.get("version", ""))), "versioned release required")
         for key in ("release_reference", "attestation_reference", "ancestry_reference", "independent_review_reference"):

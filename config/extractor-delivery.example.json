@@ -8,7 +8,8 @@
       "version": null,
       "image_revision": null,
       "reviewed_main": "e95c0a5db6b8721fecbddf78ea54ed4b17263f01",
-      "platform": "linux/amd64",
+      "platform": null,
+      "index_manifest": null,
       "release_review_reference": null,
       "source_ancestry": {
         "image": null,
@@ -75,7 +76,8 @@
       "version": null,
       "image_revision": null,
       "reviewed_main": "737eac71a9039efa9ade93de194f33cec50c5a35",
-      "platform": "linux/amd64",
+      "platform": null,
+      "index_manifest": null,
       "release_review_reference": null,
       "source_ancestry": {
         "image": null,

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib.util
+import json
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +24,17 @@ def _load() -> Any:
 
 
 delivery = _load()
+
+
+def raw_index(*platforms: str) -> str:
+    """The raw text of a synthetic OCI image index listing `platforms`."""
+    entries = [{"platform": {"os": p.split("/")[0], "architecture": p.split("/")[1]}} for p in platforms]
+    return json.dumps({"schemaVersion": 2, "manifests": entries})
+
+
+INDEX = raw_index("linux/amd64", "linux/arm64")
+INDEX_DIGEST = hashlib.sha256(INDEX.encode()).hexdigest()
+
 PROOFS = delivery.PROOFS
 SERVICES = delivery.SERVICES
 digest = delivery.digest
@@ -35,13 +48,14 @@ validate_manifest = delivery.validate_manifest
 def manifest() -> dict[str, Any]:
     records: dict[str, Any] = {}
     for role, (owner, _) in SERVICES.items():
-        image = f"ghcr.io/groovemap-music/{owner}@sha256:" + "a" * 64
+        image = f"ghcr.io/groovemap-music/{owner}@sha256:{INDEX_DIGEST}"
         records[role] = {
             "service": f"legacy-{role}",
             "image": image,
             "baseline_configured_image": f"legacy/{role}:latest",
             "rollback_image": f"legacy/{role}@sha256:" + "b" * 64,
             "platform": "linux/amd64",
+            "index_manifest": INDEX,
             "revision": "c" * 40,
             "version": "v0.2.0",
             "release_reference": "fixture-only",
@@ -105,7 +119,9 @@ def test_rollback_restores_original_contract_with_immutable_images(fragment: byt
     assert b"[CMD, curl" in candidate
 
 
-@pytest.mark.parametrize("mutation", ["mutable", "foreign", "missing-proof", "wrong-image", "wrong-logging", "wrong-platform"])
+@pytest.mark.parametrize(
+    "mutation", ["mutable", "foreign", "missing-proof", "wrong-image", "wrong-logging", "unsupported-platform", "per-platform-digest"]
+)
 def test_rejects_unaccepted_image_evidence(manifest: dict[str, Any], mutation: str) -> None:
     record = manifest["services"]["explore"]
     if mutation == "mutable":
@@ -118,10 +134,24 @@ def test_rejects_unaccepted_image_evidence(manifest: dict[str, Any], mutation: s
         record["proofs"]["health"]["image"] = "other"
     elif mutation == "wrong-logging":
         record["proofs"]["logging"]["missing_fields"] = 1
+    elif mutation == "unsupported-platform":
+        record["platform"] = "linux/s390x"
     else:
-        record["platform"] = "linux/arm64"
+        # A consistently pinned image manifest, not an index.
+        text = json.dumps({"schemaVersion": 2, "config": {}, "layers": []})
+        old = record["image"]
+        new = old.partition("@")[0] + "@sha256:" + hashlib.sha256(text.encode()).hexdigest()
+        record = manifest["services"]["explore"] = json.loads(json.dumps(record).replace(old, new))
+        record["index_manifest"] = text
     with pytest.raises(ValueError):
         validate_manifest(manifest)
+
+
+@pytest.mark.parametrize("platform", ["linux/amd64", "linux/arm64"])
+def test_either_published_platform_is_accepted(manifest: dict[str, Any], platform: str) -> None:
+    for record in manifest["services"].values():
+        record["platform"] = platform
+    validate_manifest(manifest)
 
 
 def test_drift_rejected_before_any_patch(fragment: bytes, manifest: dict[str, Any]) -> None:
