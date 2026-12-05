@@ -17,10 +17,48 @@ if just_executable is None:
 JUST: str = just_executable
 
 
-HYGIENE_COMMAND = (
-    "if git rev-parse --verify --quiet origin/main >/dev/null; then bash scripts/operator-python.sh scripts/publication-hygiene.py "
-    "--base origin/main --head HEAD; else bash scripts/operator-python.sh scripts/publication-hygiene.py; fi"
-)
+# Recipes beyond the shared capability vocabulary (automation docs/justfile-contract.md, "Repository-specific extensions").
+REPOSITORY_EXTENSIONS = {
+    "catalog-reset",
+    "config",
+    "config-prod",
+    "deploy",
+    "discogs-import-status",
+    "down",
+    "embeddings-provision-login",
+    "embeddings-run",
+    "env-init",
+    "hygiene",
+    "performance",
+    "pg-upgrade",
+    "recovery-manifest",
+    "rehearse-catalog-reset",
+    "secrets-bootstrap",
+    "similar-artists-run",
+    "smoke",
+    "smoke-erasure",
+    "smoke-homelab",
+    "smoke-infra",
+    "smoke-media",
+    "smoke-pg-upgrade",
+    "smoke-released",
+    "smoke-released-fixture",
+    "source-check",
+    "status",
+}
+SHARED_RECIPES = {
+    "audit",
+    "build",
+    "check",
+    "coverage",
+    "default",
+    "install-check",
+    "license-check",
+    "secret-scan",
+    "setup",
+    "test",
+    "typecheck",
+}
 
 
 def dry_run(*recipes: str) -> list[str]:
@@ -100,7 +138,7 @@ def test_recipe_dag_preserves_the_required_validation_graph() -> None:
         "bash scripts/check-compose.sh",
         "gitleaks git --config .gitleaks.toml --redact --no-banner",
         "bash scripts/secret-scan-worktree.sh",
-        HYGIENE_COMMAND,
+        *dry_run("hygiene", "--base", "origin/main"),
         "uv run mypy",
         "uv run pytest --cov=scripts --cov-report=term-missing --cov-report=xml",
     ]
@@ -115,45 +153,16 @@ def test_public_recipe_surface_remains_stable() -> None:
         capture_output=True,
         text=True,
     )
-    assert set(result.stdout.split()) == {
-        "audit",
-        "build",
-        "check",
-        "config",
-        "config-prod",
-        "coverage",
-        "default",
-        "deploy",
-        "catalog-reset",
-        "discogs-import-status",
-        "down",
-        "embeddings-provision-login",
-        "embeddings-run",
-        "env-init",
-        "similar-artists-run",
-        "hygiene",
-        "install-check",
-        "license-check",
-        "performance",
-        "pg-upgrade",
-        "recovery-manifest",
-        "secret-scan",
-        "secrets-bootstrap",
-        "setup",
-        "rehearse-catalog-reset",
-        "smoke",
-        "smoke-erasure",
-        "smoke-homelab",
-        "smoke-infra",
-        "smoke-media",
-        "smoke-pg-upgrade",
-        "smoke-released-fixture",
-        "smoke-released",
-        "source-check",
-        "status",
-        "test",
-        "typecheck",
-    }
+    assert not SHARED_RECIPES & REPOSITORY_EXTENSIONS
+    assert set(result.stdout.split()) == SHARED_RECIPES | REPOSITORY_EXTENSIONS
+
+
+def test_setup_fetches_the_pinned_hygiene_script_and_check_only_runs_it() -> None:
+    assert "just hygiene --fetch" in dry_run("setup")
+    assert "set -- --base origin/main" in dry_run("check")
+    assert "just hygiene --fetch" not in dry_run("check")
+    assert "set -- --fetch" not in dry_run("check")
+    assert "setup-command: just setup" in CI.read_text()
 
 
 def test_equivalent_public_recipes_share_one_command_body() -> None:
