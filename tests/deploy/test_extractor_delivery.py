@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import importlib.util
 import json
 import subprocess
@@ -30,10 +31,20 @@ def _load_delivery() -> Any:
 delivery = _load_delivery()
 
 
+def raw_index(*platforms: str) -> str:
+    """The raw text of a synthetic OCI image index listing `platforms`."""
+    entries = [{"platform": {"os": p.split("/")[0], "architecture": p.split("/")[1]}} for p in platforms]
+    return json.dumps({"schemaVersion": 2, "manifests": entries})
+
+
+INDEX = raw_index("linux/amd64", "linux/arm64")
+INDEX_DIGEST = hashlib.sha256(INDEX.encode()).hexdigest()
+
+
 def manifest() -> dict[str, Any]:
     providers = {}
     for provider, (_, revision) in delivery.PROVIDERS.items():
-        image = f"ghcr.io/groovemap-music/{provider}-ingestion@sha256:{'a' * 64}"
+        image = f"ghcr.io/groovemap-music/{provider}-ingestion@sha256:{INDEX_DIGEST}"
         proofs: dict[str, dict[str, Any]] = {
             name: {"image": image, "status": "passed", "reference": "synthetic-test-only"} for name in delivery.PROOFS
         }
@@ -53,6 +64,7 @@ def manifest() -> dict[str, Any]:
             "image_revision": "b" * 40,
             "reviewed_main": revision,
             "platform": "linux/amd64",
+            "index_manifest": INDEX,
             "release_review_reference": "synthetic-test-only",
             "source_ancestry": {
                 "image": image,
@@ -150,7 +162,10 @@ def test_unrelated_service_and_topology_changes_are_rejected() -> None:
         ("version", "main"),
         ("image_revision", "short"),
         ("reviewed_main", "b" * 40),
-        ("platform", "linux/arm64"),
+        ("platform", "linux/s390x"),
+        ("platform", None),
+        ("index_manifest", None),
+        ("index_manifest", raw_index("linux/amd64")),
         ("release_review_reference", ""),
         ("exchange_prefix", ""),
     ],
@@ -160,6 +175,70 @@ def test_unreviewed_or_wrong_release_is_rejected(key: str, bad: str) -> None:
     value["providers"]["discogs"][key] = bad
     with pytest.raises(ValueError):
         delivery.validate_manifest(value)
+
+
+def repin(value: dict[str, Any], text: str) -> None:
+    """Point the discogs record, consistently, at the digest of `text`."""
+    record = value["providers"]["discogs"]
+    old = record["image"]
+    new = old.partition("@")[0] + "@sha256:" + hashlib.sha256(text.encode()).hexdigest()
+    value["providers"]["discogs"] = json.loads(json.dumps(record).replace(old, new))
+    value["providers"]["discogs"]["index_manifest"] = text
+
+
+@pytest.mark.parametrize("platform", ["linux/amd64", "linux/arm64"])
+def test_either_published_platform_is_accepted(platform: str) -> None:
+    value = manifest()
+    for record in value["providers"].values():
+        record["platform"] = platform
+    delivery.validate_manifest(value)
+
+
+def test_unsupported_platform_is_rejected_even_when_the_index_lists_it() -> None:
+    value = manifest()
+    repin(value, raw_index("linux/amd64", "linux/arm64", "linux/s390x"))
+    delivery.validate_manifest(value)
+    value["providers"]["discogs"]["platform"] = "linux/s390x"
+    with pytest.raises(ValueError, match="unsupported target platform"):
+        delivery.validate_manifest(value)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [json.dumps({"schemaVersion": 2, "config": {}, "layers": []}), raw_index("linux/arm64"), "[]", '{"manifests": ["x"]}'],
+)
+def test_per_platform_or_partial_digest_is_rejected(text: str) -> None:
+    value = manifest()
+    repin(value, text)
+    with pytest.raises(ValueError, match="multi-arch index"):
+        delivery.validate_manifest(value)
+
+
+def test_arm64_probe_inspects_and_creates_arm64(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[list[str]] = []
+
+    def fake_run(command: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        if command[3:5] == ["image", "inspect"]:
+            metadata = {
+                "Architecture": "arm64",
+                "Os": "linux",
+                "Config": {"Labels": {"org.opencontainers.image.revision": "b" * 40}, "Entrypoint": ["discogs-ingestion"]},
+            }
+            return subprocess.CompletedProcess(command, 0, json.dumps([metadata]), "")
+        return subprocess.CompletedProcess(command, 1, "", "stop after create")
+
+    monkeypatch.setattr(delivery.subprocess, "run", fake_run)
+    image = manifest()["providers"]["discogs"]["image"]
+    with pytest.raises(ValueError, match="could not create"):
+        delivery.isolated_startup_probe(image, "discogs", "test-only", "b" * 40, "linux/arm64")
+    create = next(command for command in calls if command[3] == "create")
+    assert create[create.index("--platform") + 1] == "linux/arm64"
+    calls.clear()
+    for platform, message in [("linux/amd64", "wrong inspected image platform"), ("linux/s390x", "unsupported target platform")]:
+        with pytest.raises(ValueError, match=message):
+            delivery.isolated_startup_probe(image, "discogs", "test-only", "b" * 40, platform)
+    assert not any(command[3] == "create" for command in calls)
 
 
 @pytest.mark.parametrize("proof", sorted(delivery.PROOFS))
@@ -340,7 +419,7 @@ def test_isolated_probe_has_no_host_mount_network_or_credentials_and_cleans_owne
         return subprocess.CompletedProcess(command, 0, "", "")
 
     monkeypatch.setattr(delivery.subprocess, "run", fake_run)
-    report = delivery.isolated_startup_probe(image, "discogs", "test-only", revision)
+    report = delivery.isolated_startup_probe(image, "discogs", "test-only", revision, "linux/amd64")
     assert report["scenarios"]["production"]["root_environment"] == "production"
     assert report["scenarios"]["default"]["root_environment"] == "development"
     creates = [command for command in calls if command[3] == "create"]
@@ -372,7 +451,7 @@ def test_isolated_probe_rejects_wrong_inspected_revision_before_create(monkeypat
 
     monkeypatch.setattr(delivery.subprocess, "run", fake_run)
     with pytest.raises(ValueError, match="revision mismatch"):
-        delivery.isolated_startup_probe(manifest()["providers"]["discogs"]["image"], "discogs", "test-only", "b" * 40)
+        delivery.isolated_startup_probe(manifest()["providers"]["discogs"]["image"], "discogs", "test-only", "b" * 40, "linux/amd64")
     assert len(calls) == 1
 
 
@@ -407,7 +486,7 @@ def test_create_timeout_uses_named_ownership_guard_before_cleanup(monkeypatch: p
 
     monkeypatch.setattr(delivery.subprocess, "run", fake_run)
     with pytest.raises(ValueError if unowned else subprocess.TimeoutExpired):
-        delivery.isolated_startup_probe(image, "discogs", "test-only", revision)
+        delivery.isolated_startup_probe(image, "discogs", "test-only", revision, "linux/amd64")
     assert sum(command[3] == "rm" for command in calls) == (0 if unowned else 1)
 
 
@@ -516,7 +595,7 @@ def test_cleanup_timeout_preserves_owned_reconciliation_identity(monkeypatch: py
 
     monkeypatch.setattr(delivery.subprocess, "run", fake_run)
     with pytest.raises(subprocess.TimeoutExpired) as error:
-        delivery.isolated_startup_probe(image, "discogs", "test-only", "b" * 40)
+        delivery.isolated_startup_probe(image, "discogs", "test-only", "b" * 40, "linux/amd64")
     note = " ".join(error.value.__notes__)
     assert f"name=gm-extractor-log-probe-{owner}" in note
     assert f"owner={owner}" in note

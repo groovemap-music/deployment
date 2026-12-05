@@ -32,6 +32,16 @@ def _load() -> Any:
 prepare = _load()
 
 
+def raw_index(*platforms: str) -> str:
+    """The raw text of a synthetic OCI image index listing `platforms`."""
+    entries = [{"platform": {"os": p.split("/")[0], "architecture": p.split("/")[1]}} for p in platforms]
+    return json.dumps({"schemaVersion": 2, "manifests": entries})
+
+
+INDEX = raw_index("linux/amd64", "linux/arm64")
+INDEX_DIGEST = hashlib.sha256(INDEX.encode()).hexdigest()
+
+
 def context() -> dict[str, Any]:
     return {
         "bead": "gm-deployment-eeo",
@@ -53,9 +63,10 @@ def images() -> dict[str, Any]:
     return {
         "producers": {
             provider: {
-                "image": f"ghcr.io/groovemap-music/{provider}-ingestion@sha256:{'b' * 64}",
+                "image": f"ghcr.io/groovemap-music/{provider}-ingestion@sha256:{INDEX_DIGEST}",
                 "revision": "c" * 40,
                 "platform": "linux/amd64",
+                "index_manifest": INDEX,
                 "verified_provenance_reference": "synthetic-structural-reference-not-approval",
             }
             for provider in ["discogs", "musicbrainz"]
@@ -105,13 +116,39 @@ def test_http_uses_exact_legacy_python_and_producer_uses_local_endpoint() -> Non
 
 
 @pytest.mark.parametrize(
-    "field,value", [("platform", "linux/arm64"), ("image", "mutable:latest"), ("verified_provenance_reference", ""), ("revision", "short")]
+    "field,value",
+    [
+        ("platform", "linux/arm64"),
+        ("platform", "linux/s390x"),
+        ("index_manifest", ""),
+        ("image", "mutable:latest"),
+        ("verified_provenance_reference", ""),
+        ("revision", "short"),
+    ],
 )
 def test_missing_or_invalid_producer_metadata_fails_closed(field: str, value: str) -> None:
     metadata = images()
     metadata["producers"]["discogs"][field] = value
     with pytest.raises(ValueError):
         prepare.validate_inputs(context(), metadata)
+
+
+def test_arm64_context_builds_an_arm64_lane() -> None:
+    config, metadata = context(), images()
+    config["context"]["architecture"] = "linux/arm64"
+    for item in metadata["producers"].values():
+        item["platform"] = "linux/arm64"
+    model = prepare.compose_model(config, metadata, "discogs")
+    assert {service["platform"] for service in model["services"].values()} == {"linux/arm64"}
+
+
+def test_unsupported_context_platform_is_rejected() -> None:
+    config, metadata = context(), images()
+    config["context"]["architecture"] = "linux/s390x"
+    for item in metadata["producers"].values():
+        item["platform"] = "linux/s390x"
+    with pytest.raises(ValueError, match="supported native platform"):
+        prepare.validate_inputs(config, metadata)
 
 
 def test_unrelated_legacy_digest_and_wrong_root_or_lock_fail_closed() -> None:

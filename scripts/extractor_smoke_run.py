@@ -112,7 +112,9 @@ class Lane:
         expected_host = self.context["context"]["host"].split("@")[-1].split(".")[0]
         require(socket.gethostname().split(".")[0] == expected_host, "wrong host-native execution target")
         require(self.bundle.resolve() == Path(self.owned) / "bundle", "bundle outside exact selected owned root")
-        self.checked(self.command(["info", "--format", "{{.Architecture}}"]), "host Docker availability")
+        platform = self.context["context"]["architecture"]
+        engine = self.checked(self.command(["version", "--format", "{{.Server.Os}}/{{.Server.Arch}}"]), "host Docker availability")
+        require(engine.strip() == platform, "selected platform is not native to the host Docker engine")
         for kind, names in self.names().items():
             for name in names:
                 require(self.inspect(kind, name) is None, "owned resource name is already present; do not reuse")
@@ -122,7 +124,7 @@ class Lane:
             for role, service in model["services"].items():
                 inspected = self.checked(self.command(["image", "inspect", service["image"]]), "pre-pulled selected image")
                 image = json.loads(inspected)[0]
-                require(image.get("Architecture") == "amd64" and image.get("Os") == "linux", "inspected image is not native AMD64")
+                require(f"{image.get('Os')}/{image.get('Architecture')}" == platform, "inspected image is not native to the selected platform")
                 require(service["image"] in image.get("RepoDigests", []), "selected digest absent from inspected image")
                 if role == "producer":
                     require(
@@ -454,7 +456,12 @@ class Lane:
         spec.loader.exec_module(delivery)
         producer = self.images["producers"][provider]
         startup = delivery.isolated_startup_probe(
-            producer["image"], provider, self.context["context"]["name"], producer["revision"], executor=self.command
+            producer["image"],
+            provider,
+            self.context["context"]["name"],
+            producer["revision"],
+            self.context["context"]["architecture"],
+            executor=self.command,
         )
         capabilities = [
             self.capability("fixture-http", ["http.server"]),

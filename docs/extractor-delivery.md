@@ -9,10 +9,28 @@ repository consumes images; release publication belongs to each source repositor
 
 Keep operational configurations and collected runtime evidence private and untracked.
 The release manifest records both immutable image references, versioned releases,
-OCI revisions and `linux/amd64` support. Before using it, the independent reviewer must
+OCI revisions and platform evidence. Each record pins the release's multi-arch index
+digest, never a per-platform manifest digest, and states in `platform` what the target
+host runs: `linux/amd64` or `linux/arm64`. `index_manifest` is the exact raw text of that
+index as a JSON string; see [Index evidence](#index-evidence). Before using it, the independent reviewer must
 verify the actual registry/tag/OCI evidence and the source ancestry command against
 the source-owned release. The expected reviewed main commits are recorded in
 `scripts/extractor_delivery.py`. A release commit may descend from those mains.
+
+### Index evidence
+
+Capture the raw index for each pinned image, confirm its hash is the pinned digest, and
+encode the exact bytes (trailing newline or not) as the JSON string for `index_manifest`:
+
+```bash
+docker buildx imagetools inspect --raw 'ghcr.io/groovemap-music/<image>@sha256:<digest>' > index.json
+shasum -a 256 index.json
+jq -Rs . index.json
+```
+
+The validator rejects a platform other than `linux/amd64` or `linux/arm64`, text whose
+sha256 is not the pinned digest, and a digest that is not an index listing both platforms
+(the same check `scripts/check-images.py --index-platforms` applies at promotion).
 
 `source_ancestry` binds the exact image reference, ancestor, OCI descendant revision,
 `git merge-base --is-ancestor <ancestor> <descendant>` command, its zero exit status and
@@ -37,7 +55,7 @@ this lane. Pin the producer and the four unchanged legacy consumer images by dig
 record their inspected revisions. A test against newer consumer images does not prove
 compatibility with the currently deployed consumers.
 
-For both actual provider digests, establish:
+For both actual provider digests, on the target platform, establish:
 
 1. `--help` exposes the provider binary and the legacy `--source` selector is rejected.
    Inspect the image's entrypoint and default command; resetting the Compose command
@@ -74,7 +92,8 @@ its bounded startup probe can run in an explicitly selected Docker context:
 uv run python scripts/extractor_delivery.py \
   --probe-image 'ghcr.io/groovemap-music/discogs-ingestion@sha256:<approved-digest>' \
   --provider discogs --docker-context <selected-context> \
-  --image-revision <verified-release-OCI-revision>
+  --image-revision <verified-release-OCI-revision> \
+  --platform <linux/amd64-or-linux/arm64>
 ```
 
 Repeat for MusicBrainz. This helper does not pull or publish images. It checks local
@@ -172,6 +191,10 @@ bead and its original production-logging parent acceptance be considered complet
 
 
 ## Preparing the host-native synthetic lane
+
+The private context's `context.architecture` selects `linux/amd64` or `linux/arm64`. Each
+producer entry carries that `platform` and its `index_manifest`, and the runner refuses an
+engine or inspected image (legacy consumers and auxiliaries included) of another platform.
 
 `scripts/extractor_smoke_prepare.py` prepares fixtures and disposable Compose models
 from the root-selected private context and reviewed image metadata. It does not call

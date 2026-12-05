@@ -9,12 +9,18 @@ import io
 import json
 import lzma
 import re
+import sys
 import tarfile
 import uuid
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+
+sys.path.append(str(Path(__file__).resolve().parent))
+
+from delivery_platform import SUPPORTED_PLATFORMS, require_index_platform
 
 
 LEGACY_REVISION = "2d680d4c8bc68b2d4084a885608ea4b9c949def4"
@@ -60,7 +66,7 @@ def validate_inputs(context: dict[str, Any], images: dict[str, Any]) -> tuple[st
     require(context.get("bead") == "gm-deployment-eeo", "wrong task context")
     require(context.get("actor") == "dev/gm-extractor-log-delivery", "wrong actor context")
     selected = context["context"]
-    require(selected.get("architecture") == "linux/amd64", "native AMD64 context required")
+    require(selected.get("architecture") in SUPPORTED_PLATFORMS, "supported native platform context required")
     owned = Path(selected["owned_root"])
     require(owned.is_absolute() and bool(re.fullmatch(r"gm-eeo-smoke-[a-f0-9]{12}", owned.name)), "unique owned root required")
     require(Path(selected["exclusive_lock"]) == owned.parent / "host-resource.lock", "existing host-resource lock required")
@@ -71,7 +77,8 @@ def validate_inputs(context: dict[str, Any], images: dict[str, Any]) -> tuple[st
     require(set(images["producers"]) == {"discogs", "musicbrainz"}, "both released producers required")
     for provider, item in images["producers"].items():
         require(immutable(item.get("image")) and item["image"].startswith(f"ghcr.io/groovemap-music/{provider}-ingestion@"), "wrong producer image")
-        require(item.get("platform") == "linux/amd64", "producer platform proof required")
+        require(item.get("platform") == selected["architecture"], "producer platform proof required")
+        require_index_platform(item["image"], item["platform"], item.get("index_manifest"))
         require(bool(re.fullmatch(r"[0-9a-f]{40}", item.get("revision", ""))), "producer OCI revision required")
         require(bool(item.get("verified_provenance_reference")), "external OCI/SLSA/source ancestry review reference required")
     require(set(images["consumers"]) == {"discogs-sql", "discogs-graph", "musicbrainz-sql", "musicbrainz-graph"}, "exact legacy consumers required")
@@ -248,7 +255,7 @@ def compose_model(context: dict[str, Any], images: dict[str, Any], provider: str
         }.get(role, runtime)
         services[role] = {
             "image": image,
-            "platform": "linux/amd64",
+            "platform": context["context"]["architecture"],
             "container_name": f"{project}-{role}",
             "labels": labels,
             "cpus": cpus,
@@ -379,7 +386,14 @@ def main() -> int:
         path.write_text(value + "\n")
         path.chmod(0o444)
     (args.output / "driver.py").write_bytes(Path(__file__).with_name("extractor_smoke_driver.py").read_bytes())
-    for name in ["extractor_delivery.py", "extractor_smoke_prepare.py", "extractor_smoke_driver.py", "extractor_smoke_run.py"]:
+    for name in [
+        "check-images.py",
+        "delivery_platform.py",
+        "extractor_delivery.py",
+        "extractor_smoke_prepare.py",
+        "extractor_smoke_driver.py",
+        "extractor_smoke_run.py",
+    ]:
         (args.output / name).write_bytes(Path(__file__).with_name(name).read_bytes())
     for provider in ["discogs", "musicbrainz"]:
         (args.output / f"compose-{provider}.yml").write_text(yaml.safe_dump(compose_model(context, images, provider), sort_keys=False))
