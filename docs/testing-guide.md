@@ -24,6 +24,7 @@ just check
   released-fixture-smoke, and erasure-smoke Compose configurations, and the
   homelab smoke's own PostgreSQL, using validation-only image digests;
 - scans the Git history and worktree for leaked secrets;
+- rejects committed bytecode and local home paths (publication hygiene, below);
 - type-checks the Python validation scripts;
 - runs deployment regression tests with coverage.
 
@@ -33,13 +34,14 @@ iterating:
 | Command | Purpose | Starts containers |
 | --- | --- | --- |
 | `just default` | List the public recipe surface | No |
-| `just setup` | Synchronize the locked development toolchain; may use the package network | No |
+| `just setup` | Fetch the pinned publication-hygiene script and synchronize the locked development toolchain; may use the network | No |
 | `just source-check` | Static, policy, Compose-render, and secret checks | No |
 | `just typecheck` | Type-check Python validation scripts | No |
 | `just test` | Run deployment regression tests and collect script coverage | No |
 | `just coverage` | Alias of `just test` | No |
 | `just license-check` | Validate repository and dependency license policy | No |
 | `just secret-scan` | Scan Git history and the worktree with redacted output | No |
+| `just hygiene --base origin/main` | Run the fetched publication-hygiene script on the worktree and unpushed commits | No |
 | `just audit` | Query dependency vulnerability data; network-aware and scheduled separately | No |
 | `just build` | Render all supported Compose combinations | No |
 | `just install-check` | Alias of `just build`; deployment has no installable artifact | No |
@@ -50,6 +52,16 @@ iterating:
 `just config` and `just config-prod` can include sensitive effective values in
 their output. Review them locally and do not attach an unredacted render to a
 ticket or commit it.
+
+### Publication hygiene
+
+`just hygiene` is a repository extension: the recipe from automation's
+[Run publication hygiene locally](https://github.com/groovemap-music/automation/blob/main/docs/interfaces.md#run-publication-hygiene-locally),
+copied unchanged. It runs the scanner CI runs, at the commit `.github/workflows/ci.yml`
+pins `reusable-ci.yml` to, with the system `python3`. `just setup` fetches it
+(`just hygiene --fetch`) into the Git directory; `just check` runs it offline
+over the worktree and every commit not on `origin/main`. After a pin change, run
+`just setup` again; until then the recipe exits 2.
 
 ### Branch protection recommendation
 
