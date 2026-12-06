@@ -156,6 +156,52 @@ These are records of what was published, not an instruction to deploy. Verify a
 digest against the registry before promoting it, and re-resolve it for any
 platform other than the one the release workflow published.
 
+### Lux upgrade to deployment `f6746a5` (2026-12-06)
+
+**Deployed on lux 2026-12-06**, from deployment `11ca842` to `f6746a5`, for the seen-list keeper loaders promoted
+in [the promotion record below](#promotion-of-the-seen-list-keeper-loaders-2026-12-06-discogs-sql-loader-v071-and-musicbrainz-sql-loader-v090).
+It was a full homelab deploy from the operator Mac (`homelab-deploy`, ref `main`, run 2026-12-06 20:56:59Z-21:37:02Z;
+logs in homelab `.deploy-logs/2026-12-06T12-56-59`). Homelab PR #352 set `groovemap_ref` to `f6746a5` and merged at
+20:36Z.
+
+**What ran.**
+
+1. The GrooveMap play checked lux out to `f6746a5` at 21:16:57Z. `env-init` refreshed only `DISCOGS_SQL_LOADER_IMAGE`
+   and `MUSICBRAINZ_SQL_LOADER_IMAGE` (`.env` backed up as `.env.20261206T211658006884Z.bak`).
+2. The one-shot inits re-ran: `schema-init` (database-schema v0.17.0), `data-volume-init`,
+   `rabbitmq-dlq-policy-init` and `store-check-postgres`.
+3. Only `tableinator` (discogs-sql-loader v0.7.1) and `brainztableinator` (musicbrainz-sql-loader v0.9.0) were
+   recreated, at 21:17:41Z. Every other GrooveMap service kept its 2026-12-06 03:55Z start.
+
+The rollout record said to recreate only the two loaders by hand, with `up -d --no-deps`, and not to run the playbook.
+The playbook ran instead. It was harmless here because only the two loader pins differed; see
+[the homelab section](homelab.md#lux-upgrade-the-seen-list-keeper-loaders-2026-12-06) for the rule this leaves.
+
+**Before:** deployment `11ca842`. **After:** deployment `f6746a5`, checked out clean.
+
+**What changed on the running stack.** Only the two loaders, with the pins in the promotion record:
+
+| Service | Before | After |
+| --- | --- | --- |
+| `tableinator` (discogs-sql-loader) | v0.7.0 | v0.7.1 |
+| `brainztableinator` (musicbrainz-sql-loader) | v0.8.1 | v0.9.0 |
+
+No schema change. The rollback for each is the digest in the promotion record, set back with `up -d --no-deps` for
+that service only.
+
+**Verification on lux** (read-only checks, about 22:20Z).
+
+- Both loaders are healthy, their consumers are attached, and neither has logged an error since the recreate.
+- No reload was interrupted. The MusicBrainz extraction `20261205-001001` completed at 13:47:53Z (14,094,568 records).
+  Discogs had nothing in flight. All work queues are empty.
+- `loader_seen.lists`: Discogs artists, labels and masters were opened 2026-12-02 11:00:19Z, and releases
+  11:21:58Z. MusicBrainz external links and relationships were opened 2026-12-06 13:53:14Z, after that reload. Every
+  list had its registry row, so the keeper had nothing to re-open.
+- The graph-enricher queues show 0 consumers by design. They cancel after a 300 s idle grace and reconnect hourly.
+
+**Recovery.** A fresh recovery bundle at `f6746a5` is in homelab PR #354, now merged (`52faf18a`) (manifest `deployment_commit` `f6746a5`, 19 files,
+20 runtime images).
+
 ### Lux upgrade to deployment `11ca842` (2026-12-06)
 
 **Deployed on lux 2026-12-06 ~03:50-04:00Z**, from deployment `f599218` to `11ca842`. The dispatcher ran the
@@ -785,8 +831,9 @@ more (an estimated 15-25 s on its 165 s); confirm the real figure from graphinat
 Each digest is the index digest of the released tag on GHCR, re-verified as the sha256 of the raw index
 (`docker buildx imagetools inspect --raw ghcr.io/groovemap-music/<image>:<tag> | shasum -a 256`). Both indexes list
 `linux/amd64` and `linux/arm64` (`scripts/check-images.py --index-platforms`), and on both platforms the image user is
-`1000:1000` and `org.opencontainers.image.version` equals the tag. Nothing is deployed by this record: the operator runs
-the rollout below afterwards.
+`1000:1000` and `org.opencontainers.image.version` equals the tag. **Deployed on lux 2026-12-06** at deployment
+`f6746a5`, with both pins above; see [Lux upgrade to deployment `f6746a5`](#lux-upgrade-to-deployment-f6746a5-2026-12-06)
+for what ran and how it was verified.
 
 | Image | Reviewed digest | Source revision | Rollback tag and digest |
 | --- | --- | --- | --- |
@@ -808,9 +855,10 @@ already hold for the new versions, because neither release asks for more schema.
 `RELEASED_IMAGE_VERSIONS` as `0.7.1` and `0.9.0` and `RELEASED_IMAGE_PLATFORMS` as both platforms; no other pin changes.
 
 **Rollout.** Recreate only the two loaders, and never while a reload is running (a recreate interrupts the extraction
-they are consuming): `docker compose up -d --no-deps tableinator brainztableinator`. This must land before the January
-Discogs reload (`gm-deployment-frff`), which waits on a reload proven intact. Rollback is the pin in the table plus the
-same `up -d --no-deps` for that service.
+they are consuming): `docker compose up -d --no-deps tableinator brainztableinator`. This had to land before the January
+Discogs reload (`gm-deployment-frff`), which waits on a reload proven intact. It landed on 2026-12-06 as part of the
+full deploy recorded in [Lux upgrade to deployment `f6746a5`](#lux-upgrade-to-deployment-f6746a5-2026-12-06). Rollback
+is the pin in the table plus the same `up -d --no-deps` for that service.
 
 ### Promotion of the 2026-11-09 set: database-schema v0.13.0, discogs-sql-loader v0.6.0, musicbrainz-sql-loader v0.7.0 and discogs-graph-enricher v0.7.0
 
