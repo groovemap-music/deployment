@@ -1211,6 +1211,31 @@ a restarted loader resumes from its queues.
 `up -d --no-deps`. Never roll the schema back: `v0.13.0` is additive, so the `v0.12.0` image pin can be restored for
 reference only, and the `v0.5.0` and `v0.6.1` loaders and the `v0.6.2` enricher still run on it.
 
+## Lux upgrade: the seen-list keeper loaders (2026-12-06)
+
+Pins, revisions and rollback digests are in the
+[promotion record](maintenance.md#promotion-of-the-seen-list-keeper-loaders-2026-12-06-discogs-sql-loader-v071-and-musicbrainz-sql-loader-v090).
+Nothing here has been run on lux by this repository, and the stage needs explicit operator approval. Same rules as the
+earlier windows: do not use `just deploy`, a plain `docker compose up` or the homelab playbook, which end in a
+whole-stack `up`; use `up -d --no-deps <service>` only.
+
+**What changes.** `tableinator` (`discogs-sql-loader` `v0.7.1`) and `brainztableinator` (`musicbrainz-sql-loader`
+`v0.9.0`) each re-open a seen list whose registry row is gone, at startup and every `SEEN_LIST_CHECK_INTERVAL` seconds
+(default `300`; it must be positive, or startup fails). `brainztableinator` also gets the shutdown signal-handler fix.
+No schema change, so `schema-init` is not rerun.
+
+**Order.** Never while a reload is running; check that no extraction is consuming first.
+
+1. Move the checkout and `.env` by hand (`python3 scripts/env-init.py`), and compare the render before and after. The
+   changed services must be exactly `tableinator` and `brainztableinator`; stop on anything else.
+2. Recreate only the two loaders: `docker compose up -d --no-deps tableinator brainztableinator`. Require `healthy` and a
+   consumer attached on each queue. (`tableinator` still needs
+   `docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' groovemap-tableinator` to print
+   `32212254720 32212254720`.)
+
+**Rollback.** Set the pin back to the rollback digest in the record (`v0.7.0` / `v0.8.1`) and recreate only that service
+with `up -d --no-deps`. The schema is untouched, so nothing else moves.
+
 ## Known limitations
 
 These describe current behavior. A follow-up is planned; no dates are promised.

@@ -231,8 +231,8 @@ each index and both of its platform images passed `gh attestation verify` (`--ow
 | `MUSICBRAINZ_INGESTION_IMAGE` `v0.5.0` | `sha256:d8600dafda02fe9e48f8b8e83507d353e1a53dcaef4a48f277b9ef72db40c602` | `v0.4.1` — `sha256:b3f03785faa03b0d445b74a3ab31f82d842bc0e739500b2021ac515fcf6a712c` |
 | `DISCOGS_GRAPH_ENRICHER_IMAGE` `v0.10.0` | `sha256:e6e97883144e538d1b9d9557f07c50a1bd89a15e48971daef178059f48814ea3` | `v0.9.0` — `sha256:911f549dc4b39c8ca55388be8efcd4f813122fb7c7fcdada026339e0dbd35f3d` |
 | `MUSICBRAINZ_GRAPH_ENRICHER_IMAGE` `v0.6.0` | `sha256:9db0a51847cdaf4fd0d94d3366dcd185a2ab0d7ff058e3c9bd88789d1f1c5e4f` | `v0.5.0` — `sha256:f382c6d1497fb598948876acb310ec355f98d99fbffe5820582e30df6d0c5329` |
-| `DISCOGS_SQL_LOADER_IMAGE` `v0.7.0` | `sha256:5ba8f9041b886ce75027a94c9e1a70556ecd1da920eebf9149b11ecd3006ea7a` | `v0.6.0` — `sha256:64e18ea3554d5e3c944a59fd73397c6f5d0d2bb6ad821e939e0a3f5965b9f491` |
-| `MUSICBRAINZ_SQL_LOADER_IMAGE` `v0.8.1` | `sha256:177bb633af8dafe4d16c710332fba3a15d34f2fba10046220c7357eb9311b691` | `v0.8.0` — `sha256:aadae1176b8137ad638cb9e5fc97a99919b46df5c6bfe5c9112fe7904bf08bd1` |
+| `DISCOGS_SQL_LOADER_IMAGE` `v0.7.1` | `sha256:9c43261e0741af2746187c8bf0c8da2f063d908f7ae56ac7ed3e357187bd9e35` | `v0.7.0` — `sha256:5ba8f9041b886ce75027a94c9e1a70556ecd1da920eebf9149b11ecd3006ea7a` |
+| `MUSICBRAINZ_SQL_LOADER_IMAGE` `v0.9.0` | `sha256:728bf964bccdf7005aedd80f7701012a84a5f25c5f4ee5bb7df17aeaf1758e3d` | `v0.8.1` — `sha256:177bb633af8dafe4d16c710332fba3a15d34f2fba10046220c7357eb9311b691` |
 | `OPERATIONS_CONSOLE_IMAGE` `v0.5.0` | `sha256:461c8516b6fd34eccb3151611ca65a4e70c26a5eec3c6ce883a049429aa97fc2` | `v0.4.0` — `sha256:9d1601c44decb380434b21dbd2f1bb9dbb3b715396158754f669c4877b66f234` |
 | `GRAPH_EXPLORER_IMAGE` `v0.9.0` | `sha256:1befdb317687bb4d25e9e00973fda628bfe8d29f2ec0c0f92837277a88da5d21` | `v0.8.1` — `sha256:f73ad3fa6493dd8dc9244195a6ab59f3498189dd948e1c4dcedccf52876217b4` |
 | `ANALYTICS_ENGINE_IMAGE` `v0.11.0` | `sha256:47b45a39c3f655e62fc1bfd0cbee39ee3673de11b8aa580b06210f01457801ce` | `v0.10.0` — `sha256:11e2d7810f74bd4dbab33ba126b7f77f930064600c9aad14dc62349a3d6d9fa9` |
@@ -779,6 +779,38 @@ otherwise, so the order against catalog-api does not matter for correctness. The
 more (an estimated 15-25 s on its 165 s); confirm the real figure from graphinator's step durations after deploy.
 
 **Supersedes** `discogs-graph-enricher:v0.7.0` from the 2026-11-09 set.
+
+### Promotion of the seen-list keeper loaders (2026-12-06): discogs-sql-loader v0.7.1 and musicbrainz-sql-loader v0.9.0
+
+Each digest is the index digest of the released tag on GHCR, re-verified as the sha256 of the raw index
+(`docker buildx imagetools inspect --raw ghcr.io/groovemap-music/<image>:<tag> | shasum -a 256`). Both indexes list
+`linux/amd64` and `linux/arm64` (`scripts/check-images.py --index-platforms`), and on both platforms the image user is
+`1000:1000` and `org.opencontainers.image.version` equals the tag. Nothing is deployed by this record: the operator runs
+the rollout below afterwards.
+
+| Image | Reviewed digest | Source revision | Rollback tag and digest |
+| --- | --- | --- | --- |
+| `discogs-sql-loader:v0.7.1` | `sha256:9c43261e0741af2746187c8bf0c8da2f063d908f7ae56ac7ed3e357187bd9e35` | `a6b4e17a89470ea90d270b6fdca63c6e5fe331f7` | `v0.7.0` — `sha256:5ba8f9041b886ce75027a94c9e1a70556ecd1da920eebf9149b11ecd3006ea7a` |
+| `musicbrainz-sql-loader:v0.9.0` | `sha256:728bf964bccdf7005aedd80f7701012a84a5f25c5f4ee5bb7df17aeaf1758e3d` | `68552b7a7d976795e70cf65cacaa38ed678cf56b` | `v0.8.1` — `sha256:177bb633af8dafe4d16c710332fba3a15d34f2fba10046220c7357eb9311b691` |
+
+**Supersedes** `discogs-sql-loader:v0.7.0` and `musicbrainz-sql-loader:v0.8.1`; their digests are the rollback targets above.
+
+**What it changes.**
+
+- Both loaders now keep their seen list: each re-opens a seen list whose registry row is gone, at startup and again every
+  `SEEN_LIST_CHECK_INTERVAL` seconds (default `300`). The value must be positive, or startup fails.
+- `musicbrainz-sql-loader` `v0.9.0` also gets the shutdown signal-handler fix.
+- Neither release changes the schema contract (no schema change, per the release notes).
+
+**Paired floor.** None is added and no `PAIRED_IMAGE_FLOORS` row moves. Every row is a first-release threshold ("this
+release needs that schema or newer"), and the existing loader rows (`0.5.0`/`0.8.0`, `0.6.0`/`0.9.0`, `0.8.0`/`0.14.0`)
+already hold for the new versions, because neither release asks for more schema. `check-images.py` records
+`RELEASED_IMAGE_VERSIONS` as `0.7.1` and `0.9.0` and `RELEASED_IMAGE_PLATFORMS` as both platforms; no other pin changes.
+
+**Rollout.** Recreate only the two loaders, and never while a reload is running (a recreate interrupts the extraction
+they are consuming): `docker compose up -d --no-deps tableinator brainztableinator`. This must land before the January
+Discogs reload (`gm-deployment-frff`), which waits on a reload proven intact. Rollback is the pin in the table plus the
+same `up -d --no-deps` for that service.
 
 ### Promotion of the 2026-11-09 set: database-schema v0.13.0, discogs-sql-loader v0.6.0, musicbrainz-sql-loader v0.7.0 and discogs-graph-enricher v0.7.0
 

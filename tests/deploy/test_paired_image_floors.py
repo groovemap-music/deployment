@@ -45,10 +45,10 @@ def test_the_musicbrainz_loader_is_refused_on_an_older_schema(policy: dict[str, 
     """The real declaration: loader 0.8.0 on schema 0.8.0 (which has purge_vetoed but not the single key) is refused."""
     versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{SCHEMA: "0.8.0"})
     assert policy["paired_floor_problems"](versions) == [
-        f"{MB_LOADER} 0.8.1 needs {SCHEMA} 0.9.0 or newer, and the reviewed set has 0.8.0",
+        f"{MB_LOADER} 0.9.0 needs {SCHEMA} 0.9.0 or newer, and the reviewed set has 0.8.0",
         f"{CATALOG} 0.17.0 needs {SCHEMA} 0.11.0 or newer, and the reviewed set has 0.8.0",
         f"{CATALOG} 0.17.0 needs {SCHEMA} 0.12.0 or newer, and the reviewed set has 0.8.0",
-        f"{MB_LOADER} 0.8.1 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.8.0",
+        f"{MB_LOADER} 0.9.0 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.8.0",
         f"{ANALYTICS} 0.11.0 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.8.0",
     ]
     versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{SCHEMA: "0.7.0"})
@@ -59,7 +59,7 @@ def test_the_musicbrainz_refresh_owner_is_refused_without_the_refresh_lock(polic
     """The real declaration: loader 0.8.0 refreshes the shared derived tables, and schema 0.13.0 lacks the lock."""
     versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{SCHEMA: "0.13.0"})
     assert policy["paired_floor_problems"](versions) == [
-        f"{MB_LOADER} 0.8.1 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.13.0",
+        f"{MB_LOADER} 0.9.0 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.13.0",
         f"{ANALYTICS} 0.11.0 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.13.0",
     ]
     older_loader = dict(versions, **{MB_LOADER: "0.7.0"})
@@ -75,7 +75,7 @@ def test_the_promoted_catalog_api_is_refused_on_the_previous_schema(policy: dict
     assert problems == [
         f"{CATALOG} 0.17.0 needs {SCHEMA} 0.11.0 or newer, and the reviewed set has 0.10.0",
         f"{CATALOG} 0.17.0 needs {SCHEMA} 0.12.0 or newer, and the reviewed set has 0.10.0",
-        f"{MB_LOADER} 0.8.1 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.10.0",
+        f"{MB_LOADER} 0.9.0 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.10.0",
         f"{ANALYTICS} 0.11.0 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.10.0",
     ]
 
@@ -85,7 +85,7 @@ def test_the_catalog_api_is_refused_on_schema_0_11_because_it_lacks_master_searc
     versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{SCHEMA: "0.11.0"})
     assert policy["paired_floor_problems"](versions) == [
         f"{CATALOG} 0.17.0 needs {SCHEMA} 0.12.0 or newer, and the reviewed set has 0.11.0",
-        f"{MB_LOADER} 0.8.1 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.11.0",
+        f"{MB_LOADER} 0.9.0 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.11.0",
         f"{ANALYTICS} 0.11.0 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.11.0",
     ]
 
@@ -129,10 +129,10 @@ def test_it_refuses_the_loader_against_an_older_schema(policy: dict[str, Any]) -
 
 
 def test_the_promoted_pair_refuses_the_loader_against_the_previous_schema(policy: dict[str, Any]) -> None:
-    """The real declaration, not a fixture: loader 0.7.0 on schema 0.7.0 is refused."""
+    """The real declaration, not a fixture: loader 0.7.1 on schema 0.7.0 is refused."""
     versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{SCHEMA: "0.7.0"})
     problems = policy["paired_floor_problems"](versions)
-    assert problems[0] == f"{LOADER} 0.7.0 needs {SCHEMA} 0.8.0 or newer, and the reviewed set has 0.7.0"
+    assert problems[0] == f"{LOADER} 0.7.1 needs {SCHEMA} 0.8.0 or newer, and the reviewed set has 0.7.0"
 
 
 def test_it_refuses_a_newer_loader_too(policy: dict[str, Any]) -> None:
