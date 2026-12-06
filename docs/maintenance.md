@@ -2366,6 +2366,14 @@ leave `UID`/`GID` at 1000 on that host or the job cannot write the spool.
 from Cronduit's own environment through `${ENV}` references, which Cronduit resolves at parse time and
 never stores in clear text: do not write the values into the file.
 
+`[jobs.env]` needs Cronduit **1.3.2 or later**. Cronduit 1.3.1 and earlier accept the `[jobs.env]` table
+but never pass its values to a docker job's container (fixed in cronduit `d363a0c`, "pass `[jobs.env]`
+values to docker job containers"). The job then starts with no environment and exits 2 in under a second
+with `UsageError: EMBEDDING_PIPELINE_POSTGRES_USERNAME, EMBEDDING_PIPELINE_POSTGRES_PASSWORD and
+POSTGRES_DATABASE are required`, and its log reports `"environment":"development"`. Cronduit shows the
+run as `failed` each night. If the run log shows that message although the variables are set in `[jobs.env]`,
+check the Cronduit release first.
+
 ```toml
 [[jobs]]
 name = "similar-artists"
