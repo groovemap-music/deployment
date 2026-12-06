@@ -1215,9 +1215,17 @@ reference only, and the `v0.5.0` and `v0.6.1` loaders and the `v0.6.2` enricher 
 
 Pins, revisions and rollback digests are in the
 [promotion record](maintenance.md#promotion-of-the-seen-list-keeper-loaders-2026-12-06-discogs-sql-loader-v071-and-musicbrainz-sql-loader-v090).
-Nothing here has been run on lux by this repository, and the stage needs explicit operator approval. Same rules as the
-earlier windows: do not use `just deploy`, a plain `docker compose up` or the homelab playbook, which end in a
-whole-stack `up`; use `up -d --no-deps <service>` only.
+
+**Status: deployed on lux 2026-12-06** at deployment `f6746a5`. It did not go through the loader-only steps below. A full
+homelab deploy (`deploy-groovemap.yml`, after homelab PR #352) ran the playbook, which recreated the same two loaders
+(`tableinator`, `brainztableinator`) at 21:17:41Z and re-ran the one-shot inits. The playbook was harmless that time only
+because the two loader pins were the only ones that differed. The full record, with the checks, is in
+[Lux upgrade to deployment `f6746a5`](maintenance.md#lux-upgrade-to-deployment-f6746a5-2026-12-06).
+
+**Preferred path for a future loader-only window.** Same rules as the earlier windows: do not use `just deploy`, a
+plain `docker compose up` or the homelab playbook, which end in a whole-stack `up` or re-run the one-shot inits and
+can recreate anything whose pin differs. Use `up -d --no-deps <service>` only. Before any such window, check that
+`env-init` changes exactly the two loader pins; stop on anything else.
 
 **What changes.** `tableinator` (`discogs-sql-loader` `v0.7.1`) and `brainztableinator` (`musicbrainz-sql-loader`
 `v0.9.0`) each re-open a seen list whose registry row is gone, at startup and every `SEEN_LIST_CHECK_INTERVAL` seconds
