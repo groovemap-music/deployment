@@ -156,6 +156,62 @@ These are records of what was published, not an instruction to deploy. Verify a
 digest against the registry before promoting it, and re-resolve it for any
 platform other than the one the release workflow published.
 
+### Lux upgrade to deployment `11ca842` (2026-12-06)
+
+**Deployed on lux 2026-12-06 ~03:50-04:00Z**, from deployment `f599218` to `11ca842`. The dispatcher ran the
+window with operator approval. Homelab PR #347 set `groovemap_ref` to `11ca842` (previous `f599218`). A fresh
+recovery bundle was captured at `f599218` before the change and is committed with that PR.
+
+**Order of steps.**
+
+1. Capture a recovery bundle at `f599218`, committed in homelab PR #347.
+2. Merge homelab PR #347 (`groovemap_ref` `11ca842`).
+3. Stop `tableinator` and `brainztableinator`.
+4. Run `just deploy-groovemap --headless` (`lux-groovemap` ok=36 changed=8; `lux-cronduit` ok=11 changed=2).
+
+**Before:** deployment `f599218`. **After:** deployment `11ca842`, checked out clean.
+
+**Release set after the change** (versions as running on lux):
+
+| Service | Release |
+| --- | --- |
+| `api` (catalog-api) | v0.17.0 |
+| `explore` (graph-explorer) | v0.9.0 |
+| `dashboard` (operations-console) | v0.5.0 |
+| `insights` (analytics-engine) | v0.11.0 |
+| `tableinator` (discogs-sql-loader, shadow) | v0.7.0 |
+| `brainztableinator` (musicbrainz-sql-loader) | v0.8.1 |
+| `graphinator` (discogs-graph-enricher) | v0.10.0 |
+| `brainzgraphinator` (musicbrainz-graph-enricher) | v0.6.0 |
+| `extractor-discogs` (discogs-ingestion) | v0.5.0 |
+| `extractor-musicbrainz` (musicbrainz-ingestion) | v0.5.0 |
+| `schema-init` (database-schema) | v0.17.0 |
+
+Data-tier and infrastructure pins: neo4j `2026.10.2`, valkey `9.2.1`, rabbitmq `4-management@1c70aa90`,
+otel-collector `0.166.0`, valkey-exporter `v1.99.0`.
+
+**Verification on lux.**
+
+- Every service is healthy on the release set above.
+- `schema-init` (database-schema v0.17.0) exited 0: PostgreSQL 494/494 and Neo4j 45/45 checks. The 8 unread
+  indexes that database-schema 0.16.1 drops are gone.
+- All 16 work queues have consumers and 0 messages, and the `catalog-dlq-cap` policy is present.
+- `discogs-import-status --prod` exited 0.
+- API `/health` returned 200 in 36 ms. Search for `love` returned 200 in 0.69 s cold and 3 ms warm. `explore` and
+  `dashboard` returned 200.
+- `brainztableinator` reports `Reload mode seen`.
+
+**Observations.**
+
+- **Discogs completion replay.** The Discogs extractor (v0.5.0) resumed with all 4 files of dump `20261201` complete,
+  and it re-sent `extraction_complete` for the four types. `tableinator` found no stale rows for any type. The shadow
+  comparison is still not intact (gm-discogs-sql-loader-36tn).
+- **MusicBrainz regular reload.** The MusicBrainz extractor found the new dump `20261205-001001` and began its regular
+  reload on the new versions.
+
+**Open.** The post-upgrade recovery capture failed. The collector image is present, and the capture likely needs the
+operator's secrets session. It is pending with the operator.
+
 ### Promotion of the multi-arch index set (2026-12-02)
 
 Every internal image now publishes an index with `linux/amd64` and `linux/arm64`, so an arm64 homelab runs the
