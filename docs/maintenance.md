@@ -194,12 +194,12 @@ that service only.
 - Both loaders are healthy, their consumers are attached, and neither has logged an error since the recreate.
 - No reload was interrupted. The MusicBrainz extraction `20261205-001001` completed at 13:47:53Z (14,094,568 records).
   Discogs had nothing in flight. All work queues are empty.
-- `loader_seen.lists`: Discogs artists, labels and masters were last seen 2026-12-02 11:00:19Z, and releases
-  11:21:58Z. MusicBrainz external links and relationships were last seen 2026-12-06 13:53:14Z. The keeper therefore had
-  nothing to re-open.
+- `loader_seen.lists`: Discogs artists, labels and masters were opened 2026-12-02 11:00:19Z, and releases
+  11:21:58Z. MusicBrainz external links and relationships were opened 2026-12-06 13:53:14Z, after that reload. Every
+  list had its registry row, so the keeper had nothing to re-open.
 - The graph-enricher queues show 0 consumers by design. They cancel after a 300 s idle grace and reconnect hourly.
 
-**Recovery.** A fresh recovery bundle at `f6746a5` is in homelab PR #354 (manifest `deployment_commit` `f6746a5`, 19 files,
+**Recovery.** A fresh recovery bundle at `f6746a5` is in homelab PR #354, now merged (`52faf18a`) (manifest `deployment_commit` `f6746a5`, 19 files,
 20 runtime images).
 
 ### Lux upgrade to deployment `11ca842` (2026-12-06)
