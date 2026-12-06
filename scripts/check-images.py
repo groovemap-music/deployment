@@ -81,8 +81,8 @@ RELEASED_IMAGE_DIGESTS = {
     "MUSICBRAINZ_INGESTION_IMAGE": "d8600dafda02fe9e48f8b8e83507d353e1a53dcaef4a48f277b9ef72db40c602",  # musicbrainz-ingestion v0.5.0  gitleaks:allow
     "DISCOGS_GRAPH_ENRICHER_IMAGE": "e6e97883144e538d1b9d9557f07c50a1bd89a15e48971daef178059f48814ea3",  # discogs-graph-enricher v0.10.0  gitleaks:allow
     "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "9db0a51847cdaf4fd0d94d3366dcd185a2ab0d7ff058e3c9bd88789d1f1c5e4f",  # musicbrainz-graph-enricher v0.6.0  gitleaks:allow
-    "DISCOGS_SQL_LOADER_IMAGE": "5ba8f9041b886ce75027a94c9e1a70556ecd1da920eebf9149b11ecd3006ea7a",  # discogs-sql-loader v0.7.0  gitleaks:allow
-    "MUSICBRAINZ_SQL_LOADER_IMAGE": "177bb633af8dafe4d16c710332fba3a15d34f2fba10046220c7357eb9311b691",  # musicbrainz-sql-loader v0.8.1  gitleaks:allow
+    "DISCOGS_SQL_LOADER_IMAGE": "9c43261e0741af2746187c8bf0c8da2f063d908f7ae56ac7ed3e357187bd9e35",  # discogs-sql-loader v0.7.1  gitleaks:allow
+    "MUSICBRAINZ_SQL_LOADER_IMAGE": "728bf964bccdf7005aedd80f7701012a84a5f25c5f4ee5bb7df17aeaf1758e3d",  # musicbrainz-sql-loader v0.9.0  gitleaks:allow
     "OPERATIONS_CONSOLE_IMAGE": "461c8516b6fd34eccb3151611ca65a4e70c26a5eec3c6ce883a049429aa97fc2",  # operations-console v0.5.0  gitleaks:allow
     "GRAPH_EXPLORER_IMAGE": "1befdb317687bb4d25e9e00973fda628bfe8d29f2ec0c0f92837277a88da5d21",  # graph-explorer v0.9.0  gitleaks:allow
     "ANALYTICS_ENGINE_IMAGE": "47b45a39c3f655e62fc1bfd0cbee39ee3673de11b8aa580b06210f01457801ce",  # analytics-engine v0.11.0  gitleaks:allow
@@ -98,8 +98,8 @@ RELEASED_IMAGE_VERSIONS = {
     "MUSICBRAINZ_INGESTION_IMAGE": "0.5.0",
     "DISCOGS_GRAPH_ENRICHER_IMAGE": "0.10.0",
     "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "0.6.0",
-    "DISCOGS_SQL_LOADER_IMAGE": "0.7.0",
-    "MUSICBRAINZ_SQL_LOADER_IMAGE": "0.8.1",
+    "DISCOGS_SQL_LOADER_IMAGE": "0.7.1",
+    "MUSICBRAINZ_SQL_LOADER_IMAGE": "0.9.0",
     "OPERATIONS_CONSOLE_IMAGE": "0.5.0",
     "GRAPH_EXPLORER_IMAGE": "0.9.0",
     "ANALYTICS_ENGINE_IMAGE": "0.11.0",
@@ -162,6 +162,8 @@ PAIRED_IMAGE_FLOORS = (
     # No row for the 2026-11-09 loaders (discogs-sql-loader v0.6.0, musicbrainz-sql-loader v0.7.0): their
     # loader_seen seen lists need database-schema v0.13.0, but on an older schema a startup probe makes
     # them fall back to touch mode, so no paired floor is required.
+    # No row for discogs-sql-loader v0.7.1 or musicbrainz-sql-loader v0.9.0 (seen-list keepers): neither changes the
+    # schema contract, so the rows below already cover them.
     # musicbrainz-sql-loader v0.8.0 refreshes graph.artist_member_of and graph.vertex_degree as a second
     # refresh owner; database-schema v0.14.0 adds the advisory lock that queues it behind a Discogs
     # refresh. On an older schema the two refreshes' TRUNCATEs could interleave.

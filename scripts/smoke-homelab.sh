@@ -595,7 +595,7 @@ fi
 
 # p9mu: phase 1 itself creates musicbrainz_data (the API mounts it read-only), so that volume is no
 # evidence MusicBrainz ran, and resuming must consult the gate instead of enabling MusicBrainz.
-docker volume ls -q --filter "label=$LABEL=$PROJECT" --filter "label=com.docker.compose.volume=musicbrainz_data" | grep -q . ||
+[[ -n "$(docker volume ls -q --filter "label=$LABEL=$PROJECT" --filter "label=com.docker.compose.volume=musicbrainz_data")" ]] ||
   fail "p9mu: musicbrainz_data does not exist after phase 1, so the regression is not exercised"
 [[ -z "$(musicbrainz_containers)" ]] || fail "p9mu: MusicBrainz containers exist after phase 1: $(musicbrainz_containers | tr '\n' ' ')"
 ! grep -q '^COMPOSE_PROFILES=.*musicbrainz' .env || fail "p9mu: phase 1 enabled the musicbrainz profile"
