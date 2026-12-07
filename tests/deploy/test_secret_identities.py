@@ -61,27 +61,27 @@ INVENTORY: dict[str, dict[str, str]] = {
         "image_user": "",
         "reads_as": "root",  # docker-entrypoint.sh file_env, before gosu postgres
     },
-    # Linux/amd64 config sha256:9b7be16ac16cbe17dcf08f26ffb8680802dfa8624b75fec021485426dd029b5d:
+    # Linux/amd64 config sha256:c73ee95db013437c4bd8018973a4db683bcb6f6d2d39c3c35ee7983aa9e640b3:
     # No USER; docker-entrypoint.sh still starts as root.
     "rabbitmq": {
-        "image": "rabbitmq:4-management@sha256:1c70aa901955dff9c3c86975cf77a9498a6e3448336a2e049dde888b44f9b977",
+        "image": "rabbitmq:4-management@sha256:d74949457982b2e9d353f8c983f6b490b3b19b83c75209761c338df4c886fc52",
         "image_user": "",
         "reads_as": "root",  # scripts/rabbitmq-entrypoint.sh, before docker-entrypoint.sh drops
     },
     "rabbitmq-dlq-policy-init": {
-        "image": "rabbitmq:4-management@sha256:1c70aa901955dff9c3c86975cf77a9498a6e3448336a2e049dde888b44f9b977",
+        "image": "rabbitmq:4-management@sha256:d74949457982b2e9d353f8c983f6b490b3b19b83c75209761c338df4c886fc52",
         "image_user": "",
         "reads_as": "root",  # runs as the image default (root); scripts/rabbitmq-dlq-policy-init.sh
     },
     "data-volume-init": {
-        "image": "rabbitmq:4-management@sha256:1c70aa901955dff9c3c86975cf77a9498a6e3448336a2e049dde888b44f9b977",
+        "image": "rabbitmq:4-management@sha256:d74949457982b2e9d353f8c983f6b490b3b19b83c75209761c338df4c886fc52",
         "image_user": "",
         "reads_as": "root",  # user 0:0 with CHOWN + DAC_READ_SEARCH only; scripts/data-volume-init.sh reads no secret
     },
-    # Linux/amd64 config sha256:2a3dda1c1f843460d2985ac8d8805acdb17b226a43100af71666d6b37af6791c:
+    # Linux/amd64 config sha256:29afe44c60addad2304cbdb79a93c90bd49bceb44aa8d5a31a3466f63a585279:
     # No USER; the tini entrypoint still runs /startup/docker-entrypoint.sh.
     "neo4j": {
-        "image": "neo4j:2026.10.2-community@sha256:eedb3acecd599df040cc3eef195f7b2bc723876b12dbef87de470989a3104bf0",
+        "image": "neo4j:2026.10.2-community@sha256:b7e43b361ed07269cd64dc00bfc8127f61606062dcf42fbbf12527071419bcd7",
         "image_user": "",
         "reads_as": "root",  # scripts/neo4j-entrypoint.sh, before /startup/docker-entrypoint.sh drops
     },
