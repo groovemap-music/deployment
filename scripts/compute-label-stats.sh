@@ -27,7 +27,7 @@ run_neo4j() {
     sh -c 'exec cypher-shell -u "$NEO4J_USER" -p "$NEO4J_PASSWORD" "$@"' cypher-shell "$@"
 }
 
-docker inspect --format '{{.State.Running}}' "$NEO4J_CONTAINER" | grep -qx true
+[[ "$(docker inspect --format '{{.State.Running}}' "$NEO4J_CONTAINER")" == true ]]
 remaining="$(run_neo4j --format plain \
   'MATCH (l:Label) WHERE l.release_count IS NULL OR l.artist_count IS NULL OR l.genre_count IS NULL RETURN count(l);' | tail -1)"
 printf 'Labels requiring aggregate statistics: %s\n' "$remaining"

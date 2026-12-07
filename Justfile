@@ -28,7 +28,11 @@ _source-analysis: _require-uv
 _compose-check: _require-uv
     bash scripts/check-compose.sh
 
-source-check: _source-analysis license-check _compose-check secret-scan (hygiene "--base" "origin/main")
+source-check: _source-analysis _shell-lint license-check _compose-check secret-scan (hygiene "--base" "origin/main")
+
+# Every tracked shell script, at the shellcheck version .mise.toml pins (SC2337 arrived in 0.12.0).
+_shell-lint:
+    git ls-files -z -- '*.sh' | xargs -0 shellcheck -x
 
 # CI's required publication-hygiene step, at the revision this repository pins reusable-ci.yml to.
 hygiene *args:

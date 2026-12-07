@@ -44,7 +44,7 @@ password="${EMBEDDING_PIPELINE_POSTGRES_PASSWORD:?Set EMBEDDING_PIPELINE_POSTGRE
   exit 2
 }
 
-docker inspect --format '{{.State.Running}}' "$POSTGRES_CONTAINER" | grep -qx true || {
+[[ "$(docker inspect --format '{{.State.Running}}' "$POSTGRES_CONTAINER")" == true ]] || {
   echo "provision-embedding-pipeline-login: $POSTGRES_CONTAINER is not running." >&2
   exit 2
 }

@@ -131,7 +131,8 @@ indent() { sed 's/^/    /'; }
 
 # The command that continues from here, with every option that changes what it does.
 resume_command() {
-  local command=($INVOKED_AS)
+  local -a command
+  read -r -a command <<<"$INVOKED_AS"
   [[ "$mode" == dev ]] && command+=(--dev)
   [[ -n "$project" ]] && command+=(--project-name "$project")
   ((assume_yes)) && command+=(--yes)
@@ -489,7 +490,8 @@ create_admin() {
     return 0
   fi
   if [[ -z "$admin_email" ]]; then
-    if "${compose[@]}" exec -T api catalog-admin-setup --list 2>/dev/null | grep -q '@'; then
+    local listing
+    if listing="$("${compose[@]}" exec -T api catalog-admin-setup --list 2>/dev/null)" && [[ "$listing" == *'@'* ]]; then
       note "An admin account already exists. To add another: $(admin_command)"
       return 0
     fi
