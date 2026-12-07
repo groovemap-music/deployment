@@ -27,7 +27,7 @@ run_neo4j() {
     sh -c 'exec cypher-shell -u "$NEO4J_USER" -p "$NEO4J_PASSWORD" "$@"' cypher-shell "$@"
 }
 
-docker inspect --format '{{.State.Running}}' "$NEO4J_CONTAINER" | grep -qx true
+[[ "$(docker inspect --format '{{.State.Running}}' "$NEO4J_CONTAINER")" == true ]]
 remaining="$(run_neo4j --format plain \
   "MATCH (m:Master) WHERE m.year IS NOT NULL AND valueType(m.year) STARTS WITH 'STRING' RETURN count(m);" | tail -1)"
 printf 'Master nodes with string years: %s\n' "$remaining"

@@ -37,8 +37,8 @@ run_postgres() {
   docker exec "$POSTGRES_CONTAINER" psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -t -A "$@"
 }
 
-docker inspect --format '{{.State.Running}}' "$NEO4J_CONTAINER" | grep -qx true
-docker inspect --format '{{.State.Running}}' "$POSTGRES_CONTAINER" | grep -qx true
+[[ "$(docker inspect --format '{{.State.Running}}' "$NEO4J_CONTAINER")" == true ]]
+[[ "$(docker inspect --format '{{.State.Running}}' "$POSTGRES_CONTAINER")" == true ]]
 
 printf 'Plausible release-year range: [%s, %s]\n' "$MIN_YEAR" "$MAX_YEAR"
 ((APPLY == 1)) && echo "APPLY mode enabled." || echo "DRY RUN: no data will be changed."
