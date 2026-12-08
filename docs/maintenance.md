@@ -106,6 +106,10 @@ MusicBrainz, or vice versa, unless an independent incident calls for both.
 
 ### Recorded release digests
 
+The tables in this section are the per-source cutover records and keep the versions they were written for.
+The current reviewed index digests are in `scripts/check-images.py`, and the latest promotion record is
+[the 2026-12-07 release set](#promotion-of-the-2026-12-07-release-set).
+
 Reviewed per-source producer images (Discogs `v0.4.0`, MusicBrainz `v0.3.0`):
 
 | Variable | Image | Manifest digest |
@@ -155,6 +159,80 @@ Later image promotions below record their current rollback pins.
 These are records of what was published, not an instruction to deploy. Verify a
 digest against the registry before promoting it, and re-resolve it for any
 platform other than the one the release workflow published.
+
+### Promotion of the 2026-12-07 release set
+
+Nine patch releases, all tagged 2026-12-07. Each digest is the index digest of the released tag on GHCR, re-verified as
+the sha256 of the raw index (`docker buildx imagetools inspect --raw ghcr.io/groovemap-music/<image>:<tag> | shasum -a
+256`) on 2026-12-07. Every index lists `linux/amd64` and `linux/arm64` (`scripts/check-images.py --index-platforms`), and
+on both platforms the image user is `1000:1000`, `org.opencontainers.image.version` equals the tag and
+`org.opencontainers.image.revision` equals the source revision below. Each release has a SLSA provenance attestation on
+GitHub. **Not deployed yet**: the lux rollout is planned in
+[Lux upgrade: the 2026-12-07 release set](homelab.md#lux-upgrade-the-2026-12-07-release-set). Recording a digest is not
+an instruction to deploy it.
+
+| Image | Reviewed digest | Source revision | Rollback tag and digest |
+| --- | --- | --- | --- |
+| `catalog-api:v0.17.1` | `sha256:6cbfa9d453efad2d69de2ddc2073fc9bb73688388625653be8ee3db2dcd74b9e` | `5a73f549d7f69489f16f58fe7614f9595a5aaf94` | `v0.17.0` — `sha256:71f0f3ec674033c6faee3dd2d3e504607e7e0b172e1fffd061e908468504b613` |
+| `discogs-ingestion:v0.5.1` | `sha256:e3cbf5e017c33b66d78af1177a0d88235295f790875e0e0a4408f2c433baf8ba` | `7246b7ebac688aeb0fddf115150098bef1a6c1ec` | `v0.5.0` — `sha256:73bb0c86c85ecb95c03c1531810ef2c5162be0d24f738009094d1b87de4c56bd` |
+| `musicbrainz-ingestion:v0.5.1` | `sha256:0ca9d5d5bae4bd7310c42098457c6f7200236794163e898cbe1fbfcd4315d87f` | `466950c8ca64aedf8b640cb5e1d5e1da159d5783` | `v0.5.0` — `sha256:d8600dafda02fe9e48f8b8e83507d353e1a53dcaef4a48f277b9ef72db40c602` |
+| `discogs-graph-enricher:v0.10.1` | `sha256:93a875288c626d3dc5a528d324a17890b6fdd031c4014e8128a6d05ec78d8717` | `66573a806eba66bf0dc433fc2f8c64f6ab8d8414` | `v0.10.0` — `sha256:e6e97883144e538d1b9d9557f07c50a1bd89a15e48971daef178059f48814ea3` |
+| `musicbrainz-graph-enricher:v0.6.1` | `sha256:2536e3c6e6f6dee6089935e0e243900b30c04de476626eb77777d0266a538c48` | `da465a26948a97feea967fc62d9549d638ac1e54` | `v0.6.0` — `sha256:9db0a51847cdaf4fd0d94d3366dcd185a2ab0d7ff058e3c9bd88789d1f1c5e4f` |
+| `musicbrainz-sql-loader:v0.9.1` | `sha256:1cea6aa2d7745c7606bf97f638af52bc6e169b5a101300fa0132b6bdc4e49912` | `e33bb567792058b99e78aa28a403efa99af536bf` | `v0.9.0` — `sha256:728bf964bccdf7005aedd80f7701012a84a5f25c5f4ee5bb7df17aeaf1758e3d` |
+| `operations-console:v0.5.1` | `sha256:05815a2a8b3aae2c27cb2080654c2e2a14472ce0546b387481d848ce082170d8` | `a780474a8a65e4bd7fdb682937ba10ed0dadfa61` | `v0.5.0` — `sha256:461c8516b6fd34eccb3151611ca65a4e70c26a5eec3c6ce883a049429aa97fc2` |
+| `graph-explorer:v0.9.1` | `sha256:12bdbc1a851307811241d42262ce4723e105ed63093dd9945cbe9b6283f7288e` | `6376802bb1bd2885e2ccc89a015b28fc5863c0e1` | `v0.9.0` — `sha256:1befdb317687bb4d25e9e00973fda628bfe8d29f2ec0c0f92837277a88da5d21` |
+| `analytics-engine:v0.11.1` | `sha256:6fcc2fba77b20d9aaf55e318de6b14ec4940a380ec1bbd3638a6e42467b057fe` | `48fb7632a6b2dd01b3bc225666ca700a8d852814` | `v0.11.0` — `sha256:47b45a39c3f655e62fc1bfd0cbee39ee3673de11b8aa580b06210f01457801ce` |
+
+**Supersedes** `catalog-api:v0.17.0`, `discogs-ingestion:v0.5.0`, `musicbrainz-ingestion:v0.5.0`,
+`discogs-graph-enricher:v0.10.0`, `musicbrainz-graph-enricher:v0.6.0`, `musicbrainz-sql-loader:v0.9.0`,
+`operations-console:v0.5.0`, `graph-explorer:v0.9.0` and `analytics-engine:v0.11.0`; their digests (the pins from
+[the multi-arch index set](#promotion-of-the-multi-arch-index-set-2026-12-02) and
+[the seen-list keeper loaders](#promotion-of-the-seen-list-keeper-loaders-2026-12-06-discogs-sql-loader-v071-and-musicbrainz-sql-loader-v090))
+are the rollback targets above. `database-schema` `v0.17.0`, `discogs-sql-loader` `v0.7.1` and `postgres` `v19.0.2`
+stay pinned.
+
+**What it changes** (from each release's CHANGELOG).
+
+- `catalog-api` `v0.17.1` (`api`): runtime dependency updates only (`anthropic` 2.14.0, `httpx` 0.29.0, `pyotp`
+  2.12.2). Service code, configuration and API are unchanged.
+- `discogs-ingestion` `v0.5.1` (`extractor-discogs`): dependency-only. `serde_json` 1.0.157 fixes RUSTSEC-2026-0649 and
+  RUSTSEC-2026-0650, `sha2` moves to 0.11.3, and the Rust build base image is re-pinned. No behaviour change. The
+  image still ships the `extractor-smoke/v1` fixture that `just smoke-released-fixture` runs.
+- `musicbrainz-ingestion` `v0.5.1` (`extractor-musicbrainz`): security patch, the same `serde_json` and `sha2` updates
+  and base image re-pin. No behaviour change.
+- `discogs-graph-enricher` `v0.10.1` (`graphinator`) and `musicbrainz-graph-enricher` `v0.6.1` (`brainzgraphinator`):
+  the SIGTERM/SIGINT handler only records the request, so a signal during a stdout write no longer fails with
+  `reentrant call inside <stdout>`; the "Received signal" line is logged from the main loop. No schema or
+  configuration change.
+- `musicbrainz-sql-loader` `v0.9.1` (`brainztableinator`): a refresh now closes every older open extraction latch of
+  this loader that a newer refresh supersedes (older by both version and creation time), so a latch the refresh never
+  claimed no longer reads as an extraction stuck open. The newest in-progress extraction is never closed. At startup
+  the same close runs once the cursor's extraction is refreshed, so latches an earlier release left open close on
+  deploy. No schema change.
+- `operations-console` `v0.5.1` (`dashboard`): serves its chart libraries and fonts from the image instead of
+  third-party CDNs. No configuration change.
+- `graph-explorer` `v0.9.1` (`explore`): maintenance release, frontend and Python dependency updates; no visitor-facing
+  behaviour change.
+- `analytics-engine` `v0.11.1` (`insights`, `embeddings`, `similar-artists`): the similar-artists job and its sizing
+  harness name exactly which of `EMBEDDING_PIPELINE_POSTGRES_USERNAME`, `EMBEDDING_PIPELINE_POSTGRES_PASSWORD` and
+  `POSTGRES_DATABASE` is unset (a `<VAR>_FILE` counts as set), and say so when none reached the container, pointing at
+  Cronduit's `[jobs.env]` pass-through (1.3.2 or later). Exit codes unchanged; names only, never values. The Cronduit
+  job's `image` must move to this digest too ([Scheduling the nightly run](#scheduling-the-nightly-run)).
+
+**Paired floor.** None is added and no `PAIRED_IMAGE_FLOORS` row moves. No release changes the schema contract (per
+the release notes), and each row is a first-release threshold that the new versions still meet against the unchanged
+`database-schema` `v0.17.0`: `musicbrainz-sql-loader` `0.9.1` (rows `0.6.0`/`0.9.0` and `0.8.0`/`0.14.0`),
+`catalog-api` `0.17.1` (`0.11.0`/`0.11.0`, `0.11.2`/`0.12.0`, and the reverse row `database-schema` `0.16.0` needs
+`catalog-api` `0.15.2`), and `analytics-engine` `0.11.1` (`0.9.0`/`0.15.1`). The external-store floors
+(`catalog-api` `0.6.0`, `analytics-engine` `0.5.0`) and `CONSOLE_TARGETS_FLOOR` (`operations-console` `0.3.0`) also
+still hold. `check-images.py` records the nine new `RELEASED_IMAGE_VERSIONS` and both platforms in
+`RELEASED_IMAGE_PLATFORMS`; the paired-floor tests and the released-fixture smoke's discogs-ingestion pin follow the new
+versions, with no assertion relaxed.
+
+**Rollout.** Through the homelab playbook, never during a running extraction or reload; the steps and checks are in
+[Lux upgrade: the 2026-12-07 release set](homelab.md#lux-upgrade-the-2026-12-07-release-set). The same window also
+recreates `rabbitmq` and `neo4j`, because `main` already carries their Dependabot PR #67 digests (gm-deployment-476q).
+Rollback is the pins in the table plus `groovemap_ref` back to `f6746a5`.
 
 ### Lux upgrade to deployment `f6746a5` (2026-12-06)
 

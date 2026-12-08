@@ -1244,6 +1244,70 @@ No schema change, so `schema-init` is not rerun.
 **Rollback.** Set the pin back to the rollback digest in the record (`v0.7.0` / `v0.8.1`) and recreate only that service
 with `up -d --no-deps`. The schema is untouched, so nothing else moves.
 
+## Lux upgrade: the 2026-12-07 release set
+
+Pins, revisions and rollback digests are in the
+[promotion record](maintenance.md#promotion-of-the-2026-12-07-release-set). Nothing here has been run on lux by this
+repository, and the window needs explicit operator approval.
+
+**What changes.** Nine services move to patch releases: `api` (`catalog-api` `v0.17.1`), `extractor-discogs`
+(`discogs-ingestion` `v0.5.1`), `extractor-musicbrainz` (`musicbrainz-ingestion` `v0.5.1`), `graphinator`
+(`discogs-graph-enricher` `v0.10.1`), `brainzgraphinator` (`musicbrainz-graph-enricher` `v0.6.1`), `brainztableinator`
+(`musicbrainz-sql-loader` `v0.9.1`), `dashboard` (`operations-console` `v0.5.1`), `explore` (`graph-explorer`
+`v0.9.1`), and `insights` with the `embeddings` and `similar-artists` jobs (`analytics-engine` `v0.11.1`). No release
+changes the schema contract; `schema-init` stays on `database-schema` `v0.17.0`, and `tableinator` stays on
+`discogs-sql-loader` `v0.7.1`. On deploy, `brainztableinator` closes extraction latches that a newer refresh
+superseded, so old rows that read as stuck-open extractions close by themselves.
+
+**This window also recreates `rabbitmq` and `neo4j`.** `main` already carries their Dependabot PR #67 digests
+(`rabbitmq:4-management@d7494945`, `neo4j:2026.10.2-community@b7e43b36`, same tags rebuilt;
+gm-deployment-476q, `docker-compose.yml`), and lux still runs `1c70aa90` and the previous neo4j digest. Expect a short
+outage: the broker and the graph restart, services that read neo4j may report degraded until it is
+healthy again, and every consumer drops and reconnects. Plan it as a whole-stack window, not a per-service one.
+
+**Order.**
+
+1. **Never during a running extraction or reload; check first.** Both extractors and both loaders restart, and a
+   recreate interrupts what they are consuming. Go ahead only when no extraction is in flight: the work queues are
+   empty (RabbitMQ management, or `docker compose exec rabbitmq rabbitmqctl list_queues name messages consumers`), the
+   extractors' logs show no active download or parse, and no `public.loader_extraction_latch` row for the current
+   dump is still open. If a Discogs or MusicBrainz reload is running, wait for it to finish.
+2. **Capture a recovery bundle before anything changes:**
+   `homelab-deploy --headless --preset groovemap-recovery-only`, and confirm its manifest's `deployment_commit` is
+   `f6746a5` (the running deployment). Stop if the capture fails.
+3. **Homelab PR.** Once this promotion is merged here, a homelab PR moves `groovemap_ref` (in
+   `playbooks/deploy-groovemap.yml`) from `f6746a5` to the merged deployment commit. Merge it with the operator's
+   approval.
+4. **Deploy:** `homelab-deploy --headless --preset groovemap-only`. The play checks lux out at the new commit, and
+   `env-init` must refresh exactly the nine `*_IMAGE` lines above (`.env` backed up as `.env.<timestamp>.bak`). The
+   one-shot inits re-run (`schema-init` `v0.17.0` is unchanged, so it only re-verifies). Recreated: the nine services
+   above plus `rabbitmq` and `neo4j`; stop and ask if anything else is.
+5. **Cronduit.** Move the `similar-artists` job's `image` to the new `ANALYTICS_ENGINE_IMAGE` digest
+   ([Scheduling the nightly run](maintenance.md#scheduling-the-nightly-run)).
+
+**Post-deploy checks** (read-only).
+
+- Every GrooveMap service is `healthy` in `docker compose ps`, and `tableinator` still has its memory cap
+  (`docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' groovemap-tableinator` prints
+  `32212254720 32212254720`).
+- Health endpoints return 200: `dashboard` `http://localhost:8003/health`, `api` `http://localhost:8005/health`,
+  `explore` `http://localhost:8007/health`.
+- Consumers are attached again on every work queue after the broker restart (`rabbitmqctl list_queues name messages
+  consumers`), and the `catalog-dlq-cap` policy is present. The graph-enricher queues may show 0 consumers by design:
+  they cancel after a 300 s idle grace and reconnect hourly.
+- Each recreated service reports its new version (the `org.opencontainers.image.version` label of its running image,
+  or the version in its `/health` or startup log): `v0.17.1`, `v0.5.1`, `v0.5.1`, `v0.10.1`, `v0.6.1`, `v0.9.1`,
+  `v0.5.1`, `v0.9.1` and `v0.11.1` as listed above.
+- `brainztableinator` reports `Reload mode seen`, and `discogs-import-status --prod` exits 0.
+- After the deploy, capture a fresh recovery bundle at the new commit
+  (`homelab-deploy --headless --preset groovemap-recovery-only`).
+
+**Rollback.** Put the previous pins back (the rollback digests in the
+[promotion record](maintenance.md#promotion-of-the-2026-12-07-release-set)) by moving `groovemap_ref` back to
+`f6746a5` in a homelab PR and redeploying with `--preset groovemap-only`. The schema is untouched, so there is nothing to
+undo there. Rolling back also returns `rabbitmq` and `neo4j` to their previous digests, which is another short broker
+and graph restart.
+
 ## Known limitations
 
 These describe current behavior. A follow-up is planned; no dates are promised.
