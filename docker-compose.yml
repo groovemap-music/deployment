@@ -283,10 +283,21 @@ services:
       NEO4J_AUTH: neo4j/groovemap
       NEO4J_db_checkpoint_iops_limit: '2000'
       NEO4J_db_transaction_timeout: '120s'
-      NEO4J_dbms_logs_debug_level: WARN
       NEO4J_dbms_memory_transaction_total_max: 6G
       NEO4J_dbms_security_procedures_unrestricted: 'apoc.*'
       NEO4J_PLUGINS: '["apoc"]'
+      # X-Forwarded-Host/-Proto trust (docs/configuration.md#neo4j-behind-a-reverse-proxy).
+      # Unset NEO4J_X_FORWARD_ALLOW_HOSTS: no client is a trusted proxy, so every
+      # forwarded header is refused. Set it to the hostnames a TLS-terminating proxy
+      # serves the Browser on (comma-separated) and Neo4j honours X-Forwarded-Host/-Proto
+      # for exactly those hosts, so discovery hands back https://<host>/ URLs.
+      # allow_proxies cannot name the proxy: on 2026.10.2 every HTTP client reaches the
+      # filter as 127.0.0.1, so 127.0.0.1 is the only entry that admits a proxy, and the
+      # host allow-list is the real control. `none` is an inert entry that keeps the list
+      # non-empty (empty means "any source"). Neither setting is ever empty, so Neo4j
+      # logs no X-Forward security warning either way (gm-deployment-dfu6).
+      NEO4J_server_http_x__forward_allow__hosts: ${NEO4J_X_FORWARD_ALLOW_HOSTS:-none}
+      NEO4J_server_http_x__forward_allow__proxies: ${NEO4J_X_FORWARD_ALLOW_HOSTS:+127.0.0.1,}none
       NEO4J_server_memory_heap_initial__size: 1G
       NEO4J_server_memory_heap_max__size: 2G
       NEO4J_server_memory_pagecache_size: 1G

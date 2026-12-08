@@ -29,6 +29,8 @@ from typing import Any
 
 import yaml
 
+from tests.deploy.test_docker_compose_prod import _prod_compose
+
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -145,3 +147,46 @@ def test_musicbrainz_path_is_profile_gated_and_undepended_on() -> None:
     assert {name for name, service in services.items() if "musicbrainz" in service.get("profiles", [])} == gated
     for name, service in services.items():
         assert gated.isdisjoint(service.get("depends_on", {})), f"{name} depends on a profile-gated service"
+
+
+class TestNeo4jStartupSettings:
+    """Neo4j 2026.10.2 starts without removed-setting or X-Forward warnings (gm-deployment-dfu6)."""
+
+    @staticmethod
+    def _environment(compose: dict[str, Any]) -> dict[str, Any]:
+        environment: dict[str, Any] = compose["services"]["neo4j"].get("environment") or {}
+        return environment
+
+    def test_no_removed_debug_level_setting(self) -> None:
+        """dbms.logs.debug.level was removed; the debug log level now lives in server-logs.xml."""
+        for compose in (_base_compose(), _prod_compose()):
+            assert "NEO4J_dbms_logs_debug_level" not in self._environment(compose)
+
+    def test_forwarded_headers_are_refused_unless_proxy_hosts_are_configured(self) -> None:
+        """Unset, no source may send X-Forwarded headers; set, only the named hosts are honoured.
+
+        Neo4j logs a security warning when either list is empty and then trusts any
+        source or any hostname, so neither may ever render empty. allow_proxies can only
+        usefully hold 127.0.0.1: Neo4j 2026.10.2 sees every HTTP client as that address.
+        """
+        environment = self._environment(_base_compose())
+        hosts = environment["NEO4J_server_http_x__forward_allow__hosts"]
+        proxies = environment["NEO4J_server_http_x__forward_allow__proxies"]
+        assert "NEO4J_server_http_x__forward_enabled" not in environment
+        for variable, rendered_hosts, rendered_proxies in (
+            (None, "none", "none"),
+            ("neo4j.lab", "neo4j.lab", "127.0.0.1,none"),
+            ("neo4j.lab,graph.lab", "neo4j.lab,graph.lab", "127.0.0.1,none"),
+        ):
+            assert _interpolate(hosts, variable) == rendered_hosts, variable
+            assert _interpolate(proxies, variable) == rendered_proxies, variable
+        prod = self._environment(_prod_compose())
+        assert not [key for key in prod if key.startswith("NEO4J_server_http_x__forward")], "prod inherits the base trust"
+
+
+def _interpolate(value: str, allow_hosts: str | None) -> str:
+    """Expand the two Compose forms the X-Forward settings use, for NEO4J_X_FORWARD_ALLOW_HOSTS."""
+    value = value.replace("${NEO4J_X_FORWARD_ALLOW_HOSTS:-none}", allow_hosts or "none")
+    value = value.replace("${NEO4J_X_FORWARD_ALLOW_HOSTS:+127.0.0.1,}", "127.0.0.1," if allow_hosts else "")
+    assert "${" not in value, value
+    return value
