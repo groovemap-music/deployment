@@ -11,7 +11,7 @@
 # the Prometheus remote-write protocol natively and needs no configuration file
 # of its own. Spans take the second pipeline below: they are pushed to
 # VictoriaTraces over OTLP/HTTP and, in the same pass, folded into RED span
-# metrics by the spanmetrics connector so they land in the metrics store too.
+# metrics by the span_metrics connector so they land in the metrics store too.
 #
 # This is the only collector configuration. The few values that differ between
 # deployments (the two write endpoints and the scrape targets of the exporters
@@ -64,27 +64,21 @@ receivers:
           static_configs:
             - targets: ${env:COLLECTOR_VALKEY_EXPORTER_TARGETS:-[valkey-exporter:9121]}
           # oliver006/redis_exporter names every series redis_*, even against
-          # Valkey. Rewrite them at scrape time so everything stored,
-          # dashboarded, and alerted on is valkey_*. `$$` is the collector's
-          # escape for a literal `$` in the replacement.
+          # Valkey. The metric names are rewritten to valkey_* by the
+          # transform/valkey_names processor below, not here: renaming
+          # __name__ in metric_relabel_configs makes the receiver drop each
+          # series' type, unit and description (it warns at startup), so the
+          # rename runs after the receiver has typed the metrics.
           #
           # valkey_instance_info also carries three label names copied from
           # the server's INFO output with the same prefix. Two are renamed. The
           # third, redis_version, is the Redis-protocol compatibility level
           # (7.2.4 on Valkey 9), not the server version — that is the separate
           # valkey_version label — so it is dropped rather than mapped onto
-          # valkey_version, which it would overwrite.
-          #
-          # Renaming a series here makes the receiver treat it as
-          # unknown-typed (it logs a warning at startup). The samples, names
-          # and `_total` suffixes are stored unchanged and rate() works on
-          # them; only the HELP/TYPE metadata is lost, which VictoriaMetrics
-          # does not keep anyway. Verified on a local stack, 2026-10-20.
+          # valkey_version, which it would overwrite. Label rules keep the
+          # metric's type, so they stay at scrape time. `$$` is the
+          # collector's escape for a literal `$` in the replacement.
           metric_relabel_configs:
-            - source_labels: [__name__]
-              regex: redis_(.*)
-              target_label: __name__
-              replacement: valkey_$$1
             - action: labelmap
               regex: redis_(mode|build_id)
               replacement: valkey_$$1
@@ -118,9 +112,23 @@ processors:
     timeout: 10s
     send_batch_size: 8192
     send_batch_max_size: 16384
+  # Renames the valkey-exporter job's redis_* metrics to valkey_*, so everything
+  # stored, dashboarded and alerted on is valkey_*. Scoped to that job by its
+  # service.name (the receiver sets it to the job name). A metric keeps its type,
+  # unit and description through the rename, which the receiver's
+  # metric_relabel_configs cannot do. `$$1` is the collector's escape for the
+  # regex group `$1`.
+  transform/valkey_names:
+    error_mode: ignore
+    metric_statements:
+      - context: metric
+        conditions:
+          - resource.attributes["service.name"] == "valkey-exporter"
+        statements:
+          - replace_pattern(metric.name, "^redis_(.*)$$", "valkey_$$1")
 
 exporters:
-  prometheusremotewrite:
+  prometheus_remote_write:
     http:
       endpoint: ${env:COLLECTOR_METRICS_WRITE_URL:-http://victoria-metrics:8428/api/v1/write}
       tls:
@@ -131,8 +139,11 @@ exporters:
         insecure: true
     # Promote OTEL resource attributes (service.name, service.namespace,
     # deployment.environment.name, service.version) to Prometheus labels.
-    resource_to_telemetry_conversion:
-      enabled: true
+    # `included: ["*"]` is the documented equivalent of the deprecated
+    # resource_to_telemetry_conversion `enabled: true`: every resource
+    # attribute becomes a label.
+    resource_constant_labels:
+      included: ["*"]
     # The stack label every dashboard and alert query is scoped by, so a shared
     # VictoriaMetrics and Grafana never mix another stack's series into
     # GrooveMap's panels. Application series already carry service_namespace
@@ -147,7 +158,7 @@ exporters:
 
   # VictoriaTraces ingests OTLP/HTTP natively on its own insert path. The
   # `http://` scheme already selects plaintext, so no tls block is needed.
-  otlphttp/victoria_traces:
+  otlp_http/victoria_traces:
     traces_endpoint: ${env:COLLECTOR_TRACES_WRITE_URL:-http://victoria-traces:10428/insert/opentelemetry/v1/traces}
 
 connectors:
@@ -155,7 +166,7 @@ connectors:
   # instrumented operation without a service emitting a single extra
   # instrument. The namespace makes the Prometheus names
   # `traces_span_metrics_calls_total` and `traces_span_metrics_duration_seconds`.
-  spanmetrics:
+  span_metrics:
     namespace: traces.span.metrics
     histogram:
       # Seconds, matching every other GrooveMap histogram, with explicit
@@ -194,10 +205,10 @@ service:
                 port: 8888
   pipelines:
     metrics:
-      receivers: [otlp, prometheus, spanmetrics]
-      processors: [memory_limiter, batch]
-      exporters: [prometheusremotewrite]
+      receivers: [otlp, prometheus, span_metrics]
+      processors: [memory_limiter, transform/valkey_names, batch]
+      exporters: [prometheus_remote_write]
     traces:
       receivers: [otlp]
       processors: [memory_limiter, batch]
-      exporters: [spanmetrics, otlphttp/victoria_traces]
+      exporters: [span_metrics, otlp_http/victoria_traces]

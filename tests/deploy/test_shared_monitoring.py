@@ -174,8 +174,8 @@ def test_the_collector_reads_only_the_known_variables_and_defaults_to_the_local_
     assert collector_config.references() == LOCAL_COLLECTOR
     local = collector_config.effective()
     exporters = local["exporters"]
-    assert exporters["prometheusremotewrite"]["http"]["endpoint"] == LOCAL_COLLECTOR["COLLECTOR_METRICS_WRITE_URL"]
-    assert exporters["otlphttp/victoria_traces"]["traces_endpoint"] == LOCAL_COLLECTOR["COLLECTOR_TRACES_WRITE_URL"]
+    assert exporters["prometheus_remote_write"]["http"]["endpoint"] == LOCAL_COLLECTOR["COLLECTOR_METRICS_WRITE_URL"]
+    assert exporters["otlp_http/victoria_traces"]["traces_endpoint"] == LOCAL_COLLECTOR["COLLECTOR_TRACES_WRITE_URL"]
     targets = _scrape_targets(local)
     assert targets["postgres-exporter"] == ["postgres-exporter:9187"]
     assert targets["valkey-exporter"] == ["valkey-exporter:9121"]
@@ -193,10 +193,23 @@ def test_the_local_effective_config_differs_from_the_raw_file_only_in_the_refere
 
 
 def test_the_stack_scope_is_stamped_on_every_series_without_renaming_a_job() -> None:
-    exporter = collector_config.effective()["exporters"]["prometheusremotewrite"]
+    effective = collector_config.effective()
+    exporter = effective["exporters"]["prometheus_remote_write"]
     assert exporter["external_labels"] == {"service_namespace": "groovemap"}
-    assert exporter["resource_to_telemetry_conversion"]["enabled"] is True
-    assert "processors" not in collector_config.effective() or "resource" not in str(collector_config.effective()["processors"])
+    assert exporter["resource_constant_labels"] == {"included": ["*"]}
+    # Nothing may add or change a resource attribute: the exporter folds a resource
+    # service.namespace into `job` (groovemap/rabbitmq), renaming every scrape job.
+    processors = effective.get("processors", {})
+    assert not [name for name in processors if name.split("/")[0] == "resource"]
+    statements = [
+        statement
+        for name, processor in processors.items()
+        if name.split("/")[0] == "transform"
+        for group in processor.get("metric_statements", [])
+        for statement in (group["statements"] if isinstance(group, dict) else [group])
+    ]
+    assert statements, "the valkey rename is a transform statement"
+    assert not [statement for statement in statements if statement.split("(", 1)[1].startswith("resource.")]
 
 
 @pytest.mark.parametrize("files", [(), (POSTGRES_OVERLAY,), (POSTGRES_OVERLAY, VALKEY_OVERLAY)], ids=["shared", "lux", "all-external"])
@@ -212,8 +225,8 @@ def test_the_overlays_set_only_collector_variables_and_never_touch_its_command_o
 def test_the_shared_render_gives_the_collector_the_shared_endpoints_and_targets() -> None:
     environment = _shared()["services"]["otel-collector"]["environment"]
     effective = collector_config.effective(environment)
-    assert effective["exporters"]["prometheusremotewrite"]["http"]["endpoint"] == "http://vm.lan:8428/api/v1/write"
-    assert effective["exporters"]["otlphttp/victoria_traces"]["traces_endpoint"] == "https://traces.lan/vt/insert/opentelemetry/v1/traces"
+    assert effective["exporters"]["prometheus_remote_write"]["http"]["endpoint"] == "http://vm.lan:8428/api/v1/write"
+    assert effective["exporters"]["otlp_http/victoria_traces"]["traces_endpoint"] == "https://traces.lan/vt/insert/opentelemetry/v1/traces"
     targets = _scrape_targets(effective)
     assert targets["node-exporter"] == ["node-exporter:9100"]
     assert targets["cadvisor"] == ["cadvisor.lan:8080"]

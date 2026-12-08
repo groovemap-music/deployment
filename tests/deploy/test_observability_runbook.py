@@ -219,7 +219,7 @@ class TestRunbookRecordsTheKnownTraps:
     """Each of these cost real time during the first execution of this runbook."""
 
     def test_the_collector_self_scrape_job_label_is_explained(self) -> None:
-        """resource_to_telemetry_conversion rewrites the job to the collector's service.name."""
+        """resource_constant_labels rewrites the job to the collector's service.name."""
         section = _verification_section()
         assert "otelcol-contrib" in section
 

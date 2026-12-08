@@ -107,9 +107,9 @@ def test_observability_conceptual_diagrams_match_the_collector_topology() -> Non
 
     for token in (
         "SPANMETRICS --> METRICS_LIMITER",
-        "METRICS_LIMITER --> METRICS_BATCH --> REMOTE_WRITE --> VICTORIA_METRICS",
+        "METRICS_LIMITER --> VALKEY_NAMES --> METRICS_BATCH --> REMOTE_WRITE --> VICTORIA_METRICS",
         "TRACES_BATCH --> SPANMETRICS",
-        'TRACES_BATCH -->|"otlphttp/victoria_traces"| VICTORIA_TRACES',
+        'TRACES_BATCH -->|"otlp_http/victoria_traces"| VICTORIA_TRACES',
     ):
         assert token in pipeline
 

@@ -111,10 +111,11 @@ reachable from any other container on the `groovemap` network.
 flowchart LR
     OTLP_METRICS["OTLP metrics"]
     PROMETHEUS["Prometheus receiver"]
-    SPANMETRICS["spanmetrics connector"]
+    SPANMETRICS["span_metrics connector"]
     METRICS_LIMITER["memory_limiter"]
+    VALKEY_NAMES["transform/valkey_names"]
     METRICS_BATCH["batch"]
-    REMOTE_WRITE["prometheusremotewrite"]
+    REMOTE_WRITE["prometheus_remote_write"]
     VICTORIA_METRICS[("victoria-metrics<br/>/api/v1/write")]
 
     OTLP_TRACES["OTLP traces"]
@@ -125,18 +126,29 @@ flowchart LR
     OTLP_METRICS --> METRICS_LIMITER
     PROMETHEUS --> METRICS_LIMITER
     SPANMETRICS --> METRICS_LIMITER
-    METRICS_LIMITER --> METRICS_BATCH --> REMOTE_WRITE --> VICTORIA_METRICS
+    METRICS_LIMITER --> VALKEY_NAMES --> METRICS_BATCH --> REMOTE_WRITE --> VICTORIA_METRICS
 
     OTLP_TRACES --> TRACES_LIMITER --> TRACES_BATCH
     TRACES_BATCH --> SPANMETRICS
-    TRACES_BATCH -->|"otlphttp/victoria_traces"| VICTORIA_TRACES
+    TRACES_BATCH -->|"otlp_http/victoria_traces"| VICTORIA_TRACES
 ```
 
 `memory_limiter` runs first in both pipelines so back-pressure is applied
-before batching allocates. `resource_to_telemetry_conversion` is enabled on the
-remote-write exporter, which promotes the OTEL resource attributes
-(`service.name`, `service.namespace`, `deployment.environment.name`,
-`service.version`) to Prometheus labels.
+before batching allocates. `transform/valkey_names` renames the valkey-exporter
+job's `redis_*` metrics to `valkey_*` ([Valkey metrics](#valkey-metrics)).
+`resource_constant_labels` with `included: ["*"]` is set on the remote-write
+exporter, which promotes the OTEL resource attributes (`service.name`,
+`service.namespace`, `deployment.environment.name`, `service.version`) to
+Prometheus labels. It replaces `resource_to_telemetry_conversion`, deprecated in
+otelcol-contrib 0.166.0, and `included: ["*"]` is its documented equivalent, so
+the labels are unchanged.
+
+The components use the names otelcol-contrib 0.166.0 registers:
+`prometheus_remote_write`, `otlp_http` and `span_metrics`. The old aliases
+(`prometheusremotewrite`, `otlphttp`, `spanmetrics`) still load but log a
+deprecation warning at startup. The collector's own metrics label each component
+by its ID, so the `exporter` label on `otelcol_exporter_*` series reads
+`prometheus_remote_write` and `otlp_http/victoria_traces`.
 
 The remote-write exporter also carries the external label
 `service_namespace="groovemap"`, the stack scope every dashboard and alert query
@@ -157,7 +169,7 @@ overlays set only those variables ([configuration](configuration.md#shared-monit
 a `*_TARGETS` value of `[]` is a job with no target, which scrapes nothing and
 writes no `up` series, so an omitted exporter is never reported down.
 
-The `spanmetrics` connector sits in both pipelines at once: it is an exporter
+The `span_metrics` connector sits in both pipelines at once: it is an exporter
 of the traces pipeline and a receiver of the metrics pipeline. Every span that
 passes through becomes RED metrics — request rate, error rate, duration — with
 no service emitting a single extra instrument. It is configured with
@@ -644,20 +656,25 @@ service that talks to the graph.
 ### Valkey metrics
 
 Scraped from `valkey-exporter` (`oliver006/redis_exporter`), not pushed. The
-exporter names every series `redis_*`; the collector's `valkey-exporter` scrape
-job rewrites `redis_(.*)` to `valkey_$1` with `metric_relabel_configs`, so only
-`valkey_*` series are stored and no `redis_*` series exist in VictoriaMetrics.
-The same job renames the two `redis_*` label names the exporter copies from
+exporter names every series `redis_*`; the collector's `transform/valkey_names`
+processor, scoped to the `valkey-exporter` job, rewrites `redis_(.*)` to
+`valkey_$1`, so only `valkey_*` series are stored and no `redis_*` series exist in
+VictoriaMetrics. The scrape job's `metric_relabel_configs` renames the two
+`redis_*` label names the exporter copies from
 `INFO` onto `valkey_instance_info` (`valkey_mode`, `valkey_build_id`) and drops
 the third, the Redis-compatibility level (`7.2.4` on Valkey 9), because the
 real server version is already the `valkey_version` label.
 
-The Kind column is the exporter's declared type. A series renamed by
-`metric_relabel_configs` reaches the collector's pipeline unknown-typed (the
-collector logs a warning saying so at startup), so the type metadata is lost;
-names, `_total` suffixes and samples are stored unchanged, and `rate()` works on
-the counters. The 2026-10-20 execution record under
-[Verification](#verification) shows both.
+The Kind column is the exporter's declared type, and the pipeline keeps it: the
+rename runs in a processor after the receiver has typed each metric. Renaming
+`__name__` in `metric_relabel_configs` instead (as this job did until
+`gm-deployment-dfu6`) makes the receiver treat the series as unknown-typed and
+drop its type, unit and description, and otelcol-contrib 0.166.0 warns about it
+at startup. Typed counters the exporter names without a `_total` suffix gain
+one at remote write (`valkey_total_error_replies` became
+`valkey_error_replies_total`); no dashboard or alert queries those series. The
+2026-10-20 execution record under [Verification](#verification) predates the
+change.
 
 | Prometheus name | Kind | Meaning |
 | --- | --- | --- |
@@ -721,7 +738,7 @@ is added, these keys become alert-rule labels directly.
 
 ### Span metrics
 
-RED metrics derived from spans by the collector's `spanmetrics` connector.
+RED metrics derived from spans by the collector's `span_metrics` connector.
 **No service emits these** — they exist for every instrumented operation the
 moment its spans arrive, which is why they cover operations no hand-written
 metric does.
@@ -1138,9 +1155,9 @@ docker compose exec victoria-metrics \
 Expect non-zero `otelcol_receiver_accepted_metric_points` for both the `otlp`
 receiver (the application push path) and the `prometheus` receiver (the
 infrastructure scrape path), a matching `otelcol_exporter_sent_metric_points`
-for `prometheusremotewrite`, and zero on the `refused` and `failed` counters.
+for `prometheus_remote_write`, and zero on the `refused` and `failed` counters.
 Once services push spans, `otelcol_receiver_accepted_spans` climbs on the `otlp`
-receiver and `otelcol_exporter_sent_spans` on `otlphttp/victoria_traces`.
+receiver and `otelcol_exporter_sent_spans` on `otlp_http/victoria_traces`.
 
 The names on `:8888` carry **no** `_total` suffix. The suffix is added by the
 remote-write translation, so the same counters are
@@ -1159,7 +1176,7 @@ docker compose exec victoria-metrics wget -qO- http://otel-collector:13133/
 ### 4. Confirm every expected service reached VictoriaMetrics
 
 `service.name` is promoted to the `service_name` Prometheus label by the
-collector's `resource_to_telemetry_conversion`, so the label's values are the
+collector's `resource_constant_labels`, so the label's values are the
 roll call of everything that exported:
 
 ```bash
@@ -1232,7 +1249,7 @@ curl -sG 'http://localhost:8428/api/v1/query' \
 curl -sG 'http://localhost:8428/api/v1/query' \
   --data-urlencode 'query=sum by (container_label_com_docker_compose_service) (rate(container_cpu_usage_seconds_total[5m]))'
 
-# Traces — span rate per service, derived by the spanmetrics connector
+# Traces — span rate per service, derived by the span_metrics connector
 curl -sG 'http://localhost:8428/api/v1/query' \
   --data-urlencode 'query=sum by (service_name) (rate(traces_span_metrics_calls_total[5m]))'
 ```
@@ -1319,7 +1336,7 @@ omit the series rather than report a zero, so an empty store-size panel here
 means "not measurable on this deployment", and enabling JMX on the `neo4j`
 service is the only thing that would change it.
 
-Span metrics. Nothing emits these — the collector's `spanmetrics` connector
+Span metrics. Nothing emits these — the collector's `span_metrics` connector
 derives them from arriving spans, so a non-empty result is proof the traces
 pipeline is carrying data, independent of the trace store:
 
