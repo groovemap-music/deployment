@@ -4,11 +4,11 @@ The four backend services are the only thing that makes exported telemetry
 visible, so their wiring is pinned here rather than left to a live smoke run:
 
 - all four images are digest pinned and consumed from public registries;
-- the metrics pipeline stays ``otlp -> memory_limiter -> batch ->
-  prometheusremotewrite`` pointed at VictoriaMetrics' remote-write endpoint,
+- the metrics pipeline stays ``otlp -> memory_limiter -> transform/valkey_names
+  -> batch -> prometheus_remote_write`` pointed at VictoriaMetrics' remote-write endpoint,
   with memory_limiter first so back-pressure precedes batching;
 - the traces pipeline pushes OTLP to VictoriaTraces and, through the
-  spanmetrics connector, feeds RED metrics back into the metrics pipeline;
+  span_metrics connector, feeds RED metrics back into the metrics pipeline;
 - both Victoria servers carry a bounded retention and their own volume;
 - the production overlay sources the Grafana admin password from a Docker
   secret, turns anonymous access off, and loopback-binds both Victoria ports.
@@ -168,14 +168,14 @@ class TestCollectorPipeline:
     def test_metrics_pipeline_shape(self) -> None:
         pipeline = _collector_config()["service"]["pipelines"]["metrics"]
         assert "otlp" in pipeline["receivers"]
-        assert pipeline["processors"] == ["memory_limiter", "batch"], "memory_limiter must run before batch"
-        assert pipeline["exporters"] == ["prometheusremotewrite"]
+        assert pipeline["processors"] == ["memory_limiter", "transform/valkey_names", "batch"], "memory_limiter must run first and batch last"
+        assert pipeline["exporters"] == ["prometheus_remote_write"]
 
     def test_traces_pipeline_shape(self) -> None:
         pipeline = _collector_config()["service"]["pipelines"]["traces"]
         assert pipeline["receivers"] == ["otlp"], "spans arrive on the same OTLP receiver as metrics"
         assert pipeline["processors"] == ["memory_limiter", "batch"], "memory_limiter must run before batch"
-        assert set(pipeline["exporters"]) == {"spanmetrics", "otlphttp/victoria_traces"}
+        assert set(pipeline["exporters"]) == {"span_metrics", "otlp_http/victoria_traces"}
 
     def test_memory_limiter_and_batch_are_configured(self) -> None:
         processors = _collector_config()["processors"]
@@ -184,17 +184,20 @@ class TestCollectorPipeline:
         assert processors["batch"]["send_batch_size"] > 0
 
     def test_remote_write_targets_victoria_metrics(self) -> None:
-        exporter = _collector_config()["exporters"]["prometheusremotewrite"]
+        exporter = _collector_config()["exporters"]["prometheus_remote_write"]
         assert exporter["http"]["endpoint"] == "http://victoria-metrics:8428/api/v1/write"
         assert exporter["http"]["tls"]["insecure"] is True, "plain HTTP on the internal network needs insecure: true"
 
     def test_otlp_traces_are_pushed_to_victoria_traces(self) -> None:
-        exporter = _collector_config()["exporters"]["otlphttp/victoria_traces"]
+        exporter = _collector_config()["exporters"]["otlp_http/victoria_traces"]
         assert exporter["traces_endpoint"] == "http://victoria-traces:10428/insert/opentelemetry/v1/traces"
 
     def test_resource_attributes_become_labels(self) -> None:
-        exporter = _collector_config()["exporters"]["prometheusremotewrite"]
-        assert exporter["resource_to_telemetry_conversion"]["enabled"] is True
+        exporter = _collector_config()["exporters"]["prometheus_remote_write"]
+        # The documented equivalent of the deprecated resource_to_telemetry_conversion
+        # `enabled: true`: every resource attribute becomes a label.
+        assert exporter["resource_constant_labels"] == {"included": ["*"]}
+        assert "resource_to_telemetry_conversion" not in exporter, "deprecated in otelcol-contrib 0.166.0"
 
     def test_self_metrics_are_exposed_on_8888(self) -> None:
         readers = _collector_config()["service"]["telemetry"]["metrics"]["readers"]
@@ -214,13 +217,13 @@ class TestSpanMetricsConnector:
     """RED metrics for every instrumented operation, derived from spans."""
 
     def _connector(self) -> dict[str, Any]:
-        connector: dict[str, Any] = _collector_config()["connectors"]["spanmetrics"]
+        connector: dict[str, Any] = _collector_config()["connectors"]["span_metrics"]
         return connector
 
     def test_it_bridges_the_traces_pipeline_into_the_metrics_pipeline(self) -> None:
         pipelines = _collector_config()["service"]["pipelines"]
-        assert "spanmetrics" in pipelines["traces"]["exporters"], "the connector consumes spans"
-        assert "spanmetrics" in pipelines["metrics"]["receivers"], "the connector produces metrics"
+        assert "span_metrics" in pipelines["traces"]["exporters"], "the connector consumes spans"
+        assert "span_metrics" in pipelines["metrics"]["receivers"], "the connector produces metrics"
 
     def test_the_namespace_produces_the_catalogued_prometheus_names(self) -> None:
         """traces.span.metrics.calls -> traces_span_metrics_calls_total."""

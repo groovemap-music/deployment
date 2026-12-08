@@ -361,15 +361,24 @@ class TestCollectorScrapesInfrastructure:
         ):
             assert f"| `{metric}` | `{metric}` | counter |" in text
 
-    def test_valkey_series_are_relabelled_from_the_exporters_redis_names(self) -> None:
-        """oliver006/redis_exporter emits redis_*; only valkey_* may be stored."""
-        job = next(job for job in _scrape_configs() if job["job_name"] == "valkey-exporter")
-        rule = job["metric_relabel_configs"][0]
-        assert rule["source_labels"] == ["__name__"]
-        assert rule["target_label"] == "__name__"
-        # Prometheus anchors the regex; the collector turns `$$` into a literal `$`.
-        pattern = re.compile(rule["regex"])
-        replacement = re.sub(r"\$(\d)", r"\\\1", rule["replacement"].replace("$$", "$"))
+    def test_valkey_series_are_renamed_from_the_exporters_redis_names(self) -> None:
+        """oliver006/redis_exporter emits redis_*; only valkey_* may be stored.
+
+        The rename runs in the transform/valkey_names processor of the metrics
+        pipeline, scoped to the valkey-exporter job, so each metric keeps the type,
+        unit and description the receiver gave it.
+        """
+        config = _collector_config()
+        assert "transform/valkey_names" in config["service"]["pipelines"]["metrics"]["processors"]
+        (group,) = config["processors"]["transform/valkey_names"]["metric_statements"]
+        assert group["context"] == "metric"
+        assert group["conditions"] == ['resource.attributes["service.name"] == "valkey-exporter"']
+        (statement,) = group["statements"]
+        call = re.fullmatch(r'replace_pattern\(metric\.name, "(.+)", "(.+)"\)', statement)
+        assert call, statement
+        # The collector turns `$$` into a literal `$`; Go's regexp expands `$1` in the replacement.
+        pattern = re.compile(call.group(1).replace("$$", "$"))
+        replacement = re.sub(r"\$(\d)", r"\\\1", call.group(2).replace("$$", "$"))
         for exported, stored in {
             "redis_up": "valkey_up",
             "redis_memory_used_bytes": "valkey_memory_used_bytes",
@@ -380,6 +389,16 @@ class TestCollectorScrapesInfrastructure:
             assert match.expand(replacement) == stored
         assert not pattern.fullmatch("valkey_up")
 
+    def test_no_scrape_job_renames_a_metric(self) -> None:
+        """A __name__ rewrite in metric_relabel_configs leaves the metric unknown-typed.
+
+        otelcol-contrib 0.166.0 warns about it at startup and drops the metric's
+        type, unit and description, so metric renames belong in a processor.
+        """
+        for job in _scrape_configs():
+            for rule in job.get("metric_relabel_configs", []):
+                assert rule.get("target_label") != "__name__", job["job_name"]
+
     def test_valkey_info_labels_are_relabelled_from_the_exporters_redis_names(self) -> None:
         """valkey_instance_info copies redis_* label names from INFO; none may be stored.
 
@@ -388,7 +407,7 @@ class TestCollectorScrapesInfrastructure:
         is dropped instead of being mapped onto valkey_version and overwriting it.
         """
         job = next(job for job in _scrape_configs() if job["job_name"] == "valkey-exporter")
-        _, labelmap, labeldrop = job["metric_relabel_configs"]
+        labelmap, labeldrop = job["metric_relabel_configs"]
         assert labelmap["action"] == "labelmap"
         assert labeldrop["action"] == "labeldrop"
         mapped = re.compile(labelmap["regex"])
@@ -563,14 +582,14 @@ class TestCollectorTracesPipeline:
 
     def test_spans_reach_victoria_traces(self) -> None:
         pipeline = _collector_config()["service"]["pipelines"]["traces"]
-        assert "otlphttp/victoria_traces" in pipeline["exporters"]
-        exporter = _collector_config()["exporters"]["otlphttp/victoria_traces"]
+        assert "otlp_http/victoria_traces" in pipeline["exporters"]
+        exporter = _collector_config()["exporters"]["otlp_http/victoria_traces"]
         assert exporter["traces_endpoint"].startswith("http://victoria-traces:10428/")
 
     def test_span_metrics_rejoin_the_metrics_pipeline(self) -> None:
         pipelines = _collector_config()["service"]["pipelines"]
-        assert "spanmetrics" in pipelines["traces"]["exporters"]
-        assert "spanmetrics" in pipelines["metrics"]["receivers"]
+        assert "span_metrics" in pipelines["traces"]["exporters"]
+        assert "span_metrics" in pipelines["metrics"]["receivers"]
 
     def test_no_application_service_is_scraped_for_spans(self) -> None:
         """Spans are pushed, exactly like metrics; nothing pulls them."""

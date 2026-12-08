@@ -552,6 +552,46 @@ Bolt traffic crosses an untrusted network (separate host/VM, overlay network, cl
 - Consider certificate validation for production
 - Rotate credentials regularly
 
+### Neo4j behind a reverse proxy
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `NEO4J_X_FORWARD_ALLOW_HOSTS` | unset | Comma-separated hostnames an HTTP reverse proxy serves the Neo4j Browser on |
+
+When a proxy terminates TLS for the Browser (for example Traefik routing a hostname to a TCP
+forwarder in front of `neo4j:7474`), Neo4j has to honour the proxy's `X-Forwarded-Host` and
+`X-Forwarded-Proto` headers. Without them its discovery endpoint (`GET /`) hands back
+`http://` URLs, which a Browser loaded over `https://` cannot use. Set the hostnames the proxy
+serves in `.env`:
+
+```bash
+NEO4J_X_FORWARD_ALLOW_HOSTS=neo4j.internal.example
+```
+
+The base file turns that into two
+[Neo4j settings](https://neo4j.com/docs/operations-manual/current/configuration/configuration-settings/):
+
+| `NEO4J_X_FORWARD_ALLOW_HOSTS` | `server.http.x_forward.allow_hosts` | `server.http.x_forward.allow_proxies` | Effect |
+| --- | --- | --- | --- |
+| unset | `none` | `none` | No source is trusted: every forwarded header is refused |
+| set | its value | `127.0.0.1,none` | Forwarded headers are honoured for those hostnames only |
+
+- **The host list is the real control.** On 2026.10.2 Neo4j sees every HTTP client as
+  `127.0.0.1`, behind a proxy or not, so `allow_proxies` cannot name the proxy: a proxy or
+  network address never matches, and `127.0.0.1` admits every client. A client that reaches
+  port 7474 directly can therefore still send a forwarded header naming an allowed host. Every
+  other hostname is refused. Keep the published port bound to a trusted address
+  (`DATA_BIND_ADDRESS`).
+- **Neither list may be empty.** An empty list means "any source" or "any hostname", and Neo4j
+  logs a `SECURITY WARNING` at startup. `none` is an inert entry that keeps each list non-empty.
+- **Bolt is unaffected.** A TCP forwarder in front of `neo4j:7687` carries Bolt unchanged. The
+  discovery endpoint advertises `neo4j://<host>:7687`, so the forwarder must listen on 7687 under
+  the same hostname for the Browser's default connection URL to work.
+
+The removed `dbms.logs.debug.level` setting is not set either. The `debug.log` level is now part
+of Neo4j's Log4j `server-logs.xml` (default `INFO`, at most 8 files of 20 MB inside the `/logs`
+tmpfs).
+
 ### PostgreSQL Configuration
 
 > These variables describe how a service reaches PostgreSQL. The stack sets them for its own `postgres`; to use an existing PostgreSQL, select the [external-stores mode](#external-postgresql-and-valkey) in `.env` instead of changing them (the override check refuses that; `gm-deployment-e1uh`, [Existing PostgreSQL and Valkey](homelab.md#existing-postgresql-and-valkey)). Reuse needs PgBouncer in session mode only.
