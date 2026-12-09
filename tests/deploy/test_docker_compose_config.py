@@ -29,6 +29,7 @@ from typing import Any
 
 import yaml
 
+from tests.deploy.test_compose_one_shots_and_collector import _render
 from tests.deploy.test_docker_compose_prod import _prod_compose
 
 
@@ -183,9 +184,45 @@ class TestNeo4jStartupSettings:
         prod = self._environment(_prod_compose())
         assert not [key for key in prod if key.startswith("NEO4J_server_http_x__forward")], "prod inherits the base trust"
 
+    def test_private_ip_forwarded_hosts_need_both_variables(self) -> None:
+        """private_ips_enabled is true only with a host allow-list and the opt-in (gm-deployment-i7bs).
 
-def _interpolate(value: str, allow_hosts: str | None) -> str:
-    """Expand the two Compose forms the X-Forward settings use, for NEO4J_X_FORWARD_ALLOW_HOSTS."""
+        Neo4j resolves each X-Forwarded-Host and refuses it when the address is private,
+        so a LAN proxy name needs the opt-in. Without a host allow-list the opt-in must not
+        take effect: the value renders empty, which the image's entrypoint skips, leaving
+        Neo4j's default (false).
+        """
+        environment = self._environment(_base_compose())
+        private_ips = environment["NEO4J_server_http_x__forward_private__ips__enabled"]
+        for allow_hosts, allow_private, rendered in (
+            (None, None, ""),
+            (None, "true", ""),
+            ("neo4j.lab", None, "false"),
+            ("neo4j.lab", "false", "false"),
+            ("neo4j.lab", "true", "true"),
+        ):
+            assert _interpolate(private_ips, allow_hosts, allow_private) == rendered, (allow_hosts, allow_private)
+        prod = self._environment(_prod_compose())
+        assert "NEO4J_server_http_x__forward_private__ips__enabled" not in prod, "prod inherits the base setting"
+
+    def test_private_ip_setting_renders_through_compose(self) -> None:
+        """The real `docker compose config` render agrees with the table above (skipped without docker)."""
+        key = "NEO4J_server_http_x__forward_private__ips__enabled"
+        for extra_env, rendered in (
+            ({}, ""),
+            ({"NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS": "true"}, ""),
+            ({"NEO4J_X_FORWARD_ALLOW_HOSTS": "neo4j.lab"}, "false"),
+            ({"NEO4J_X_FORWARD_ALLOW_HOSTS": "neo4j.lab", "NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS": "true"}, "true"),
+        ):
+            for files in (["docker-compose.yml"], ["docker-compose.yml", "docker-compose.prod.yml"]):
+                environment = _render(files, extra_env=extra_env)["services"]["neo4j"]["environment"]
+                assert (environment.get(key) or "") == rendered, (files, extra_env, environment.get(key))
+
+
+def _interpolate(value: str, allow_hosts: str | None, allow_private_ips: str | None = None) -> str:
+    """Expand the Compose forms the X-Forward settings use, for NEO4J_X_FORWARD_ALLOW_HOSTS/_PRIVATE_IPS."""
+    nested = "${NEO4J_X_FORWARD_ALLOW_HOSTS:+${NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS:-false}}"
+    value = value.replace(nested, (allow_private_ips or "false") if allow_hosts else "")
     value = value.replace("${NEO4J_X_FORWARD_ALLOW_HOSTS:-none}", allow_hosts or "none")
     value = value.replace("${NEO4J_X_FORWARD_ALLOW_HOSTS:+127.0.0.1,}", "127.0.0.1," if allow_hosts else "")
     assert "${" not in value, value

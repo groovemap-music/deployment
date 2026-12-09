@@ -1308,6 +1308,25 @@ healthy again, and every consumer drops and reconnects. Plan it as a whole-stack
 undo there. Rolling back also returns `rabbitmq` and `neo4j` to their previous digests, which is another short broker
 and graph restart.
 
+## Lux: Neo4j Browser over https
+
+Lux's Traefik serves the Neo4j Browser as `groovemap-neo4j.w8k.us`, which resolves to a LAN address
+(`192.168.20.20`). Neo4j refuses a forwarded hostname that resolves to a private address unless
+`server.http.x_forward.private_ips_enabled` is true, so with only `NEO4J_X_FORWARD_ALLOW_HOSTS` set,
+discovery still hands back `http://` URLs and `debug.log` logs `Rejected X-Forwarded-Host
+'groovemap-neo4j.w8k.us' from 127.0.0.1: private IP address blocked` on every request. Homelab must set both
+variables in lux's managed `.env` (through Ansible, not by hand):
+
+```bash
+NEO4J_X_FORWARD_ALLOW_HOSTS=groovemap-neo4j.w8k.us
+NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS=true
+```
+
+Applying it recreates `neo4j` only (`docker compose up -d --no-deps neo4j`), a short graph outage that needs
+operator approval. Afterwards `curl -s -H 'Accept: application/json' https://groovemap-neo4j.w8k.us/` returns
+`https://groovemap-neo4j.w8k.us/...` URLs and the warning is gone. Details:
+[Neo4j behind a reverse proxy](configuration.md#neo4j-behind-a-reverse-proxy).
+
 ## Known limitations
 
 These describe current behavior. A follow-up is planned; no dates are promised.
