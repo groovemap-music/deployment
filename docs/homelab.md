@@ -1247,8 +1247,8 @@ with `up -d --no-deps`. The schema is untouched, so nothing else moves.
 ## Lux upgrade: the 2026-12-07 release set
 
 Pins, revisions and rollback digests are in the
-[promotion record](maintenance.md#promotion-of-the-2026-12-07-release-set). Nothing here has been run on lux by this
-repository, and the window needs explicit operator approval.
+[promotion record](maintenance.md#promotion-of-the-2026-12-07-release-set). The steps below are the plan; the
+[rollout record](#rollout-record-2026-12-09) at the end of this section is what ran.
 
 **What changes.** Nine services move to patch releases: `api` (`catalog-api` `v0.17.1`), `extractor-discogs`
 (`discogs-ingestion` `v0.5.1`), `extractor-musicbrainz` (`musicbrainz-ingestion` `v0.5.1`), `graphinator`
@@ -1307,6 +1307,72 @@ healthy again, and every consumer drops and reconnects. Plan it as a whole-stack
 `f6746a5` in a homelab PR and redeploying with `--preset groovemap-only`. The schema is untouched, so there is nothing to
 undo there. Rolling back also returns `rabbitmq` and `neo4j` to their previous digests, which is another short broker
 and graph restart.
+
+### Rollout record (2026-12-09)
+
+Deployed on 2026-12-09 at about 03:23Z with `homelab-deploy --headless --preset groovemap-only` from homelab `main`
+`6925afb6` (PR #360: `groovemap_ref` `bdd0ba0`, previous `f6746a5`).
+
+- **Recovery bundles.** Pre-deploy: homelab `c4dbfe2b`. Post-deploy: homelab PR #361 (`aa167bf2`).
+- **Play recap.** `lux-groovemap` ok=35 changed=10 failed=0; `lux-cronduit` ok=11 changed=2.
+- **Services.** All nine on the promoted digests, all healthy, and the init one-shots exited 0. Console (8003) and API
+  (8005) health returned 200. The insights health endpoint is on **8009**, not 8007 (8007 is the explorer's); the
+  checks above name `explore` on 8007 only. No work queue had zero consumers. `tableinator` kept its memory cap
+  (`32212254720`), and `brainztableinator` logged `Reload mode seen`.
+- **Observability.** The collector (`0.166.0`) starts with no deprecation warnings, and VictoriaMetrics holds 812
+  `valkey_*` series and 0 `redis_*` series.
+- **Cronduit.** The `similar-artists` job runs on `analytics-engine@sha256:6fcc2fba…`.
+- **Neo4j.** The `X-Forward` SECURITY WARNINGs are gone. Discovery still returned `http://` URLs, with `private IP
+  address blocked` WARNs, because `groovemap-neo4j` resolves to `192.168.20.20`. gm-deployment-i7bs
+  (`NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS`) fixes that and rolls out with
+  [the 2026-12-08 follow-up releases](#lux-upgrade-the-2026-12-08-follow-up-releases).
+
+## Lux upgrade: the 2026-12-08 follow-up releases
+
+Pins, revisions and rollback digests are in the
+[promotion record](maintenance.md#promotion-of-the-2026-12-08-follow-up-releases). Nothing here has been run on lux by
+this repository, and the window needs explicit operator approval.
+
+**What changes.** `api` moves to `catalog-api` `v0.18.0` and `explore` to `graph-explorer` `v0.9.2`. Lux also gets the
+Neo4j forwarded-host fix (gm-deployment-i7bs), so `neo4j` is recreated. No release changes the schema contract.
+`catalog-api` `v0.18.0` is **breaking for operators** (see *The `catalog-setup` change* below).
+
+**Order.**
+
+1. **Not during a running extraction or reload.** The `api` and `neo4j` recreate is short, but `neo4j` readers report
+   degraded meanwhile; confirm the work queues are idle first.
+2. **Capture a recovery bundle before anything changes:**
+   `homelab-deploy --headless --preset groovemap-recovery-only`, and confirm its manifest's `deployment_commit` is
+   `bdd0ba0` (the running deployment). Stop if the capture fails.
+3. **Homelab PR.** Once this promotion is merged here, a homelab PR moves `groovemap_ref` (in
+   `playbooks/deploy-groovemap.yml`) from `bdd0ba0` to the merged deployment commit, **and** sets
+   `NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS=true` in lux's `groovemap_host_env` (beside `NEO4J_X_FORWARD_ALLOW_HOSTS`,
+   see [Lux: Neo4j Browser over https](#lux-neo4j-browser-over-https)). Merge it with the operator's approval.
+4. **Deploy:** `homelab-deploy --headless --preset groovemap-only`. `env-init` must refresh exactly
+   `CATALOG_API_IMAGE` and `GRAPH_EXPLORER_IMAGE`. Recreated: `api`, `explore` and `neo4j`; stop and ask if anything
+   else is.
+5. **Capture a fresh recovery bundle** at the new commit (`--preset groovemap-recovery-only`).
+
+**Post-deploy checks** (read-only).
+
+- Every GrooveMap service is `healthy` in `docker compose ps`; `api` (`http://localhost:8005/health`) and `explore`
+  (`http://localhost:8007/health`) return 200.
+- Versions: `api` reports `v0.18.0` and `explore` `v0.9.2` (the `org.opencontainers.image.version` label of the
+  running image, or its `/health` or startup log).
+- `curl -s -H 'Accept: application/json' https://groovemap-neo4j.w8k.us/` returns `https://` URLs.
+- Neo4j's `debug.log` has no new `Rejected X-Forwarded-Host` WARN.
+- A deliberately failing Discogs connect (for example wrong credentials) shows the server's reason, not a generic
+  error.
+
+**The `catalog-setup` change.** `catalog-setup` no longer accepts `--consumer-key` or `--consumer-secret`. Use
+`docker exec -it <api> catalog-setup --set`, which reads `DISCOGS_CONSUMER_KEY` / `DISCOGS_CONSUMER_SECRET` (or their
+`_FILE` variants) or asks with hidden prompts; `--show` is unchanged. Update any runbook or script that used the old
+flags before the deploy; see [configuration](configuration.md#api).
+
+**Rollback.** Put the previous pins back (the rollback digests in the
+[promotion record](maintenance.md#promotion-of-the-2026-12-08-follow-up-releases)) by moving `groovemap_ref` back to
+`bdd0ba0` in a homelab PR and redeploying with `--preset groovemap-only`. The schema is untouched. Remove
+`NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS` from `groovemap_host_env` only if you also want the old Neo4j behaviour back.
 
 ## Lux: Neo4j Browser over https
 
