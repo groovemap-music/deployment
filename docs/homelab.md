@@ -1330,8 +1330,8 @@ Deployed on 2026-12-09 at about 03:23Z with `homelab-deploy --headless --preset 
 ## Lux upgrade: the 2026-12-08 follow-up releases
 
 Pins, revisions and rollback digests are in the
-[promotion record](maintenance.md#promotion-of-the-2026-12-08-follow-up-releases). Nothing here has been run on lux by
-this repository, and the window needs explicit operator approval.
+[promotion record](maintenance.md#promotion-of-the-2026-12-08-follow-up-releases). The steps below are the plan; the
+[rollout record](#rollout-record-2026-12-09-the-follow-up-releases) at the end of this section is what ran.
 
 **What changes.** `api` moves to `catalog-api` `v0.18.0` and `explore` to `graph-explorer` `v0.9.2`. Lux also gets the
 Neo4j forwarded-host fix (gm-deployment-i7bs), so `neo4j` is recreated. No release changes the schema contract.
@@ -1361,6 +1361,9 @@ Neo4j forwarded-host fix (gm-deployment-i7bs), so `neo4j` is recreated. No relea
   running image, or its `/health` or startup log).
 - `curl -s -H 'Accept: application/json' https://groovemap-neo4j.w8k.us/` returns `https://` URLs.
 - Neo4j's `debug.log` has no new `Rejected X-Forwarded-Host` WARN.
+- The Discogs loaders (`tableinator`, `graphinator`) show 0 consumers on their work queues while idle, by design: they
+  close the connection with `No messages in any queue, connection remains closed` and re-check hourly. Do not read a
+  0-consumer reading on these queues as a fault. The MusicBrainz loaders stay attached.
 - A deliberately failing Discogs connect (for example wrong credentials) shows the server's reason, not a generic
   error.
 
@@ -1373,6 +1376,29 @@ flags before the deploy; see [configuration](configuration.md#api).
 [promotion record](maintenance.md#promotion-of-the-2026-12-08-follow-up-releases)) by moving `groovemap_ref` back to
 `bdd0ba0` in a homelab PR and redeploying with `--preset groovemap-only`. The schema is untouched. Remove
 `NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS` from `groovemap_host_env` only if you also want the old Neo4j behaviour back.
+
+### Rollout record (2026-12-09): the follow-up releases
+
+Deployed on 2026-12-09 at about 21:43Z with `homelab-deploy --headless --preset groovemap-only` from homelab `main`
+`3faacc27` (PR #362, bead `homelab-1did`). `groovemap_ref` moved from `bdd0ba0` to `1865c88`; the previous ref was
+`bdd0ba0`.
+
+- **Recovery bundles.** The pre-deploy capture reported no change, because the script only rewrites the bundle when the
+  live state differs. Homelab PR #361 (`aa167bf2`, captured after the `bdd0ba0` rollout) therefore served as the
+  pre-deploy bundle. Post-deploy: homelab PR #363 (`3e187abb`).
+- **Play recap.** `lux-groovemap` ok=36 changed=9 failed=0; `lux-cronduit` ok=13 changed=0. Only `api`, `explore` and
+  `neo4j` were recreated.
+- **Versions.** `api` runs `catalog-api` `v0.18.0` (`@sha256:5b743a0d…`), and `explore` runs `graph-explorer` `v0.9.2`
+  (`@sha256:8b2b7af7…`).
+- **Health.** All containers are healthy. Console (8003) and API (8005) health returned 200.
+- **Neo4j.** `neo4j.conf` has `server.http.x_forward.private_ips_enabled=true`. Discovery on
+  `https://groovemap-neo4j.w8k.us/` returns `https://groovemap-neo4j.w8k.us/...` URLs, and `debug.log` has no
+  `Rejected X-Forwarded-Host` entry after the restart.
+- **Work queues.** The Discogs loaders show 0 consumers while idle, as described in the post-deploy checks above. The
+  MusicBrainz loaders stay attached.
+- **Operator follow-ups.** `.env.example` still lacks `NEO4J_X_FORWARD_ALLOW_HOSTS` and
+  `NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS`; these are operator-owned. `catalog-setup` now needs `--set`, as described in
+  *The `catalog-setup` change* above.
 
 ## Lux: Neo4j Browser over https
 
