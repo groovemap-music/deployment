@@ -76,7 +76,7 @@ IMAGE_OWNERS = {
 # placeholder and syntax-only digests, so these are the only real digests in the tree.
 RELEASED_IMAGE_DIGESTS = {
     "DATABASE_SCHEMA_IMAGE": "9d045eb387ad4e1cd93b161e50516196d05cb6192c0096ff207b00d237010d4a",  # database-schema v0.17.0  gitleaks:allow
-    "CATALOG_API_IMAGE": "6cbfa9d453efad2d69de2ddc2073fc9bb73688388625653be8ee3db2dcd74b9e",  # catalog-api v0.17.1  gitleaks:allow
+    "CATALOG_API_IMAGE": "5b743a0dfa1cec57176969d59bb8127b8649891b6d7c095a7ade45f13c58b13d",  # catalog-api v0.18.0  gitleaks:allow
     "DISCOGS_INGESTION_IMAGE": "e3cbf5e017c33b66d78af1177a0d88235295f790875e0e0a4408f2c433baf8ba",  # discogs-ingestion v0.5.1  gitleaks:allow
     "MUSICBRAINZ_INGESTION_IMAGE": "0ca9d5d5bae4bd7310c42098457c6f7200236794163e898cbe1fbfcd4315d87f",  # musicbrainz-ingestion v0.5.1  gitleaks:allow
     "DISCOGS_GRAPH_ENRICHER_IMAGE": "93a875288c626d3dc5a528d324a17890b6fdd031c4014e8128a6d05ec78d8717",  # discogs-graph-enricher v0.10.1  gitleaks:allow
@@ -84,7 +84,7 @@ RELEASED_IMAGE_DIGESTS = {
     "DISCOGS_SQL_LOADER_IMAGE": "9c43261e0741af2746187c8bf0c8da2f063d908f7ae56ac7ed3e357187bd9e35",  # discogs-sql-loader v0.7.1  gitleaks:allow
     "MUSICBRAINZ_SQL_LOADER_IMAGE": "1cea6aa2d7745c7606bf97f638af52bc6e169b5a101300fa0132b6bdc4e49912",  # musicbrainz-sql-loader v0.9.1  gitleaks:allow
     "OPERATIONS_CONSOLE_IMAGE": "05815a2a8b3aae2c27cb2080654c2e2a14472ce0546b387481d848ce082170d8",  # operations-console v0.5.1  gitleaks:allow
-    "GRAPH_EXPLORER_IMAGE": "12bdbc1a851307811241d42262ce4723e105ed63093dd9945cbe9b6283f7288e",  # graph-explorer v0.9.1  gitleaks:allow
+    "GRAPH_EXPLORER_IMAGE": "8b2b7af7a0adbd2128750c9f99f9c8aecafffb4c449e1b3b134ba8dceb1ad55e",  # graph-explorer v0.9.2  gitleaks:allow
     "ANALYTICS_ENGINE_IMAGE": "6fcc2fba77b20d9aaf55e318de6b14ec4940a380ec1bbd3638a6e42467b057fe",  # analytics-engine v0.11.1  gitleaks:allow
     "POSTGRES_IMAGE": "254193c0b0eff66cce5c0327b8afd7427d7a20034c23238d581ba3009756bf72",  # postgres v19.0.2  gitleaks:allow
 }
@@ -93,7 +93,7 @@ RELEASED_IMAGE_DIGESTS = {
 # digest (tests keep the two in step). The capability floors below are judged against these.
 RELEASED_IMAGE_VERSIONS = {
     "DATABASE_SCHEMA_IMAGE": "0.17.0",
-    "CATALOG_API_IMAGE": "0.17.1",
+    "CATALOG_API_IMAGE": "0.18.0",
     "DISCOGS_INGESTION_IMAGE": "0.5.1",
     "MUSICBRAINZ_INGESTION_IMAGE": "0.5.1",
     "DISCOGS_GRAPH_ENRICHER_IMAGE": "0.10.1",
@@ -101,7 +101,7 @@ RELEASED_IMAGE_VERSIONS = {
     "DISCOGS_SQL_LOADER_IMAGE": "0.7.1",
     "MUSICBRAINZ_SQL_LOADER_IMAGE": "0.9.1",
     "OPERATIONS_CONSOLE_IMAGE": "0.5.1",
-    "GRAPH_EXPLORER_IMAGE": "0.9.1",
+    "GRAPH_EXPLORER_IMAGE": "0.9.2",
     "ANALYTICS_ENGINE_IMAGE": "0.11.1",
     # MAJOR.MINOR is the PostgreSQL release; the last number is groovemap-music/postgres's own revision.
     "POSTGRES_IMAGE": "19.0.2",

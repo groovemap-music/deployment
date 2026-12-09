@@ -160,6 +160,46 @@ These are records of what was published, not an instruction to deploy. Verify a
 digest against the registry before promoting it, and re-resolve it for any
 platform other than the one the release workflow published.
 
+### Promotion of the 2026-12-08 follow-up releases
+
+Two releases, both tagged 2026-12-08. Each digest is the index digest of the released tag on GHCR, re-verified as the
+sha256 of the raw index (`docker buildx imagetools inspect --raw ghcr.io/groovemap-music/<image>:<tag> | shasum -a
+256`). Every index lists `linux/amd64` and `linux/arm64` (`scripts/check-images.py --index-platforms`), and on both
+platforms the image user is `1000:1000` and `org.opencontainers.image.version` equals the tag. Each release has a SLSA
+provenance v1 attestation on GitHub. **Not deployed yet**: the lux rollout is in
+[Lux upgrade: the 2026-12-08 follow-up releases](homelab.md#lux-upgrade-the-2026-12-08-follow-up-releases). Recording a
+digest is not an instruction to deploy it.
+
+| Image | Reviewed digest | Source revision | Rollback tag and digest |
+| --- | --- | --- | --- |
+| `catalog-api:v0.18.0` | `sha256:5b743a0dfa1cec57176969d59bb8127b8649891b6d7c095a7ade45f13c58b13d` | `0283e551dd4269413512cd749c1a6247cb963f33` | `v0.17.1` — `sha256:6cbfa9d453efad2d69de2ddc2073fc9bb73688388625653be8ee3db2dcd74b9e` |
+| `graph-explorer:v0.9.2` | `sha256:8b2b7af7a0adbd2128750c9f99f9c8aecafffb4c449e1b3b134ba8dceb1ad55e` | `0ad5f727637ac2f01c8c89754b28a09eac670668` | `v0.9.1` — `sha256:12bdbc1a851307811241d42262ce4723e105ed63093dd9945cbe9b6283f7288e` |
+
+**Supersedes** `catalog-api:v0.17.1` and `graph-explorer:v0.9.1`; their digests (the pins from
+[the 2026-12-07 release set](#promotion-of-the-2026-12-07-release-set)) are the rollback targets above. Every other
+pin stays.
+
+**What it changes** (from each release's CHANGELOG).
+
+- `catalog-api` `v0.18.0` (`api`): **BREAKING CHANGE for operators.** `catalog-setup` no longer accepts
+  `--consumer-key` and `--consumer-secret`, so the Discogs consumer secret no longer travels on a command line. They
+  are replaced by `docker exec -it <api> catalog-setup --set`, which reads `DISCOGS_CONSUMER_KEY` /
+  `DISCOGS_CONSUMER_SECRET` (or their `_FILE` variants) and otherwise uses hidden `getpass` prompts. `--show` is
+  unchanged. Any script or runbook that passed the old flags must move to `--set`
+  ([configuration](configuration.md#api)). Nothing in this repository runs `catalog-setup` automatically.
+- `graph-explorer` `v0.9.2` (`explore`): patch release, no schema or configuration change.
+
+**Paired floor.** None is added and no `PAIRED_IMAGE_FLOORS` row moves. Neither release changes the schema contract,
+and `catalog-api` `0.18.0` still meets its rows (`0.11.0`/`0.11.0`, `0.11.2`/`0.12.0`, and the reverse row
+`database-schema` `0.16.0` needs `catalog-api` `0.15.2`) against the unchanged `database-schema` `v0.17.0`. The
+external-store floor (`catalog-api` `0.6.0`) also holds. `check-images.py` records the two new
+`RELEASED_IMAGE_VERSIONS`; the paired-floor test follows the new `catalog-api` version, with no assertion relaxed.
+
+**Rollout.** Through the homelab playbook, never during a running extraction or reload; the steps and checks are in
+[Lux upgrade: the 2026-12-08 follow-up releases](homelab.md#lux-upgrade-the-2026-12-08-follow-up-releases). The same
+window rolls out the Neo4j `NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS` setting (gm-deployment-i7bs). Rollback is the pins in
+the table plus `groovemap_ref` back to `bdd0ba0`.
+
 ### Promotion of the 2026-12-07 release set
 
 Nine patch releases, all tagged 2026-12-07. Each digest is the index digest of the released tag on GHCR, re-verified as
@@ -167,7 +207,7 @@ the sha256 of the raw index (`docker buildx imagetools inspect --raw ghcr.io/gro
 256`) on 2026-12-07. Every index lists `linux/amd64` and `linux/arm64` (`scripts/check-images.py --index-platforms`), and
 on both platforms the image user is `1000:1000`, `org.opencontainers.image.version` equals the tag and
 `org.opencontainers.image.revision` equals the source revision below. Each release has a SLSA provenance attestation on
-GitHub. **Not deployed yet**: the lux rollout is planned in
+GitHub. **Deployed to lux on 2026-12-09**; the rollout is recorded in
 [Lux upgrade: the 2026-12-07 release set](homelab.md#lux-upgrade-the-2026-12-07-release-set). Recording a digest is not
 an instruction to deploy it.
 

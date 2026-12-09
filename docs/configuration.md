@@ -1231,15 +1231,18 @@ After configuring Resend, follow the
 The final send and password change require explicit operator approval; the
 configuration examples above do not prove live delivery.
 
-**Notes**: After startup, set Discogs app credentials using the `catalog-setup` CLI bundled in the API container:
+**Notes**: After startup, set Discogs app credentials using the `catalog-setup` CLI bundled in the API container.
+`catalog-setup --set` (catalog-api v0.18.0 and later) reads `DISCOGS_CONSUMER_KEY` / `DISCOGS_CONSUMER_SECRET` (or
+their `_FILE` variants) from the environment, and otherwise asks for each with a hidden prompt, so the secret never
+lands in shell history or the process list. **Breaking change in v0.18.0:** `--consumer-key` and `--consumer-secret`
+are no longer accepted; use `--set`.
 
 ```bash
-docker compose exec api catalog-setup \
-  --consumer-key YOUR_CONSUMER_KEY \
-  --consumer-secret YOUR_CONSUMER_SECRET
+# Interactive: hidden getpass prompts for the key and the secret
+docker exec -it <api-container> catalog-setup --set
 
-# Verify (values are masked)
-docker compose exec api catalog-setup --show
+# Verify (values are masked; unchanged)
+docker exec <api-container> catalog-setup --show
 ```
 
 See the [API README](https://github.com/groovemap-music/catalog-api/blob/main/api/README.md) for full setup instructions.
