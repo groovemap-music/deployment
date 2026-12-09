@@ -557,6 +557,7 @@ Bolt traffic crosses an untrusted network (separate host/VM, overlay network, cl
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `NEO4J_X_FORWARD_ALLOW_HOSTS` | unset | Comma-separated hostnames an HTTP reverse proxy serves the Neo4j Browser on |
+| `NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS` | `false` | `true` lets an allow-listed hostname that resolves to a private (RFC 1918, loopback or link-local) address through. Takes effect only when `NEO4J_X_FORWARD_ALLOW_HOSTS` is set |
 
 When a proxy terminates TLS for the Browser (for example Traefik routing a hostname to a TCP
 forwarder in front of `neo4j:7474`), Neo4j has to honour the proxy's `X-Forwarded-Host` and
@@ -584,6 +585,28 @@ The base file turns that into two
   (`DATA_BIND_ADDRESS`).
 - **Neither list may be empty.** An empty list means "any source" or "any hostname", and Neo4j
   logs a `SECURITY WARNING` at startup. `none` is an inert entry that keeps each list non-empty.
+- **A LAN hostname also needs `NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS=true`.** Neo4j resolves every
+  `X-Forwarded-Host` name through DNS and refuses it when the address is loopback, link-local or
+  private (`server.http.x_forward.private_ips_enabled`, default `false`). A self-hosted proxy
+  name that resolves to a `192.168.x.x`, `10.x` or `172.16-31.x` address is therefore dropped
+  even when it is in the allow-list: `debug.log` shows `Rejected X-Forwarded-Host '<name>' from
+  127.0.0.1: private IP address blocked`, and discovery falls back to `http://` URLs. Set both:
+
+  ```bash
+  NEO4J_X_FORWARD_ALLOW_HOSTS=neo4j.internal.example
+  NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS=true
+  ```
+
+  | `NEO4J_X_FORWARD_ALLOW_HOSTS` | `NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS` | `server.http.x_forward.private_ips_enabled` |
+  | --- | --- | --- |
+  | unset | any | `false` (the setting renders empty, the image skips it, and Neo4j keeps its default) |
+  | set | unset or `false` | `false` |
+  | set | `true` | `true` |
+
+  The opt-in is tied to the host allow-list on purpose. The exact host list (plus
+  `allow_proxies` limited to `127.0.0.1`) is the safety control; private addresses are
+  accepted only for names in that list. Without a list, no forwarded host is trusted, so the
+  opt-in alone must not open private addresses, and the base file keeps them blocked.
 - **Bolt is unaffected.** A TCP forwarder in front of `neo4j:7687` carries Bolt unchanged. The
   discovery endpoint advertises `neo4j://<host>:7687`, so the forwarder must listen on 7687 under
   the same hostname for the Browser's default connection URL to work.

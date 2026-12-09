@@ -298,6 +298,13 @@ services:
       # logs no X-Forward security warning either way (gm-deployment-dfu6).
       NEO4J_server_http_x__forward_allow__hosts: ${NEO4J_X_FORWARD_ALLOW_HOSTS:-none}
       NEO4J_server_http_x__forward_allow__proxies: ${NEO4J_X_FORWARD_ALLOW_HOSTS:+127.0.0.1,}none
+      # Neo4j resolves each X-Forwarded-Host name and refuses it when it resolves to a
+      # loopback, link-local or RFC 1918 address unless private_ips_enabled is true. A LAN
+      # proxy name (lux: 192.168.x) is therefore dropped, and discovery falls back to http.
+      # NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS=true lifts that, but only together with a host
+      # allow-list: with NEO4J_X_FORWARD_ALLOW_HOSTS unset this renders empty, which the
+      # image's entrypoint skips, so Neo4j keeps its default (false) (gm-deployment-i7bs).
+      NEO4J_server_http_x__forward_private__ips__enabled: ${NEO4J_X_FORWARD_ALLOW_HOSTS:+${NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS:-false}}
       NEO4J_server_memory_heap_initial__size: 1G
       NEO4J_server_memory_heap_max__size: 2G
       NEO4J_server_memory_pagecache_size: 1G
