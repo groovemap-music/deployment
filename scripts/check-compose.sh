@@ -12,8 +12,34 @@ check_compose() {
   "${command[@]}" config --quiet
 }
 
+# The Discogs OAuth settings reach the api service from .env. Unset, they must stay unset (catalog-api
+# then keeps its out-of-band flow and default User-Agent, and an empty User-Agent would be sent as
+# given); set, they must arrive verbatim. Both renders read config/validation.env and clear the
+# caller's shell copies so the result depends only on what this check sets.
+check_discogs_oauth() {
+  local discogs_ua="GrooveMap-validation/1.0"
+  local callback="http://validation.invalid:8006/oauth-discogs-callback.html"
+  local unset_json set_json
+  unset_json=$(env -u DISCOGS_USER_AGENT -u DISCOGS_OAUTH_CALLBACK_URL docker compose --profile musicbrainz \
+    --env-file config/validation.env -f docker-compose.yml -f docker-compose.prod.yml config --format json)
+  set_json=$(env DISCOGS_USER_AGENT="$discogs_ua" DISCOGS_OAUTH_CALLBACK_URL="$callback" docker compose --profile musicbrainz \
+    --env-file config/validation.env -f docker-compose.yml -f docker-compose.prod.yml config --format json)
+  local failed=0
+  if ! grep -qF '"DISCOGS_USER_AGENT": null' <<<"$unset_json" || ! grep -qF '"DISCOGS_OAUTH_CALLBACK_URL": null' <<<"$unset_json"; then
+    echo "check-compose: api must leave DISCOGS_USER_AGENT and DISCOGS_OAUTH_CALLBACK_URL unset when .env does not set them" >&2
+    failed=1
+  fi
+  if ! grep -qF "\"DISCOGS_USER_AGENT\": \"$discogs_ua\"" <<<"$set_json" ||
+    ! grep -qF "\"DISCOGS_OAUTH_CALLBACK_URL\": \"$callback\"" <<<"$set_json"; then
+    echo "check-compose: api must pass DISCOGS_USER_AGENT and DISCOGS_OAUTH_CALLBACK_URL through from .env when set" >&2
+    failed=1
+  fi
+  return "$failed"
+}
+
 check_compose
 check_compose docker-compose.yml docker-compose.prod.yml
+check_discogs_oauth
 # The cache-isolation overlay is opt-in and renders only on the production stack (it reuses its valkey_password secret).
 check_compose docker-compose.yml docker-compose.prod.yml docker-compose.cache-isolation.yml
 check_compose docker-compose.yml docker-compose.smoke.yml
