@@ -171,6 +171,7 @@ The following groups are interpolated by the executable stack:
 | `DATABASE_SCHEMA_IMAGE`, `CATALOG_API_IMAGE`, `DISCOGS_INGESTION_IMAGE`, `MUSICBRAINZ_INGESTION_IMAGE`, `DISCOGS_GRAPH_ENRICHER_IMAGE`, `MUSICBRAINZ_GRAPH_ENRICHER_IMAGE`, `DISCOGS_SQL_LOADER_IMAGE`, `MUSICBRAINZ_SQL_LOADER_IMAGE`, `OPERATIONS_CONSOLE_IMAGE`, `GRAPH_EXPLORER_IMAGE`, `ANALYTICS_ENGINE_IMAGE` | Required immutable source-owned images |
 | `UID`, `GID` | Host identity stamped on internal-image containers |
 | `APP_BASE_URL`, `DB_PROFILING`, `INSIGHTS_INTERNAL_SECRET`, `NLQ_ENABLED`, `NLQ_API_KEY`, `NLQ_MODEL` | Optional base-stack application settings (`APP_BASE_URL` is required by the production overlay) |
+| `DISCOGS_OAUTH_CALLBACK_URL`, `DISCOGS_USER_AGENT` | Optional Discogs OAuth settings for the API (see [JWT Configuration](#jwt-configuration)). Passed through from `.env` when set; unset leaves them unset, so catalog-api keeps its out-of-band flow and default User-Agent |
 | `GRAFANA_URL`, `TRACES_URL` | Browser-facing Grafana and traces base URLs for the operations console's deep links (default `http://localhost:3000`) |
 | `RABBITMQ_DLQ_MAX_LENGTH`, `RABBITMQ_DLQ_MAX_LENGTH_BYTES`, `RABBITMQ_DLQ_OVERFLOW` | Catalog dead-letter queue size-cap policy (defaults `50000`, `536870912`, `drop-head`); see [the admin guide](admin-guide.md#dlq-size-cap-policy) |
 | `PUBLISH_MAX_RECORDS_PER_SEC` | Total publish ceiling for `extractor-discogs`, across all files (default `1500`; `0` turns pacing off). Consumers write 530 to 800 records/s, so more only deepens the RabbitMQ backlog |
@@ -916,7 +917,7 @@ roots trust. Authenticated or privately signed endpoints are not supported yet.
 | `JWT_EXPIRE_MINUTES`           | Token lifetime in minutes (`docker-compose.yml` sets `60`)        | `30`    | No        |
 | `JWT_ALGORITHM`                | Signing algorithm; any value other than `HS256` stops the API starting | `HS256` | No   |
 | `DISCOGS_USER_AGENT`           | User-Agent for Discogs API requests                               | `GrooveMap-catalog-api/1.0 +https://github.com/groovemap-music/catalog-api` | No |
-| `DISCOGS_OAUTH_CALLBACK_URL`   | Public callback URL Discogs redirects to after the user authorizes the app. When unset, the OAuth flow falls back to the out-of-band (OOB) mode where the user copy/pastes a verifier code into the app. When set, the value must exactly match the **Callback URL** field on your Discogs developer app settings page and point at `oauth-discogs-callback.html` on the Explore frontend (e.g. `https://your-host/oauth-discogs-callback.html`). | (none)  | No        |
+| `DISCOGS_OAUTH_CALLBACK_URL`   | URL Discogs redirects the user's browser to after the user authorizes the app; Discogs itself never calls it. It must be reachable from the browser that connects (LAN or Tailscale is fine; it need not be public) and sit on the same origin as the Explore page, which hosts `oauth-discogs-callback.html`. When set, the value must exactly match the **Callback URL** field on your Discogs developer app settings page (e.g. `http://lux.lan:8006/oauth-discogs-callback.html`, shaped as `<APP_BASE_URL>/oauth-discogs-callback.html`). When unset, the OAuth flow uses out-of-band (OOB) mode: the user copy/pastes a verifier code into the app. | (none)  | No        |
 | `APP_BASE_URL`                 | Public origin of the user-facing Explore frontend, used to build absolute links in outbound email (currently the password reset link). Must be reachable from a recipient's mail client — a relative or internal-only URL produces an unclickable link. Any trailing slash is stripped. | `http://localhost:8006` | Yes in production |
 
 **Used By**: API
@@ -955,11 +956,12 @@ JWT_EXPIRE_MINUTES=1440   # 24 hours
 # Discogs User-Agent (optional; overrides the catalog-api default)
 DISCOGS_USER_AGENT="GrooveMap/1.0 +https://groovemap.music"
 
-# Optional — public Discogs OAuth callback URL. When set, end users no longer
-# have to copy/paste a verifier code; Discogs redirects directly back to the
-# app. The URL must also be registered as the "Callback URL" on the Discogs
-# developer app settings page.
-DISCOGS_OAUTH_CALLBACK_URL="https://your-host/oauth-discogs-callback.html"
+# Optional — Discogs OAuth callback URL. Discogs redirects the user's browser
+# there after authorization; it does not call it, so it only has to be reachable
+# from the browser that connects (not from the internet), on the Explore origin.
+# When set, end users no longer have to copy/paste a verifier code. The URL must
+# also be registered as the "Callback URL" on the Discogs developer app settings page.
+DISCOGS_OAUTH_CALLBACK_URL="http://lux.lan:8006/oauth-discogs-callback.html"
 ```
 
 ## Logging Configuration
