@@ -239,13 +239,14 @@ If you move a port that a browser or link uses, update `APP_BASE_URL`,
 | Bind address | Default | Applies to |
 | --- | --- | --- |
 | `WEB_BIND_ADDRESS` | unset (all interfaces) | Grafana, API, dashboard, Explore |
-| `DATA_BIND_ADDRESS` | unset (all interfaces) | PostgreSQL, Neo4j, RabbitMQ AMQP and management; Valkey, VictoriaMetrics and VictoriaTraces in the base file |
+| `DATA_BIND_ADDRESS` | `127.0.0.1` in the production overlay; unset (all interfaces) in the base file | PostgreSQL, Neo4j, RabbitMQ AMQP and management; Valkey, VictoriaMetrics and VictoriaTraces in the base file |
 | `INTERNAL_BIND_ADDRESS` | `127.0.0.1` | RabbitMQ metrics in both files; Valkey, VictoriaMetrics and VictoriaTraces in the production overlay |
 
 Set `WEB_BIND_ADDRESS` or `DATA_BIND_ADDRESS` to an IP (for example
 `127.0.0.1`) to stop publishing on every interface. The production overlay
-still publishes PostgreSQL, Neo4j and RabbitMQ on all interfaces by default;
-set `DATA_BIND_ADDRESS` to narrow that.
+publishes PostgreSQL, Neo4j and RabbitMQ on loopback only; reach them from another
+machine through an SSH tunnel (`ssh -L 7474:127.0.0.1:7474 -L 7687:127.0.0.1:7687 <host>`),
+or set `DATA_BIND_ADDRESS` to a trusted address. They have a password but no TLS.
 
 `ENCRYPTION_MASTER_KEY` and `RESEND_API_KEY` are not interpolated: the base file
 carries them only as commented-out entries, and the production overlay delivers

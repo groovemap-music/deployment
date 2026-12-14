@@ -168,7 +168,7 @@ docker exec groovemap-rabbitmq rabbitmqctl set_policy catalog-dlq-cap \
   '^groovemap-.*\.dlq$' '{"max-length":100000,"max-length-bytes":1073741824,"overflow":"drop-head"}' \
   --apply-to queues --priority 10
 
-# Or via the management UI: http://<host>:15672/#/policies
+# Or via the management UI: http://127.0.0.1:15672/#/policies (on the Docker host, or through an SSH tunnel)
 ```
 
 To make a change durable, set the corresponding env var and rerun the idempotent init service

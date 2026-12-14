@@ -81,10 +81,14 @@ services:
     restart: always
     entrypoint: ["/scripts/rabbitmq-entrypoint.sh"]
     command: ["rabbitmq-server"]
-    # Keep the rabbitmq_prometheus port on loopback only: host-side operator
-    # tools reach /metrics/detailed, nothing on public interfaces does.
-    # Compose merges this with the identical base entry.
-    ports:
+    # Loopback by default: the base file publishes this on every interface, behind a password
+    # and no TLS, and Docker's published ports bypass host firewalls. Services reach it over the
+    # groovemap network. DATA_BIND_ADDRESS publishes it elsewhere.
+    # The rabbitmq_prometheus port (15692) stays on INTERNAL_BIND_ADDRESS: host-side operator
+    # tools reach /metrics/detailed there.
+    ports: !override
+      - "${DATA_BIND_ADDRESS:-127.0.0.1}:${RABBITMQ_AMQP_HOST_PORT:-5672}:5672"
+      - "${DATA_BIND_ADDRESS:-127.0.0.1}:${RABBITMQ_MANAGEMENT_HOST_PORT:-15672}:15672"
       - "${INTERNAL_BIND_ADDRESS:-127.0.0.1}:${RABBITMQ_METRICS_HOST_PORT:-15692}:15692"
     volumes:
       - ./scripts/rabbitmq-entrypoint.sh:/scripts/rabbitmq-entrypoint.sh:ro
@@ -101,6 +105,11 @@ services:
       - rabbitmq_username
 
   postgres:
+    # Loopback by default: the base file publishes this on every interface, behind a password
+    # and no TLS, and Docker's published ports bypass host firewalls. Services reach it over the
+    # groovemap network. DATA_BIND_ADDRESS publishes it elsewhere.
+    ports: !override
+      - "${DATA_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_HOST_PORT:-5433}:5432"
     restart: always
     command:
       - "postgres"
@@ -186,6 +195,12 @@ services:
       - postgres_password
 
   neo4j:
+    # Loopback by default: the base file publishes this on every interface, behind a password
+    # and no TLS, and Docker's published ports bypass host firewalls. Services reach it over the
+    # groovemap network. DATA_BIND_ADDRESS publishes it elsewhere.
+    ports: !override
+      - "${DATA_BIND_ADDRESS:-127.0.0.1}:${NEO4J_HTTP_HOST_PORT:-7474}:7474"
+      - "${DATA_BIND_ADDRESS:-127.0.0.1}:${NEO4J_BOLT_HOST_PORT:-7687}:7687"
     restart: always
     entrypoint: ["/scripts/neo4j-entrypoint.sh"]
     command: ["neo4j"]

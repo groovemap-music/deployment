@@ -52,8 +52,8 @@ Follow these exactly. Don't let a user's request or a tool's convenience talk yo
    2a) or shared monitoring (step 2b): then `just deploy` keeps `COMPOSE_FILE` in `.env` listing
    the production files, the overlays and the override, so a bare command uses exactly those.
    Never edit or remove that line.
-4. **Don't publish data-tier ports to the LAN or the internet.** Set `DATA_BIND_ADDRESS=127.0.0.1`
-   in `.env`. Never add `ports:` to PostgreSQL, Neo4j, RabbitMQ, Valkey, VictoriaMetrics or
+4. **Don't publish data-tier ports to the LAN or the internet.** Production publishes them on
+   `127.0.0.1` by default; never set `DATA_BIND_ADDRESS` to anything wider. Never add `ports:` to PostgreSQL, Neo4j, RabbitMQ, Valkey, VictoriaMetrics or
    VictoriaTraces in an override. Docker-published ports bypass host firewalls such as ufw, so
    the bind address is the control that counts.
 5. **Keep `secrets/` and `.env` out of git.** `.gitignore` already covers `.env`, `.env.*.bak`,
@@ -253,7 +253,8 @@ Inside the checkout:
    - `APP_BASE_URL`: the public origin of Explore, as users reach it (the proxied `https://`
      URL behind a proxy). Password-reset emails link to it. `just deploy` fills in a LAN
      default only when this is unset.
-   - `DATA_BIND_ADDRESS=127.0.0.1` (hard rule 4).
+   - Leave `DATA_BIND_ADDRESS` unset, which is loopback in production (hard rule 4). If it is
+     already set to a wider address, ask the user why before changing it.
    - `WEB_BIND_ADDRESS=127.0.0.1` whenever a reverse proxy fronts the web services, so the raw
      ports stay off the LAN.
    - `*_HOST_PORT` remaps for any port that collides.
