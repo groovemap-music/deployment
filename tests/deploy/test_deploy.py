@@ -398,6 +398,23 @@ def test_configured_ports_follow_the_overlay_bind_groups() -> None:
     assert prod["GRAFANA_HOST_PORT"].port == 3000
 
 
+def test_prod_data_ports_are_checked_and_advertised_on_loopback() -> None:
+    prod = {port.variable: port for port in helpers.configured_ports("prod", {}, {})}
+    for variable in (
+        "POSTGRES_HOST_PORT",
+        "NEO4J_HTTP_HOST_PORT",
+        "NEO4J_BOLT_HOST_PORT",
+        "RABBITMQ_AMQP_HOST_PORT",
+        "RABBITMQ_MANAGEMENT_HOST_PORT",
+    ):
+        assert prod[variable].address == "127.0.0.1", variable
+    assert prod["GRAFANA_HOST_PORT"].address == ""
+    urls = {label: url for label, url, _ in helpers.endpoints("prod", {}, {}, "lab")}
+    assert urls["Neo4j Browser"] == "http://127.0.0.1:7474"
+    assert urls["RabbitMQ management"] == "http://127.0.0.1:15672"
+    assert urls["Operations console"] == "http://lab:8003"
+
+
 def test_port_table_covers_every_published_host_port() -> None:
     compose = (ROOT / "docker-compose.yml").read_text() + (ROOT / "docker-compose.prod.yml").read_text()
     published = dict(re.findall(r"\$\{([A-Z0-9_]+_HOST_PORT):-(\d+)\}", compose))
@@ -1250,7 +1267,7 @@ def test_endpoints_use_configured_ports_and_addresses() -> None:
     rows = helpers.endpoints("prod", {"DASHBOARD_HOST_PORT": "9003", "WEB_BIND_ADDRESS": "192.168.1.5"}, {}, "lab")
     urls = {label: url for label, url, _ in rows}
     assert urls["Operations console"] == "http://192.168.1.5:9003"
-    assert urls["Neo4j Browser"] == "http://lab:7474"
+    assert urls["Neo4j Browser"] == "http://127.0.0.1:7474"
     assert "secrets/grafana_admin_password.txt" in {label: note for label, _, note in rows}["Grafana"]
     dev = helpers.render_endpoints(helpers.endpoints("dev", {"DATA_BIND_ADDRESS": "::1"}, {}, "lab"))
     assert "http://[::1]:15672" in dev

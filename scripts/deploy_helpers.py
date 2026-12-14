@@ -123,6 +123,8 @@ PORTS = (
     ("VICTORIA_TRACES_HOST_PORT", 10428, "internal", "data", "VictoriaTraces"),
 )
 BIND_ADDRESSES = {"web": ("WEB_BIND_ADDRESS", ""), "data": ("DATA_BIND_ADDRESS", ""), "internal": ("INTERNAL_BIND_ADDRESS", "127.0.0.1")}
+# docker-compose.prod.yml narrows these groups' defaults; the base stack publishes them on every interface.
+PROD_BIND_DEFAULTS = {"data": "127.0.0.1"}
 WILDCARDS = ("", "0.0.0.0", "::", "[::]")  # noqa: S104 - matching Compose's wildcard binds, not binding one
 
 OVERRIDE_FILE = "docker-compose.override.yml"
@@ -532,6 +534,8 @@ def configured_ports(mode: str, env_values: Mapping[str, str], environ: Mapping[
         if variable in skipped:
             continue
         bind_variable, bind_default = BIND_ADDRESSES[prod_group if mode == "prod" else dev_group]
+        if mode == "prod":
+            bind_default = PROD_BIND_DEFAULTS.get(prod_group, bind_default)
         value = effective(variable, env_values, environ, str(default))
         try:
             port = int(value)

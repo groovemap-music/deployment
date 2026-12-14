@@ -271,9 +271,12 @@ ones you are likely to touch:
 
 `WEB_BIND_ADDRESS` covers Grafana, the API, the console and the explorer. `DATA_BIND_ADDRESS`
 covers PostgreSQL, Neo4j and RabbitMQ (and Valkey and the Victoria backends in the base file).
-Both default to all interfaces. Docker-published ports bypass host firewalls such as ufw, so
-set `DATA_BIND_ADDRESS=127.0.0.1` on any host others can reach, and `WEB_BIND_ADDRESS=127.0.0.1`
-when a reverse proxy on the same host fronts the web services. If you move a port that a
+The web services default to all interfaces. The production stack publishes PostgreSQL, Neo4j and
+RabbitMQ on `127.0.0.1` only: from another machine, use an SSH tunnel
+(`ssh -L 7474:127.0.0.1:7474 -L 7687:127.0.0.1:7687 <host>`) or set `DATA_BIND_ADDRESS` to a
+trusted address. Docker-published ports bypass host firewalls such as ufw, and these stores have
+no TLS. Set `WEB_BIND_ADDRESS=127.0.0.1` when a reverse proxy on the same host fronts the web
+services. If you move a port that a
 browser or link uses, update `APP_BASE_URL`, `GRAFANA_URL` and `TRACES_URL`.
 
 ## Reverse proxy and `APP_BASE_URL`
@@ -307,6 +310,12 @@ the directory on an existing deployment: the stack would come up on new, empty v
 > behind the `musicbrainz` Compose profile. Add `COMPOSE_PROFILES=musicbrainz` to `.env`, or
 > run `just deploy`, which detects an existing MusicBrainz deployment (see
 > [how it decides](#the-first-load-discogs-before-musicbrainz)) and sets it for you. Otherwise a plain `docker compose up -d` no longer manages the MusicBrainz services.
+
+> **PostgreSQL, Neo4j and RabbitMQ are now loopback-only in production.** They used to be
+> published on every interface. If another machine connects to them (a database client, a backup
+> job, a Bolt connection from your laptop), set `DATA_BIND_ADDRESS` in `.env` to the address it
+> connects to, such as this host's LAN IP, before you redeploy, or use an SSH tunnel. The stack's
+> own services use the Docker network and need no change.
 
 To move to newly reviewed image digests, pull this repository, refresh `.env` and redeploy:
 
