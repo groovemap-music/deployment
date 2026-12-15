@@ -19,6 +19,7 @@ architecture overview.
 ## Operations and assurance
 
 - [Maintenance](maintenance.md)
+- [Rollout log: the maintainers' reference host](rollout-log.md): every upgrade window on lux, the homelab server the sizing was measured on, with its plan and rollout record. Not needed to install or upgrade your own host.
 - [Catalog reset and fresh ingest](catalog-reset.md): the one-off reset of imported data on lux, what is kept, rollback and proof.
 - [PostgreSQL 18 to 19 upgrade](postgres-upgrade.md): `pg_upgrade --copy` of the dedicated stack's data into a new volume, verification, cutover, rollback and the dump/restore fallback, with rehearsed timings.
 - [October 2026 operations console rollout](rollout-2026-10-operations-console.md): releasing and deploying the console redesign, the broker-stats retirement, source-routed triggers and role-based health ports.

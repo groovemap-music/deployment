@@ -297,7 +297,7 @@ pins and service identities, `just status`, gate/queue state, and `just recovery
 the current extractor and consumer image IDs until the operator chooses a bounded rollout. In
 that approved window promote both Discogs consumers, `tableinator` and `graphinator`, to their
 reviewed v0.4.0 pins; keep the extractor and MusicBrainz pins unchanged. Do not restart the
-extractor or replace any data volume. See [the Lux upgrade procedure](../../docs/homelab.md#lux-upgrade-from-6af13ec160fe7d).
+extractor or replace any data volume. See [the Lux upgrade procedure](../../docs/rollout-log.md#lux-upgrade-from-6af13ec160fe7d).
 
 ```bash
 just deploy --no-wait

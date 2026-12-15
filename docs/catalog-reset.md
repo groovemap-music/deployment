@@ -165,7 +165,7 @@ Each of these must hold, or do not start:
   `groovemap`, which stops the rename, so a stray audit query becomes an aborted stage. Say so in the
   channels the agents use.
 - **The checkout and pins move by hand**, as in step 1 of the
-  [Lux window](homelab.md#lux-upgrade-schema-init-v063-sql-loader-v044-graph-enricher-v060):
+  [Lux window](rollout-log.md#lux-upgrade-schema-init-v063-sql-loader-v044-graph-enricher-v060):
   `git fetch origin && git checkout --detach <merge commit>`, then `python3 scripts/env-init.py`.
   Do not run the homelab playbook or `just deploy`: both end in a whole-stack `up`, which would start
   `insights` and the extractor in the wrong order. Advancing `groovemap_ref` is a separate homelab

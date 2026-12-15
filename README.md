@@ -5,7 +5,9 @@ owns Compose topology, production hardening, secret-file bootstrap, runtime
 configuration promotion, and stack-level validation. Each service's source,
 Dockerfile, release version, and image publication remain in its own source
 repository. Environment-specific operational values and secrets remain private
-and untracked.
+and untracked. The [rollout log](docs/rollout-log.md) for the maintainers' own
+host uses example values for its domain and addresses, and a test keeps the real
+ones out of tracked files.
 
 Current source is licensed under the [MIT License](LICENSE). Historical license
 states remain in retained Git history.
@@ -128,10 +130,10 @@ affected-record count, and rollback procedure. `just check` and CI never invoke 
 - This repository is intentionally unversioned: deployable source repositories
   own artifact versions, while environments record their exact image digests.
 - CI performs source/Compose validation, and starts only disposable smoke stacks:
-  the homelab-shape smoke (`just smoke-homelab`) rebuilds lux's installation on a
-  Linux runner with its own Compose projects, pinned images and generated
-  credentials, and removes everything on exit. CI never starts a live environment
-  or reads deployment secrets. See the
+  the homelab-shape smoke (`just smoke-homelab`) rebuilds the installation on
+  lux, the maintainers' reference host, on a Linux runner with its own Compose
+  projects, pinned images and generated credentials, and removes everything on
+  exit. CI never starts a live environment or reads deployment secrets. See the
   [deployment validation guide](docs/testing-guide.md#the-homelab-shape-smoke).
 
 Primary GrooveMap images are named after their source repositories. The stack
