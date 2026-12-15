@@ -186,11 +186,14 @@ bash scripts/create-secrets.sh
 
 This creates `secrets/` (mode `700`) with one file per secret (mode `600`), and sets every
 file already there to `600` as well. It stops with exit 3, writing nothing, while any file
-still holds a `secrets.example/` placeholder (`your-...-here`): those values are public.
+still holds a `secrets.example/` placeholder (`your-...-here`): those values are public. It
+also stops with exit 3 when a secret it generates exists but is empty (left by a failed earlier
+run: delete it and re-run), and with exit 1, without writing the file, when python3 fails to
+generate a value.
 
 | File | Value or generation method |
 | --- | --- |
-| `jwt_secret_key.txt` | `openssl rand -hex 32` |
+| `jwt_secret_key.txt` | 64 random hex characters (32 bytes) |
 | `encryption_master_key.txt` | URL-safe base64 of 32 random bytes |
 | `resend_api_key.txt` | Optional Resend API key; empty disables delivery |
 | `nlq_api_key.txt` | Optional NLQ provider API key; empty unless enabled |
@@ -201,7 +204,7 @@ still holds a `secrets.example/` placeholder (`your-...-here`): those values are
 | `neo4j_password.txt` | 36 random `[A-Za-z0-9]` characters |
 | `valkey_password.txt` | 36 random `[A-Za-z0-9]` characters |
 | `valkey_exporter_passwords.json` | Derived from `valkey_password.txt` by `scripts/create-secrets.sh` on every run: `{"redis://valkey:6379": "<password>"}` |
-| `insights_internal_secret.txt` | `openssl rand -hex 32`; shared by API and insights |
+| `insights_internal_secret.txt` | 64 random hex characters (32 bytes); shared by API and insights |
 | `grafana_admin_password.txt` | 36 random `[A-Za-z0-9]` characters; required because production disables anonymous access |
 | `grafana_viewer_token.txt` | Optional Grafana Viewer service-account token (`GRAFANA_VIEWER_TOKEN`); empty turns the console's alerts off |
 | `embedding_pipeline_username.txt` | `embedding_pipeline` |

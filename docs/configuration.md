@@ -946,8 +946,8 @@ the recipient's own machine.
 **Examples**:
 
 ```bash
-# Generate a secure random secret (Linux/macOS)
-JWT_SECRET_KEY=$(openssl rand -hex 32)
+# Generate a secure random secret (32 bytes as 64 hex characters)
+JWT_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
 
 # Set token lifetime
 JWT_EXPIRE_MINUTES=30     # 30 minutes (default)
@@ -1683,13 +1683,17 @@ bash scripts/create-secrets.sh
 This creates `secrets/` with these files (all `chmod 600`, directory `chmod 700`). Files that
 already exist are kept and set to `600` too. While any file still holds a `secrets.example/`
 placeholder (`your-...-here`), it stops with exit 3 and writes nothing: those values are public.
+It does the same when a secret it generates exists but is empty, which only a failed earlier run
+leaves behind: delete the file and re-run. Every random value comes from python3's `secrets`
+module, so nothing beyond python3 is needed, and a generator that fails or prints nothing stops
+the script (exit 1) without writing that file.
 
 | File | Value or generation method |
 | --- | --- |
 | `resend_api_key.txt` | Optional Resend API key |
 | `nlq_api_key.txt` | Optional NLQ provider API key; empty unless enabled |
 | `encryption_master_key.txt` | URL-safe base64 of 32 random bytes |
-| `jwt_secret_key.txt` | `openssl rand -hex 32` |
+| `jwt_secret_key.txt` | 64 random hex characters (32 bytes) |
 | `neo4j_password.txt` | 36 random `[A-Za-z0-9]` characters |
 | `postgres_password.txt` | 36 random `[A-Za-z0-9]` characters |
 | `postgres_username.txt` | `groovemap` |
@@ -1697,7 +1701,7 @@ placeholder (`your-...-here`), it stops with exit 3 and writes nothing: those va
 | `rabbitmq_username.txt` | `groovemap` |
 | `valkey_password.txt` | 36 random `[A-Za-z0-9]` characters |
 | `valkey_exporter_passwords.json` | Derived from `valkey_password.txt` by `scripts/create-secrets.sh` on every run (JSON map of Redis URI to password, for `valkey-exporter`) |
-| `insights_internal_secret.txt` | `openssl rand -hex 32`; shared by API and insights |
+| `insights_internal_secret.txt` | 64 random hex characters (32 bytes); shared by API and insights |
 | `grafana_admin_password.txt` | 36 random `[A-Za-z0-9]` characters; Grafana admin login |
 | `grafana_viewer_token.txt` | Optional Grafana Viewer token for the console's alerts (`GRAFANA_VIEWER_TOKEN`); empty unless supplied |
 | `embedding_pipeline_username.txt` | `embedding_pipeline` |
