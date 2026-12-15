@@ -113,15 +113,16 @@ services:
     restart: always
     command:
       - "postgres"
-      # --- Memory ---
+      # --- Memory: `just deploy` sizes these three from the host's memory, as it does Neo4j's
+      # (scripts/deploy_helpers.py postgres_sizing); the defaults are what it writes from 64 GB ---
       - "-c"
-      - "shared_buffers=6GB"
+      - "shared_buffers=${POSTGRES_SHARED_BUFFERS:-6GB}"
       - "-c"
-      - "effective_cache_size=18GB"
+      - "effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-18GB}"
       - "-c"
       - "work_mem=64MB"
       - "-c"
-      - "maintenance_work_mem=1GB"
+      - "maintenance_work_mem=${POSTGRES_MAINTENANCE_WORK_MEM:-1GB}"
       - "-c"
       - "huge_pages=try"
       - "-c"

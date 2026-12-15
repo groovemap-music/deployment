@@ -19,7 +19,8 @@ docker info --format 'arch={{.Architecture}} mem={{.MemTotal}} cpus={{.NCPU}} ro
 - `arch` is `x86_64` or `aarch64`: GrooveMap's images are multi-arch and run natively on both.
   `just deploy` stops on any other architecture.
 - `mem` is what Docker can use (on Docker Desktop, the VM's share). Production needs 16 GB and
-  recommends 32 GB.
+  recommends 32 GB; `just deploy` sizes Neo4j and PostgreSQL from it, and at 16 GB the budget is
+  tight and unmeasured.
 - `os` containing `Docker Desktop` means the data lives in the VM's disk image, so free space on
   the host disk is not what counts.
 

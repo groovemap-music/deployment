@@ -19,7 +19,7 @@
 # GROOVEMAP_MONITORING=shared adds docker-compose.shared-monitoring.yml after them: the stack then
 # runs no Grafana, VictoriaMetrics, VictoriaTraces, node-exporter or cAdvisor of its own.
 #
-# The decisions (preflight minimums, Neo4j sizing, the override check, .env edits, endpoints)
+# The decisions (preflight minimums, Neo4j and PostgreSQL sizing, the override check, .env edits, endpoints)
 # live in scripts/deploy_helpers.py, which runs on the distro's own python3 (stdlib only). This starts containers, so it is operator-run only and never part
 # of `just check`.
 #
@@ -47,8 +47,9 @@ usage() {
 Usage: $INVOKED_AS [options]
 
 Installs GrooveMap on this Docker host, or picks up where an earlier run stopped.
-Checks the host, creates .env and secrets/, sizes Neo4j for this machine, starts the
-stack, waits for the Discogs import (it takes about two days), then starts MusicBrainz.
+Checks the host, creates .env and secrets/, sizes Neo4j and PostgreSQL for this machine,
+starts the stack, waits for the Discogs import (it takes about two days), then starts
+MusicBrainz.
 Host-specific settings in docker-compose.override.yml, if present, are checked and applied.
 
 Options:

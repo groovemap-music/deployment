@@ -8,7 +8,7 @@ Docker host to a fully loaded instance. The quick path comes first, the technica
 ## Quick path
 
 You need a Linux (or macOS) machine with Docker Engine and Docker Compose v2, git, python3 3.10
-or newer (Debian 12 and Ubuntu 22.04 ship it), about 16 GB of memory for Docker and about 310 GB of free disk (450 GB recommended with MusicBrainz). See
+or newer (Debian 12 and Ubuntu 22.04 ship it), at least 16 GB of memory for Docker (32 GB recommended) and about 310 GB of free disk (450 GB recommended with MusicBrainz). See
 [Hardware and sizing](#hardware-and-sizing) for the numbers.
 
 ```bash
@@ -17,7 +17,7 @@ cd deployment
 bash scripts/deploy.sh
 ```
 
-The script checks the host, writes `.env` and `secrets/`, sizes Neo4j for your memory,
+The script checks the host, writes `.env` and `secrets/`, sizes Neo4j and PostgreSQL for your memory,
 starts GrooveMap, waits for the Discogs import, then starts MusicBrainz. It prints your URLs and
 offers to create the first admin account. Expect the first load to take about a day and a half
 to two days: on the measured host Discogs took about 22 hours and MusicBrainz about 10 hours
@@ -122,17 +122,30 @@ Discogs: `tableinator`):
 | `brainztableinator` | 160 MiB |
 | `brainzgraphinator` | 136 MiB |
 
-The memory minimums (16 GB, 32 GB recommended) were **not** re-measured: lux runs Neo4j with
-a hand-sized budget far above what `just deploy` writes for a small host, and no smaller host
-was loaded. The services other than Neo4j and PostgreSQL peak at about 3.6 GiB together,
-so the Neo4j and PostgreSQL budgets are what a smaller host has to size. How a host near the
-minimum behaves (the 59 GB Neo4j store will not fit its page cache) was not measured.
+The memory minimums (16 GB, 32 GB recommended) were **not** measured: lux runs Neo4j with
+a hand-sized budget far above what `just deploy` writes for a small host, its PostgreSQL is a
+separate server, and no smaller host was loaded. The services other than Neo4j and PostgreSQL
+peak at about 3.6 GiB together, so the Neo4j and PostgreSQL budgets are what a smaller host has
+to size. How a host near the minimum behaves (the 59 GB Neo4j store will not fit its page cache)
+was not measured.
 
-Neo4j is sized from the memory Docker reports: half of it goes to heap plus page cache, up to
-24 GB. The table and rules are in
-[Neo4j sizing](configuration.md#neo4j-sizing-written-by-just-deploy). PostgreSQL's 2 GB shared
-buffers and 6 GB cache in `docker-compose.prod.yml` come on top. `just deploy` writes the Neo4j
-values to `.env` only where you have not set them, so you can edit them afterwards.
+Both databases are sized from the memory Docker reports. Neo4j gets half of it for heap plus
+page cache, up to 24 GB; PostgreSQL gets an eighth for shared buffers, up to 6 GB, and a
+maintenance allowance that grows to 1 GB at 64 GB. The tables and rules are in
+[Neo4j sizing](configuration.md#neo4j-sizing-written-by-just-deploy) and
+[PostgreSQL sizing](configuration.md#postgresql-sizing-written-by-just-deploy). `just deploy`
+writes these values to `.env` only where you have not set them, so you can edit them afterwards.
+On paper the stack then fits each size:
+
+| Memory | Neo4j heap + page cache | PostgreSQL shared buffers + maintenance | Other services (measured peak) | OS | Left |
+| --- | --- | --- | --- | --- | --- |
+| 16 GB | 8 GB | 2.25 GB | 4 GB | 1 GB | 0.75 GB |
+| 32 GB | 16 GB | 4.5 GB | 4 GB | 1 GB | 6.5 GB |
+| 64 GB | 24 GB | 7 GB | 4 GB | 1 GB | 28 GB |
+
+What is left covers Neo4j's own overhead beyond heap and page cache, PostgreSQL's per-query
+`work_mem` and the OS page cache. At 16 GB that is thin, and it is arithmetic, not a
+measured load; 32 GB is the recommendation for that reason.
 
 The disk check runs after `.env` and the override are in place and follows each data volume
 to the disk it lives on, including bind mounts and `driver_opts: {o: bind, device: ...}`
@@ -159,7 +172,7 @@ In order, it:
 2. Creates `.env` from `.env.example` with the reviewed image digests (`just env-init`) unless
    one exists, and creates any missing files under `secrets/` (`just secrets-bootstrap`),
    never replacing existing ones.
-3. Sizes Neo4j for the machine and fills `APP_BASE_URL` with a LAN default if it is unset.
+3. Sizes Neo4j and PostgreSQL for the machine and fills `APP_BASE_URL` with a LAN default if it is unset.
 4. If `docker-compose.override.yml` exists, runs the [override check](#the-override-and-its-safety-check).
 5. Starts the production stack (`-f docker-compose.yml -f docker-compose.prod.yml`, plus the
    override last) without the `musicbrainz` profile, and waits for the Discogs import with
@@ -335,7 +348,7 @@ just deploy        # or: bash scripts/deploy.sh
 With an existing `.env`, `just env-init` rewrites only the `*_IMAGE` lines to the reviewed
 digests and appends any key the new `.env.example` has and your file lacks, under a comment.
 Every other line stays byte for byte: `APP_BASE_URL`, the bind addresses, `*_HOST_PORT` remaps,
-`COMPOSE_PROFILES` and the Neo4j sizing that `just deploy` wrote. It keeps the previous file as
+`COMPOSE_PROFILES` and the Neo4j and PostgreSQL sizing that `just deploy` wrote. It keeps the previous file as
 `.env.<timestamp>.bak`, lists what it changed, and does nothing when `.env` is already current.
 `just env-init --force` instead regenerates `.env` from the template; it warns which of your
 values it drops, and the backup still has them.
