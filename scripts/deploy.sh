@@ -251,9 +251,11 @@ if [[ -f "$OVERRIDE" ]]; then
   compose_with "${files[@]}"
   gate+=(-f "$OVERRIDE")
 fi
-# With an external store or shared monitoring a bare `docker compose` must use these files too, or
-# it would start the local stores or monitoring and point the services at them: keep COMPOSE_FILE
-# in .env equal to them. With no overlay this removes only a COMPOSE_FILE deploy wrote.
+# A bare `docker compose` must use these files too: on the production stack it would otherwise
+# start the development stack with its fixed, public credentials, and with an external store or
+# shared monitoring the local stores or monitoring too. So keep COMPOSE_FILE in .env equal to them
+# whenever they include the production overlay or any other overlay. On the development stack
+# with no overlay this removes only a COMPOSE_FILE deploy wrote.
 helper compose-file "${files[@]}"
 
 # The override may add host-specific settings, but not swap an image, flip the musicbrainz
