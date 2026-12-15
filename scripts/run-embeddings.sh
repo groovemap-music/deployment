@@ -43,8 +43,9 @@ export SOURCE_DUMP_ID SOURCE_DUMP_DATE
 # embeddings service loses its production wiring (the _FILE secrets, the embedding_pipeline login
 # and, on an external-store host, the external PostgreSQL overlay). So:
 #   - COMPOSE_FILE set (in the shell or in $env_file): pass no -f. Compose reads it from the env
-#     file itself. `just deploy` writes it there whenever an overlay is in use, so this is exactly
-#     the file list deploy runs: production overlay, store overlays, shared monitoring, override.
+#     file itself. `just deploy` writes it there for the production stack and with any overlay, so
+#     this is exactly the file list deploy runs: production overlay, store overlays, shared
+#     monitoring, override.
 #   - otherwise: a dedicated production stack, so docker-compose.yml + docker-compose.prod.yml, and
 #     docker-compose.override.yml when the host has one. That is the file list `just deploy` uses.
 #   - RUN_EMBEDDINGS_STACK=dev (only when COMPOSE_FILE is unset): the development stack, the base

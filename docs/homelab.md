@@ -556,15 +556,18 @@ says so with a `[warn]` line. A container name on a shared Docker network is not
 this machine, so it needs TLS or the opt-out too. `EXTERNAL_POSTGRES_SSLMODE=require` encrypts
 without checking who answers and is accepted with a warning.
 
-**Bare Compose uses the same files.** While a store is external, `just deploy` writes
-`COMPOSE_FILE` to `.env` (with the platform's path separator) listing exactly the files it uses:
-`docker-compose.yml`, `docker-compose.prod.yml`, the external overlays and
-`docker-compose.override.yml` when you have one. It rewrites it on every run, so a plain
-`docker compose up -d`, `ps`, `logs` or `exec` in the checkout addresses the real stack and can
-never start the local stores and point the services at them. Leave that line alone. If you set a
-`COMPOSE_FILE` yourself (in `.env` or the shell), `just deploy` refuses to continue in external
-mode instead of overwriting it; with both stores local it never writes one, and it removes its
-own when you switch back. The gate (`just discogs-import-status --prod`) and deploy's probes use
+**Bare Compose uses the same files.** On every production deploy, external stores or not,
+`just deploy` writes `COMPOSE_FILE` to `.env` (with the platform's path separator) listing
+exactly the files it uses: `docker-compose.yml`, `docker-compose.prod.yml`, any external
+overlays and `docker-compose.override.yml` when you have one. It rewrites it on every run, so a
+plain `docker compose up -d`, `ps`, `logs` or `exec` in the checkout (and `just smoke`,
+`just down` and `just config`, which are bare Compose) addresses the real stack: it can never
+switch the host to the development stack and its public credentials, or start the local stores
+and point the services at them. Leave that line alone. If you set a `COMPOSE_FILE` yourself (in
+`.env` or the shell), `just deploy` refuses to continue in production instead of overwriting it.
+When you switch the stores back to local it drops their overlays from the list; only
+`just deploy --dev` removes the line, since the development stack is what Compose reads by
+itself. The gate (`just discogs-import-status --prod`) and deploy's probes use
 the same files. Run Compose from the checkout, and with the same `-p` if you deploy with one.
 
 **Switching an existing deployment is a data migration**, not a setting. `just deploy` refuses
@@ -668,7 +671,7 @@ Grafana data; the volumes stay, and switching back to `local` brings them back.
 by a private CA. Use an internal network both stacks share.
 
 **Switching back.** Remove `GROOVEMAP_MONITORING` (or set it to `local`) and run `just deploy`:
-the local services start again, deploy removes its `COMPOSE_FILE`, and
+the local services start again, deploy drops the overlay from its `COMPOSE_FILE`, and
 `just secrets-bootstrap` creates the local Grafana admin password if it is missing.
 
 ## Lux upgrade from 6af13ec/160fe7d

@@ -860,12 +860,13 @@ line with the reason:
   name, so it is used only in cleartext mode. `EXTERNAL_VALKEY_TLS_VERIFY_HOSTNAME=false` skips
   the host name, still verifies the chain, and warns.
 
-While a store is external (or monitoring is shared, below), `just deploy` keeps `COMPOSE_FILE` in
-`.env` equal to the files it uses (base, production overlay, external overlays, the
-shared-monitoring overlay, `docker-compose.override.yml` when present, joined by the platform's
-path separator) under a marker comment, so a bare `docker compose` addresses the same stack. It
-refuses a `COMPOSE_FILE` it did not write, in `.env` or the shell, and removes its own once both
-stores are local and monitoring is local again.
+On the production stack, and whenever a store is external or monitoring is shared (below),
+`just deploy` keeps `COMPOSE_FILE` in `.env` equal to the files it uses (base, production
+overlay, external overlays, the shared-monitoring overlay, `docker-compose.override.yml` when
+present, joined by the platform's path separator) under a marker comment, so a bare
+`docker compose` addresses the same stack and never the development one. It refuses a
+`COMPOSE_FILE` it did not write, in `.env` or the shell, and removes its own only on
+`just deploy --dev` with both stores local and monitoring local.
 
 With an external Valkey the local `valkey-exporter` is omitted too: the collector's
 `valkey-exporter` job gets no target and the console's row reads disabled.
