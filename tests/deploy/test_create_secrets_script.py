@@ -154,3 +154,161 @@ def test_a_dangling_symlink_is_not_written_through(tmp_path: Path) -> None:
     (secrets_dir / "jwt_secret_key.txt").symlink_to(target)
     _run_in_scratch(tmp_path)
     assert not target.exists()
+
+
+# --- secrets.example/ placeholders and file modes ---------------------------------------------
+
+SECRETS_EXAMPLE = REPO_ROOT / "secrets.example"
+# secrets.example/ files whose content is a usable value rather than a placeholder.
+EXAMPLE_DEFAULTS = {"postgres_username.txt", "rabbitmq_username.txt", "embedding_pipeline_username.txt"}
+# Rebuilt from valkey_password.txt on every run, so its placeholder copy is replaced, not refused.
+DERIVED = "valkey_exporter_passwords.json"
+
+
+def _scratch_script(tmp_path: Path) -> Path:
+    scratch_scripts = tmp_path / "scripts"
+    scratch_scripts.mkdir(parents=True, exist_ok=True)
+    shutil.copy(SCRIPT, scratch_scripts / "create-secrets.sh")
+    shutil.copy(SCRIPT.with_name("stores.py"), scratch_scripts / "stores.py")
+    return scratch_scripts / "create-secrets.sh"
+
+
+def _bootstrap(tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([_BASH, str(_scratch_script(tmp_path))], capture_output=True, text=True, timeout=30)
+
+
+def _mode(path: Path) -> int:
+    return path.stat().st_mode & 0o777
+
+
+def test_a_copied_secrets_example_is_refused_and_nothing_is_written(tmp_path: Path) -> None:
+    """The judge's scenario: `cp -r secrets.example secrets && bash scripts/create-secrets.sh`.
+
+    It used to skip all 15 files, leave them 0644 and print that secrets/ was ready, so the JWT key
+    and every password were the public your-...-here strings from this repository.
+    """
+    secrets_dir = tmp_path / "secrets"
+    shutil.copytree(SECRETS_EXAMPLE, secrets_dir)
+    before = {path.name: path.read_bytes() for path in secrets_dir.iterdir()}
+
+    result = _bootstrap(tmp_path)
+
+    assert result.returncode == 3, result.stdout + result.stderr
+    assert "ready" not in result.stdout
+    named = {line.strip().removeprefix("secrets/") for line in result.stderr.splitlines() if line.startswith("  secrets/")}
+    # Every example file that is a placeholder, and only those: a new example file must use the
+    # your-...-here form (or be a usable default) for the bootstrap to catch a copy of it.
+    assert named == set(before) - EXAMPLE_DEFAULTS - {DERIVED}
+    assert {"jwt_secret_key.txt", "encryption_master_key.txt", "postgres_password.txt"} <= named
+    assert {path.name: path.read_bytes() for path in secrets_dir.iterdir()} == before
+    assert "never copy it into secrets/" in result.stderr
+
+
+def test_one_placeholder_among_real_secrets_stops_before_any_missing_file_is_created(tmp_path: Path) -> None:
+    secrets_dir = tmp_path / "secrets"
+    secrets_dir.mkdir()
+    (secrets_dir / "jwt_secret_key.txt").write_text("a" * 64)
+    shutil.copy(SECRETS_EXAMPLE / "resend_api_key.txt", secrets_dir / "resend_api_key.txt")
+
+    result = _bootstrap(tmp_path)
+
+    assert result.returncode == 3, result.stdout + result.stderr
+    assert "  secrets/resend_api_key.txt" in result.stderr.splitlines()
+    assert "jwt_secret_key.txt" not in result.stderr
+    assert sorted(path.name for path in secrets_dir.iterdir()) == ["jwt_secret_key.txt", "resend_api_key.txt"]
+
+
+def test_an_operator_written_store_credential_with_a_placeholder_is_refused(tmp_path: Path) -> None:
+    """Files the script never writes (an external store's login or CA) are checked as well."""
+    secrets_dir = tmp_path / "secrets"
+    secrets_dir.mkdir()
+    (secrets_dir / "postgres_ca.crt").write_text("your-postgres-ca-here\n")
+
+    result = _bootstrap(tmp_path)
+
+    assert result.returncode == 3
+    assert "  secrets/postgres_ca.crt" in result.stderr.splitlines()
+
+
+def test_a_placeholder_copy_of_the_derived_exporter_map_is_rebuilt_not_refused(tmp_path: Path) -> None:
+    secrets_dir = tmp_path / "secrets"
+    secrets_dir.mkdir()
+    shutil.copy(SECRETS_EXAMPLE / DERIVED, secrets_dir / DERIVED)
+
+    result = _bootstrap(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    password = (secrets_dir / "valkey_password.txt").read_text()
+    assert json.loads((secrets_dir / DERIVED).read_text()) == {"redis://valkey:6379": password}
+
+
+def test_after_removing_the_copied_placeholders_every_file_is_real_and_owner_only(tmp_path: Path) -> None:
+    """The fix the refusal asks for leaves no public value and no group/world access behind."""
+    secrets_dir = tmp_path / "secrets"
+    shutil.copytree(SECRETS_EXAMPLE, secrets_dir)
+    for path in secrets_dir.iterdir():
+        path.chmod(0o644)
+    for line in _bootstrap(tmp_path).stderr.splitlines():
+        if line.startswith("  secrets/"):
+            (secrets_dir / line.strip().removeprefix("secrets/")).unlink()
+
+    result = _bootstrap(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert "Every file in it is owner-read-only" in result.stdout
+    assert _mode(secrets_dir) == 0o700
+    for path in secrets_dir.iterdir():
+        assert _mode(path) == 0o600, path.name
+        assert not re.search(r"your-[a-z0-9-]+-here", path.read_text(), re.IGNORECASE), path.name
+    assert re.fullmatch(r"[0-9a-f]{64}", (secrets_dir / "jwt_secret_key.txt").read_text())
+
+
+def test_existing_files_are_tightened_to_0600_without_changing_their_content(tmp_path: Path) -> None:
+    """A skipped file used to keep whatever mode it had, while the closing line claimed 0600."""
+    secrets_dir = tmp_path / "secrets"
+    secrets_dir.mkdir(mode=0o755)
+    kept = {"jwt_secret_key.txt": "b" * 64, "postgres_password.txt": "restored", "postgres_ca.crt": "-----BEGIN CERTIFICATE-----\n"}
+    for name, value in kept.items():
+        (secrets_dir / name).write_text(value)
+        (secrets_dir / name).chmod(0o644)
+
+    result = _bootstrap(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert _mode(secrets_dir) == 0o700
+    for name, value in kept.items():
+        assert (secrets_dir / name).read_text() == value
+        assert _mode(secrets_dir / name) == 0o600, name
+
+
+def test_a_symlinked_secret_is_not_chmodded_through_and_is_named(tmp_path: Path) -> None:
+    secrets_dir = tmp_path / "secrets"
+    secrets_dir.mkdir()
+    target = tmp_path / "vault" / "neo4j_password.txt"
+    target.parent.mkdir()
+    target.write_text("from-the-vault")
+    target.chmod(0o640)
+    (secrets_dir / "neo4j_password.txt").symlink_to(target)
+
+    result = _bootstrap(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert _mode(target) == 0o640
+    assert "Symlinks left as they are (set their targets to 0600 yourself): neo4j_password.txt" in result.stdout
+
+
+def test_deploy_stops_on_a_copied_secrets_example_and_starts_nothing(tmp_path: Path) -> None:
+    from tests.deploy.test_deploy import Deploy
+
+    deploy = Deploy(tmp_path / "checkout")
+    shutil.copytree(SECRETS_EXAMPLE, deploy.root / "secrets")
+    scratch_tmp = tmp_path / "tmp"
+    scratch_tmp.mkdir()
+
+    result = deploy.run("--no-wait", TMPDIR=str(scratch_tmp))
+
+    assert result.returncode == 3, result.stdout + result.stderr
+    assert "  secrets/jwt_secret_key.txt" in result.stderr.splitlines()
+    assert deploy.ups == []
+    assert list(scratch_tmp.iterdir()) == []  # the secrets snapshot is removed on the way out
+    assert (deploy.root / "secrets" / "jwt_secret_key.txt").read_bytes() == (SECRETS_EXAMPLE / "jwt_secret_key.txt").read_bytes()

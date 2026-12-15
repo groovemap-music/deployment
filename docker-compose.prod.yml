@@ -10,8 +10,8 @@
 # tests/deploy/test_docker_compose_prod.py.
 # Note: When using deploy.replicas, container_name from base config is ignored
 #
-# Secrets: populate secrets/ from secrets.example/ and run scripts/create-secrets.sh
-# See: scripts/create-secrets.sh for automated secret generation
+# Secrets: scripts/create-secrets.sh writes secrets/ (just deploy runs it). It stops on a
+# secrets.example/ placeholder, which is public: that directory documents formats, never copy it.
 
 secrets:
   jwt_secret_key:

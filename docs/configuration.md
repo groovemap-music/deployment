@@ -1680,7 +1680,9 @@ In production, all sensitive credentials are delivered as Docker Compose runtime
 bash scripts/create-secrets.sh
 ```
 
-This creates `secrets/` with these files (all `chmod 600`, directory `chmod 700`):
+This creates `secrets/` with these files (all `chmod 600`, directory `chmod 700`). Files that
+already exist are kept and set to `600` too. While any file still holds a `secrets.example/`
+placeholder (`your-...-here`), it stops with exit 3 and writes nothing: those values are public.
 
 | File | Value or generation method |
 | --- | --- |
@@ -1704,7 +1706,8 @@ This creates `secrets/` with these files (all `chmod 600`, directory `chmod 700`
 Generated passwords avoid `/` and `+`, which Neo4j rejected and which would need
 percent-encoding in connection URLs.
 
-See `secrets.example/` for reference placeholders and generation commands.
+See `secrets.example/` for reference placeholders and generation commands. It is a
+reference only: never copy it into `secrets/`.
 
 **Step 2 — Set the non-secret production interpolation inputs** in the target
 environment's untracked `.env`, next to the image digests. The values are

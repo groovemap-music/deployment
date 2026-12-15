@@ -184,7 +184,9 @@ the approved host secret-management process.
 bash scripts/create-secrets.sh
 ```
 
-This creates `secrets/` (mode `700`) with one file per secret (mode `600`):
+This creates `secrets/` (mode `700`) with one file per secret (mode `600`), and sets every
+file already there to `600` as well. It stops with exit 3, writing nothing, while any file
+still holds a `secrets.example/` placeholder (`your-...-here`): those values are public.
 
 | File | Value or generation method |
 | --- | --- |
@@ -206,6 +208,8 @@ This creates `secrets/` (mode `700`) with one file per secret (mode `600`):
 | `embedding_pipeline_password.txt` | 36 random `[A-Za-z0-9]` characters; the embedding pipeline's own least-privilege login |
 
 Use `secrets.example/` as a reference for each file's format and generation command.
+Never copy it into `secrets/`: delete a copied file so the script generates it, or write the
+real value for one you supply.
 
 **Step 2 — Start with production overlay**:
 
