@@ -24,7 +24,8 @@
 # of `just check`.
 #
 # Exit codes: 0 done (or phase 1 started with --no-wait), 1 a step failed, 2 bad arguments,
-# 3 preflight, the store settings or an external store's check stopped before changing anything,
+# 3 preflight, an existing .env that pins only some images, the store settings or an external
+# store's check stopped before changing anything,
 # or the override check or the PostgreSQL data check (the data volume's major differs from the
 # image's, docs/postgres-upgrade.md) stopped before the stack started, 130 interrupted while waiting (the
 # import keeps running in Docker; re-run to resume).
@@ -177,7 +178,24 @@ fi
 
 say "Preparing configuration"
 if [[ -f .env ]]; then
-  note ".env already exists; keeping it."
+  # A .env deploy did not write may hold only the operator's own lines (a port the preflight said
+  # to move, say) and no image pins. env-init's in-place merge adds what it lacks and keeps every
+  # line already there. A .env with only some pins is an older one: stop and name the command,
+  # since env-init would also move the pins it has (helper env-images).
+  status=0
+  helper env-images || status=$?
+  if ((status == 0)); then
+    note ".env already exists; keeping it."
+  elif ((status == 10)); then
+    note ".env has no image digests yet: completing it from .env.example with the reviewed ones;"
+    note "every line already in it stays as it is."
+    "${PYTHON[@]}" scripts/env-init.py | indent
+  elif ((status == 3)); then
+    exit 3
+  else
+    echo "deploy: the .env image check failed unexpectedly (exit $status)" >&2
+    exit 1
+  fi
 else
   note "No .env yet: creating one from .env.example with the reviewed image digests."
   "${PYTHON[@]}" scripts/env-init.py | indent

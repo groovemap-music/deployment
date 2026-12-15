@@ -302,6 +302,52 @@ def write_new_env_text(path: Path, text: str, mode: int) -> None:
         handle.write(text)
 
 
+# --- the image pins in an existing .env ----------------------------------------------------
+
+# A .env deploy did not write can lack the image pins: the preflight's port hint ("set
+# API_HOST_PORT to a free port in .env") leads a first-time operator to create one holding only
+# that line, and `cp .env.example .env` copies the unfilled placeholders. Kept as it is, every
+# Compose call fails on the missing pins, and the PostgreSQL data check reports a symptom of that
+# instead. So deploy reads the pins before anything else: none set means the file is the
+# operator's own values and nothing more, which env-init's in-place merge completes without
+# touching a line already there; some set means an older .env, which only a deliberate upgrade
+# (`just env-init`, which also moves every existing pin) may change.
+
+# Exit status of `env-images` when .env holds no image pin at all, so deploy completes it with env-init.
+ENV_IMAGES_NONE = 10
+ENV_INIT_COMMAND = "`just env-init` (or `python3 scripts/env-init.py`)"
+# The digest .env.example ships for every image, which env-init replaces with the reviewed one.
+IMAGE_PLACEHOLDER_DIGEST = "@sha256:REPLACE_WITH_64_HEX_CHARACTERS"
+
+
+def template_image_keys(template_text: str) -> list[str]:
+    """The `*_IMAGE` keys .env.example assigns (not those in comments), in its order."""
+    keys = []
+    for line in template_text.splitlines():
+        match = None if line.lstrip().startswith("#") else ASSIGNMENT.match(line)
+        if match and match["key"].endswith("_IMAGE") and match["key"] not in keys:
+            keys.append(match["key"])
+    return keys
+
+
+def unset_images(keys: Iterable[str], env_values: Mapping[str, str], environ: Mapping[str, str]) -> list[str]:
+    """The image keys Compose would see empty or still holding the template's placeholder digest."""
+    return [key for key in keys if not (value := effective(key, env_values, environ)) or value.endswith(IMAGE_PLACEHOLDER_DIGEST)]
+
+
+def env_images_finding(keys: Sequence[str], env_values: Mapping[str, str], environ: Mapping[str, str]) -> Finding | None:
+    """None when every image is pinned; a stop when only some are (an older .env); ENV_IMAGES_NONE's case is the caller's."""
+    unset = unset_images(keys, env_values, environ)
+    if not unset or len(unset) == len(keys):
+        return None
+    return Finding(
+        "stop",
+        f".env pins {len(keys) - len(unset)} of the {len(keys)} images .env.example lists; these have no reviewed digest: {', '.join(unset)}",
+        f"Run {ENV_INIT_COMMAND}, which adds them and moves every image to the reviewed digests "
+        "while keeping your other lines, then re-run. It keeps the previous file as .env.<timestamp>.bak.",
+    )
+
+
 # --- sizing (pure) ---------------------------------------------------------------------
 
 
@@ -664,7 +710,8 @@ def check_ports(ports: Iterable[Port], own: set[int], in_use: Callable[[str, int
                 Finding(
                     "stop",
                     f"Port {port.port} ({port.label}) is already in use on this host",
-                    f"Stop whatever uses it, or set {port.variable} to a free port in .env and re-run.",
+                    f"Stop whatever uses it, or set {port.variable} to a free port in .env and re-run "
+                    "(with no .env yet, a file holding just that line is enough: deploy adds the rest).",
                 )
             )
     if not findings:
@@ -2293,6 +2340,11 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         "configure", help="write Neo4j and PostgreSQL sizing and APP_BASE_URL into .env where they are unset (production overlay)"
     )
     sizing.add_argument("--mode", choices=("prod", "dev"), default="prod")
+    commands.add_parser(
+        "env-images",
+        help=f"check the image pins in an existing .env against .env.example; exit 0 when all are set, {ENV_IMAGES_NONE} when none are "
+        "(env-init completes the file), 3 to stop when only some are",
+    )
     commands.add_parser("profile-enabled", help=f"exit 0 if COMPOSE_PROFILES (shell or .env) includes {PROFILE}, else 1")
     commands.add_parser("enable-profile", help=f"add {PROFILE} to COMPOSE_PROFILES in .env")
     evidence = commands.add_parser(
@@ -2394,6 +2446,16 @@ def main(argv: Sequence[str] | None = None, docker: Docker | None = None, enviro
         for message in messages:
             print(f"    {message}")
         return 0
+    if args.command == "env-images":
+        keys = template_image_keys(TEMPLATE.read_text())
+        if keys and len(unset_images(keys, env_values, environ)) == len(keys):
+            return ENV_IMAGES_NONE
+        partial = env_images_finding(keys, env_values, environ)
+        if partial is None:
+            return 0
+        show(partial)
+        print("\nStopping before anything changes: .env needs the reviewed image digests.")
+        return 3
     if args.command == "profile-enabled":
         return 0 if has_profile(effective("COMPOSE_PROFILES", env_values, environ)) else 1
     if args.command == "enable-profile":

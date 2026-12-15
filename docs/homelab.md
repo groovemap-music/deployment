@@ -172,7 +172,10 @@ In order, it:
    minimum is not met.
 2. Creates `.env` from `.env.example` with the reviewed image digests (`just env-init`) unless
    one exists, and creates any missing files under `secrets/` (`just secrets-bootstrap`),
-   never replacing existing ones.
+   never replacing existing ones. A `.env` you wrote yourself with no image digests in it (just
+   a `*_HOST_PORT` the host checks asked you to move, say) is completed the same way, keeping
+   every line you wrote. A `.env` that pins only some of the images is an older one: deploy stops
+   with exit code 3 and asks you to run `just env-init`, which moves every pin to the reviewed digests.
 3. Sizes Neo4j and PostgreSQL for the machine and fills `APP_BASE_URL` with a LAN default if it is unset.
 4. If `docker-compose.override.yml` exists, runs the [override check](#the-override-and-its-safety-check).
 5. Starts the production stack (`-f docker-compose.yml -f docker-compose.prod.yml`, plus the

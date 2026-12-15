@@ -1438,6 +1438,43 @@ def test_main_configure_stops_on_a_store_mode_it_cannot_read(scratch_env: Path, 
     assert "is not a store mode" in capsys.readouterr().err
 
 
+# --- the image pins in an existing .env ----------------------------------------------------
+
+PLACEHOLDER = "@sha256:REPLACE_WITH_64_HEX_CHARACTERS"
+
+
+def test_template_image_keys_are_the_assigned_image_variables_in_order() -> None:
+    text = f"# OLD_IMAGE=x{PLACEHOLDER}\nB_IMAGE=b{PLACEHOLDER}\nAPI_HOST_PORT=8004\nA_IMAGE=a{PLACEHOLDER}\nB_IMAGE=again\n"
+    assert helpers.template_image_keys(text) == ["B_IMAGE", "A_IMAGE"]
+
+
+def test_the_repository_template_lists_every_image_compose_requires() -> None:
+    keys = helpers.template_image_keys((ROOT / ".env.example").read_text())
+    required = set(re.findall(r"\$\{([A-Z0-9_]+_IMAGE):\?", (ROOT / "docker-compose.yml").read_text()))
+    assert required
+    assert required <= set(keys)
+
+
+def test_an_image_is_unset_when_empty_missing_or_still_the_template_placeholder() -> None:
+    keys = ["A_IMAGE", "B_IMAGE", "C_IMAGE", "D_IMAGE", "E_IMAGE"]
+    env_values = {"A_IMAGE": "a@sha256:" + "1" * 64, "B_IMAGE": "", "C_IMAGE": f"c{PLACEHOLDER}", "E_IMAGE": "e@sha256:" + "2" * 64}
+    environ = {"E_IMAGE": "", "D_IMAGE": "d@sha256:" + "3" * 64}  # the shell outranks .env, as in Compose
+    assert helpers.unset_images(keys, env_values, environ) == ["B_IMAGE", "C_IMAGE", "E_IMAGE"]
+
+
+def test_env_images_goes_ahead_when_every_pin_or_none_is_set_and_stops_on_some() -> None:
+    keys = ["A_IMAGE", "B_IMAGE"]
+    pinned = {"A_IMAGE": "a@sha256:" + "1" * 64, "B_IMAGE": "b@sha256:" + "2" * 64}
+    assert helpers.env_images_finding(keys, pinned, {}) is None
+    assert helpers.env_images_finding(keys, {"API_HOST_PORT": "18004"}, {}) is None  # deploy runs env-init then
+    finding = helpers.env_images_finding(keys, {"A_IMAGE": pinned["A_IMAGE"]}, {})
+    assert finding is not None
+    assert finding.level == "stop"
+    assert "B_IMAGE" in finding.message
+    assert "A_IMAGE" not in finding.message
+    assert "just env-init" in finding.hint
+
+
 # --- scripts/deploy.sh, with docker and the gate faked ---------------------------------
 
 
@@ -1655,6 +1692,60 @@ def test_rerun_during_the_import_resumes_the_wait(deploy: Deploy) -> None:
     ]
     assert ".env already exists; keeping it." in result.stdout
     assert helpers.read_env(deploy.root / ".env") == helpers.parse_env(env_before) | {"COMPOSE_PROFILES": "musicbrainz"}
+
+
+def _reviewed_images(deploy: Deploy) -> dict[str, str]:
+    """Every image .env.example lists, as `just env-init` pins it."""
+    digests = helpers.load_image_policy().RELEASED_IMAGE_DIGESTS
+    template = helpers.parse_env((deploy.root / ".env.example").read_text())
+    keys = helpers.template_image_keys((deploy.root / ".env.example").read_text())
+    return {key: template[key].replace("REPLACE_WITH_64_HEX_CHARACTERS", digests[key]) for key in keys}
+
+
+def test_an_env_holding_only_the_port_the_preflight_asked_for_is_completed_by_env_init(deploy: Deploy) -> None:
+    # The first-run trap: the preflight's port hint leads to a .env with just that line. Deploy
+    # used to keep it as it was, and every Compose call then failed on the missing image pins.
+    deploy.write_env("API_HOST_PORT=18004\n")
+    result = deploy.run("--no-wait", "--no-admin")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert ".env already exists; keeping it." not in result.stdout
+    assert ".env has no image digests yet" in result.stdout
+    assert "added new keys from .env.example" in result.stdout
+    text = (deploy.root / ".env").read_text()
+    assert text.startswith("API_HOST_PORT=18004\n")
+    values = deploy.env_values
+    assert values["API_HOST_PORT"] == "18004"
+    assert {key: values.get(key) for key in _reviewed_images(deploy)} == _reviewed_images(deploy)
+    assert helpers.unset_images(_reviewed_images(deploy), values, {}) == []
+    assert deploy.ups == [f"docker compose {PROD} up -d --wait"]
+    # The previous file is kept, as `just env-init` keeps it.
+    backups = list(deploy.root.glob(".env.*.bak"))
+    assert [backup.read_text() for backup in backups] == ["API_HOST_PORT=18004\n"]
+
+
+def test_a_copied_template_with_placeholder_digests_is_completed_too(deploy: Deploy) -> None:
+    shutil.copy(deploy.root / ".env.example", deploy.root / ".env")
+    result = deploy.run("--no-wait", "--no-admin")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert ".env has no image digests yet" in result.stdout
+    values = deploy.env_values
+    assert {key: values.get(key) for key in _reviewed_images(deploy)} == _reviewed_images(deploy)
+    assert deploy.ups == [f"docker compose {PROD} up -d --wait"]
+
+
+def test_an_env_pinning_only_some_images_stops_and_names_env_init(deploy: Deploy) -> None:
+    assert deploy.run("--no-wait").returncode == 0
+    dropped = next(iter(_reviewed_images(deploy)))
+    older = "".join(line for line in (deploy.root / ".env").read_text().splitlines(keepends=True) if not line.startswith(f"{dropped}="))
+    deploy.write_env(older)
+    result = deploy.run("--no-wait")
+    assert result.returncode == 3, result.stdout + result.stderr
+    assert "[stop]" in result.stdout
+    assert dropped in result.stdout
+    assert "just env-init" in result.stdout
+    assert "python3 scripts/env-init.py" in result.stdout
+    assert (deploy.root / ".env").read_text() == older
+    assert _compose_calls(deploy.calls) == []
 
 
 def test_interrupting_the_wait_exits_130_and_says_how_to_resume(deploy: Deploy) -> None:
