@@ -89,7 +89,7 @@ write_secret() {
 # Generated passwords use [A-Za-z0-9] only. Base64 output can contain "/" and "+", which
 # neo4j rejected as a password, and which would also need percent-encoding wherever a
 # password is embedded in a URL or key=value connection string (AMQP, Postgres, Valkey)
-# or passed on a command line (cypher-shell, valkey-cli). 36 characters of a 62-symbol
+# or handed to a client through a shell (cypher-shell, valkey-cli). 36 characters of a 62-symbol
 # alphabet is about 214 bits, above the 192 bits of the previous 24 random bytes.
 random_password() {
   python3 -c 'import secrets, string; a = string.ascii_letters + string.digits; print("".join(secrets.choice(a) for _ in range(36)), end="")'

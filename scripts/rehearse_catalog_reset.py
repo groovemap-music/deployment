@@ -58,6 +58,9 @@ PG_CLIENTS = (
 )
 GROOVEMAP_IMAGES = ("schema-init", "api", "dashboard", "explore", "insights", "extractor-discogs", "tableinator", "graphinator")
 PUBLISHED = ("rabbitmq", "neo4j", "valkey", "api", "dashboard", "explore")
+# The password goes to cypher-shell in its environment, never as `-p`: every local user can read
+# a process's arguments. The query is `$1`.
+CYPHER_SHELL = 'NEO4J_PASSWORD="$(cat /run/secrets/neo4j_password)"; export NEO4J_PASSWORD; exec cypher-shell -u neo4j --format plain "$1"'
 MONITORING = ("grafana", "victoria-metrics", "victoria-traces", "cadvisor", "node-exporter")
 CONSUMERS = ("tableinator", "graphinator")
 APPLICATIONS = ("api", "dashboard", "explore")
@@ -278,8 +281,7 @@ class Rehearsal:
         ).stdout.strip()
 
     def cypher(self, query: str) -> str:
-        script = 'cypher-shell -u neo4j -p "$(cat /run/secrets/neo4j_password)" --format plain "$1"'
-        return self.compose("exec", "-T", "neo4j", "sh", "-c", script, "sh", query, timeout=120).stdout.strip()
+        return self.compose("exec", "-T", "neo4j", "sh", "-c", CYPHER_SHELL, "sh", query, timeout=120).stdout.strip()
 
     def reset(self, stage: str, *extra: str, apply: bool = True, check: bool = True, state: Path | None = None) -> subprocess.CompletedProcess[str]:
         # The floor is checked on the day; this rehearses whichever set is promoted now (see the runbook).

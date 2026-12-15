@@ -204,7 +204,9 @@ SQL_LOAD_COMPLETE = (
 
 CYPHER_NODES = "MATCH (n) RETURN count(n) AS nodes"
 CYPHER_COMPLETE = "MATCH (c:ExtractionCompletion) WHERE size(c.signals) = 4 RETURN count(c) AS complete"
-CYPHER_SHELL = 'cypher-shell -u neo4j -p "$(cat /run/secrets/neo4j_password)" --format plain "$1"'
+# Both read the password inside the container into the client's environment (NEO4J_PASSWORD,
+# VALKEYCLI_AUTH), never its arguments, which every local user can read in `ps`.
+CYPHER_SHELL = 'NEO4J_PASSWORD="$(cat /run/secrets/neo4j_password)"; export NEO4J_PASSWORD; exec cypher-shell -u neo4j --format plain "$1"'
 VALKEY_AUTH = 'VALKEYCLI_AUTH="$(cat /run/secrets/valkey_password 2>/dev/null)"; export VALKEYCLI_AUTH; '
 
 
