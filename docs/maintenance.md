@@ -2782,7 +2782,10 @@ needs nothing. Valkey upgrades should be validated against a copy of `valkey_dat
 ## Secrets
 
 `just secrets-bootstrap` creates missing local files but deliberately does not
-overwrite existing values. Rotation is an operator procedure:
+overwrite existing values. It sets every file in `secrets/` to `0600`, and stops
+before writing anything while a file still holds a `secrets.example/` placeholder
+(`your-...-here`), which is public. If a stack already ran with such a value, its
+store was set up with it: rotate it. Rotation is an operator procedure:
 
 1. inventory every producer and consumer of the secret;
 2. confirm whether dual-key overlap is supported;

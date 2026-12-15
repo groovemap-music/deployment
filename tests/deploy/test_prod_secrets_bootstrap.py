@@ -18,6 +18,8 @@ consumes must be declared at the top level.
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +30,7 @@ REPO_ROOT = Path(__file__).parent.parent.parent
 PROD_COMPOSE = REPO_ROOT / "docker-compose.prod.yml"
 CREATE_SECRETS = REPO_ROOT / "scripts" / "create-secrets.sh"
 SECRETS_EXAMPLE = REPO_ROOT / "secrets.example"
+GIT = shutil.which("git") or "git"
 
 
 def _prod_compose() -> dict[str, Any]:
@@ -119,3 +122,17 @@ def test_optional_secrets_default_to_empty() -> None:
         assert re.search(pattern, text), (
             f"create-secrets.sh must write {filename} from ${{{env_var}:-}} so the file exists even when the feature is off"
         )
+
+
+def test_no_tracked_instruction_says_to_populate_secrets_from_the_examples() -> None:
+    """docker-compose.prod.yml once said "populate secrets/ from secrets.example/", whose values are public."""
+    copy_instruction = re.compile(r"populate secrets/? from secrets\.example|cp (-r )?secrets\.example", re.IGNORECASE)
+    tracked = subprocess.run([GIT, "ls-files", "-z"], cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout.split("\0")
+    offenders = [
+        name
+        for name in tracked
+        if name.endswith((".yml", ".yaml", ".md", ".sh", ".py", "Justfile"))
+        and not name.startswith("tests/")
+        and copy_instruction.search((REPO_ROOT / name).read_text(errors="replace"))
+    ]
+    assert offenders == []

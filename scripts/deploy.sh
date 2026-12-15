@@ -213,9 +213,13 @@ if [[ "$mode" == prod ]]; then
   # one still came out different (a restored host keeps the keys its data was written with).
   secrets_snapshot="$(mktemp)"
   "${PYTHON[@]}" scripts/recovery_manifest.py snapshot "$secrets_snapshot"
-  bash scripts/create-secrets.sh | indent
+  # The bootstrap stops (exit 3) on a secrets.example/ placeholder, whose value is public, and on a
+  # file it cannot make 0600; deploy stops with it.
   secrets_status=0
-  "${PYTHON[@]}" scripts/recovery_manifest.py verify "$secrets_snapshot" || secrets_status=$?
+  bash scripts/create-secrets.sh | indent || secrets_status=$?
+  if ((secrets_status == 0)); then
+    "${PYTHON[@]}" scripts/recovery_manifest.py verify "$secrets_snapshot" || secrets_status=$?
+  fi
   rm -f "$secrets_snapshot"
   ((secrets_status == 0)) || exit "$secrets_status"
   helper configure --mode prod

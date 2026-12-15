@@ -9,7 +9,11 @@
 #     rotates or deletes an existing secret: on a host being recovered, restore secrets/
 #     from the encrypted bundle first (docs/maintenance.md#recovery-bundle). The one
 #     exception is valkey_exporter_passwords.json, rebuilt from valkey_password.txt.
-#   - Sets secrets/ to mode 700 and each file to 600
+#   - Stops (exit 3) before writing anything when a file in secrets/ still holds a
+#     secrets.example/ placeholder (your-...-here): that value is public, in this repository.
+#     secrets.example/ documents each file's format; it is never copied into secrets/.
+#   - Sets secrets/ to mode 700 and every regular file in it to 600, the ones it found as
+#     well as the ones it wrote. A symlinked secret is left alone (its target lives elsewhere).
 
 set -euo pipefail
 
@@ -38,6 +42,37 @@ monitoring="$(monitoring_mode)"
 mkdir -p "$SECRETS_DIR"
 chmod 700 "$SECRETS_DIR"
 
+# The secrets.example/ placeholders all read your-<what>-here. A file still holding one was copied
+# from that public directory, so its "secret" is known to anyone who can read this repository.
+PLACEHOLDER='your-[a-z0-9-]+-here'
+# Rebuilt from valkey_password.txt below on every run, so a placeholder copy of it is replaced, and
+# the source file is checked like every other.
+DERIVED="valkey_exporter_passwords.json"
+
+placeholder_files() {
+  local path
+  for path in "$SECRETS_DIR"/* "$SECRETS_DIR"/.[!.]*; do
+    [ -f "$path" ] || continue
+    [ "$(basename "$path")" = "$DERIVED" ] && continue
+    if LC_ALL=C grep -Eiq -- "$PLACEHOLDER" "$path"; then
+      echo "secrets/$(basename "$path")"
+    fi
+  done
+}
+placeholders="$(placeholder_files)"
+if [ -n "$placeholders" ]; then
+  {
+    echo "create-secrets: these files still hold a placeholder from secrets.example/, which is public:"
+    printf '%s\n' "$placeholders" | sed 's/^/  /'
+    echo "Nothing was written. secrets.example/ only documents each file's format: never copy it into secrets/."
+    echo "Delete each file above that this script generates, so the re-run writes a random value; for one you"
+    echo "supply (an API key, an external store's login), write the real value, or leave an optional one empty."
+    echo "If a stack already ran with one of these values, its store was set up with it: rotate it there too"
+    echo "(docs/maintenance.md#secrets)."
+  } >&2
+  exit 3
+fi
+
 write_secret() {
   local name="$1"
   local value="$2"
@@ -45,7 +80,7 @@ write_secret() {
   if [ -e "$path" ] || [ -L "$path" ]; then
     echo "[skip] $name already exists"
   else
-    printf '%s' "$value" >"$path"
+    (umask 077 && printf '%s' "$value" >"$path")
     chmod 600 "$path"
     echo "[ok]   $name created"
   fi
@@ -140,6 +175,30 @@ write_secret "grafana_viewer_token.txt" "${GRAFANA_VIEWER_TOKEN:-}"
 write_secret "embedding_pipeline_username.txt" "embedding_pipeline"
 write_secret "embedding_pipeline_password.txt" "$(random_password)"
 
+# Every regular file, including the ones skipped above and any the operator wrote (an external
+# store's login or CA), ends owner-read-only. A symlink is not followed: its target lives outside
+# secrets/ and is managed where it lives.
+loose=()
+linked=()
+for path in "$SECRETS_DIR"/* "$SECRETS_DIR"/.[!.]*; do
+  if [ -L "$path" ]; then
+    linked+=("$(basename "$path")")
+  elif [ -f "$path" ]; then
+    chmod 600 "$path" 2>/dev/null || loose+=("$(basename "$path")")
+  fi
+done
+if [ "${#loose[@]}" -gt 0 ]; then
+  {
+    echo "create-secrets: could not make these files owner-read-only (0600); they are not owned by $(id -un):"
+    printf '  secrets/%s\n' "${loose[@]}"
+    echo "Give them to the deploying user (sudo chown $(id -u):$(id -g) <file>), then re-run."
+  } >&2
+  exit 3
+fi
+
 echo ""
-echo "✅ secrets/ is ready. Files are owner-read-only (chmod 600)."
+echo "✅ secrets/ is ready. Every file in it is owner-read-only (chmod 600)."
+if [ "${#linked[@]}" -gt 0 ]; then
+  echo "   Symlinks left as they are (set their targets to 0600 yourself): ${linked[*]}"
+fi
 echo "   Never commit secrets/ to version control."
