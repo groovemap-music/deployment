@@ -19,9 +19,10 @@
 #   PERF_REQUEST_TIMEOUT per-request curl limit in seconds (default 130)
 #   PERF_OUT             results directory (default perf-baseline-results/, gitignored)
 #   PERF_CYPHER_CMD      required for `neo4j`: a command that reads Cypher on stdin and runs it read-only, e.g.
-#                        ssh <host> "docker exec -i <neo4j container> sh -c 'exec cypher-shell -u neo4j -p \"\$(cat /run/secrets/neo4j_password)\" --access-mode read --format verbose'"
+#                        ssh <host> "docker exec -i <neo4j container> sh -c 'NEO4J_PASSWORD=\"\$(cat /run/secrets/neo4j_password)\"; export NEO4J_PASSWORD; exec cypher-shell -u neo4j --access-mode read --format verbose'"
 #                        (verbose prints the operator table with page cache hits and misses; plain prints only totals)
-#                        The password stays inside the container; this script never reads, prints or stores it.
+#                        The password stays inside the container, in cypher-shell's environment and never its arguments;
+#                        this script never reads, prints or stores it.
 #   PERF_AUTH_HEADER     optional full header line, e.g. "Authorization: Bearer <admin token>", for the ledger journey, which
 #                        needs an admin session. Without it that journey is skipped. Read from the environment only; never printed or stored.
 #   PERF_PSQL_CMD        required for `postgres`: a command that reads SQL on stdin and runs psql against the

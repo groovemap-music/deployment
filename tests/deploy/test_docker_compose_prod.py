@@ -163,7 +163,9 @@ class TestProdValkeyService:
         valkey = _prod_compose()["services"]["valkey"]
         test_cmd = " ".join(valkey["healthcheck"]["test"])
         assert "valkey_password" in test_cmd
-        assert "-a" in test_cmd
+        # In the environment, not `-a`: see tests/deploy/test_credentials_off_argv.py.
+        assert "VALKEYCLI_AUTH=" in test_cmd
+        assert " -a " not in test_cmd
 
     def test_entrypoint_script_exists_and_is_executable(self) -> None:
         script = REPO_ROOT / "scripts" / "valkey-entrypoint.sh"

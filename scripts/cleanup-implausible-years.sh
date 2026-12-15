@@ -28,9 +28,12 @@ fi
 export NEO4J_USER NEO4J_PASSWORD
 trap 'unset NEO4J_PASSWORD' EXIT
 
+# cypher-shell reads the password from NEO4J_PASSWORD, which `--env NAME` copies from this
+# shell's environment. Neither the docker client's nor cypher-shell's arguments carry it, so
+# `ps` and /proc/<pid>/cmdline, which every local user can read, never show it.
 run_neo4j() {
   docker exec --env NEO4J_USER --env NEO4J_PASSWORD "$NEO4J_CONTAINER" \
-    sh -c 'exec cypher-shell -u "$NEO4J_USER" -p "$NEO4J_PASSWORD" "$@"' cypher-shell "$@"
+    sh -c 'exec cypher-shell -u "$NEO4J_USER" "$@"' cypher-shell "$@"
 }
 
 run_postgres() {
