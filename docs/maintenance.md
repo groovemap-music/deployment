@@ -167,7 +167,7 @@ sha256 of the raw index (`docker buildx imagetools inspect --raw ghcr.io/groovem
 256`). Every index lists `linux/amd64` and `linux/arm64` (`scripts/check-images.py --index-platforms`), and on both
 platforms the image user is `1000:1000` and `org.opencontainers.image.version` equals the tag. Each release has a SLSA
 provenance v1 attestation on GitHub. **Not deployed yet**: the lux rollout is in
-[Lux upgrade: the 2026-12-08 follow-up releases](homelab.md#lux-upgrade-the-2026-12-08-follow-up-releases). Recording a
+[Lux upgrade: the 2026-12-08 follow-up releases](rollout-log.md#lux-upgrade-the-2026-12-08-follow-up-releases). Recording a
 digest is not an instruction to deploy it.
 
 | Image | Reviewed digest | Source revision | Rollback tag and digest |
@@ -196,7 +196,7 @@ external-store floor (`catalog-api` `0.6.0`) also holds. `check-images.py` recor
 `RELEASED_IMAGE_VERSIONS`; the paired-floor test follows the new `catalog-api` version, with no assertion relaxed.
 
 **Rollout.** Through the homelab playbook, never during a running extraction or reload; the steps and checks are in
-[Lux upgrade: the 2026-12-08 follow-up releases](homelab.md#lux-upgrade-the-2026-12-08-follow-up-releases). The same
+[Lux upgrade: the 2026-12-08 follow-up releases](rollout-log.md#lux-upgrade-the-2026-12-08-follow-up-releases). The same
 window rolls out the Neo4j `NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS` setting (gm-deployment-i7bs). Rollback is the pins in
 the table plus `groovemap_ref` back to `bdd0ba0`.
 
@@ -208,7 +208,7 @@ the sha256 of the raw index (`docker buildx imagetools inspect --raw ghcr.io/gro
 on both platforms the image user is `1000:1000`, `org.opencontainers.image.version` equals the tag and
 `org.opencontainers.image.revision` equals the source revision below. Each release has a SLSA provenance attestation on
 GitHub. **Deployed to lux on 2026-12-09**; the rollout is recorded in
-[Lux upgrade: the 2026-12-07 release set](homelab.md#lux-upgrade-the-2026-12-07-release-set). Recording a digest is not
+[Lux upgrade: the 2026-12-07 release set](rollout-log.md#lux-upgrade-the-2026-12-07-release-set). Recording a digest is not
 an instruction to deploy it.
 
 | Image | Reviewed digest | Source revision | Rollback tag and digest |
@@ -270,7 +270,7 @@ still hold. `check-images.py` records the nine new `RELEASED_IMAGE_VERSIONS` and
 versions, with no assertion relaxed.
 
 **Rollout.** Through the homelab playbook, never during a running extraction or reload; the steps and checks are in
-[Lux upgrade: the 2026-12-07 release set](homelab.md#lux-upgrade-the-2026-12-07-release-set). The same window also
+[Lux upgrade: the 2026-12-07 release set](rollout-log.md#lux-upgrade-the-2026-12-07-release-set). The same window also
 recreates `rabbitmq` and `neo4j`, because `main` already carries their Dependabot PR #67 digests (gm-deployment-476q).
 Rollback is the pins in the table plus `groovemap_ref` back to `f6746a5`.
 
@@ -293,7 +293,7 @@ logs in homelab `.deploy-logs/2026-12-06T12-56-59`). Homelab PR #352 set `groove
 
 The rollout record said to recreate only the two loaders by hand, with `up -d --no-deps`, and not to run the playbook.
 The playbook ran instead. It was harmless here because only the two loader pins differed; see
-[the homelab section](homelab.md#lux-upgrade-the-seen-list-keeper-loaders-2026-12-06) for the rule this leaves.
+[the rollout log](rollout-log.md#lux-upgrade-the-seen-list-keeper-loaders-2026-12-06) for the rule this leaves.
 
 **Before:** deployment `11ca842`. **After:** deployment `f6746a5`, checked out clean.
 
@@ -981,7 +981,7 @@ is the pin in the table plus the same `up -d --no-deps` for that service.
 ### Promotion of the 2026-11-09 set: database-schema v0.13.0, discogs-sql-loader v0.6.0, musicbrainz-sql-loader v0.7.0 and discogs-graph-enricher v0.7.0
 
 Each digest is the index digest of the released tag on GHCR. Nothing is deployed by this record: the operator
-runs the lux window in [homelab](homelab.md#lux-upgrade-the-2026-11-09-set) afterwards.
+runs the lux window in the [rollout log](rollout-log.md#lux-upgrade-the-2026-11-09-set) afterwards.
 
 | Image | Reviewed digest | Source revision | Rollback tag and digest |
 | --- | --- | --- | --- |
@@ -1783,7 +1783,7 @@ and every image user is `1000:1000`.
 | `musicbrainz-graph-enricher:v0.5.0` | `sha256:f382c6d1497fb598948876acb310ec355f98d99fbffe5820582e30df6d0c5329` | `410fa4e5d0617f656fa9ea353713720b8be6f7e4` | `v0.4.0` — `sha256:e9fb87302678e4d8b3f681f9db4a509f2ed0eba0fb2378a8da18f846fd979057` |
 
 **Superseded:** every previous digest in this file for these eleven images. They remain as rollback
-targets, except that the schema never rolls back (see the Lux section in [homelab](homelab.md#lux-upgrade-the-2026-11-07-release-set)).
+targets, except that the schema never rolls back (see the Lux section in the [rollout log](rollout-log.md#lux-upgrade-the-2026-11-07-release-set)).
 
 **Paired floor.** `PAIRED_IMAGE_FLOORS` is now `discogs-sql-loader` `0.5.0` with `database-schema` `0.8.0`
 (`gm-discogs-sql-loader-gna2`), so `check-images` refuses the loader against any older schema. The
@@ -1866,7 +1866,7 @@ Evidence still owed (not produced by this change): the combined Linux `smoke-hom
 digests reaching gate 0. It is a CI job (`.github/workflows/smoke-homelab.yml`, linux/amd64) that
 needs a push, which this change does not do; the dispatcher pushes the branch, and the run URL is
 recorded here before merge to main. Run URL: [42125594718](https://github.com/groovemap-music/deployment/actions/runs/42125594718) (passed on `219edf3`). See the
-[Lux reset window](homelab.md#lux-reset-the-release-set-on-a-fresh-database) for the order.
+[Lux reset window](rollout-log.md#lux-reset-the-release-set-on-a-fresh-database) for the order.
 
 ### Promotion of discogs-sql-loader v0.4.4 and discogs-graph-enricher v0.6.0 (2026-11-05)
 
@@ -1902,7 +1902,7 @@ Evidence still owed (not produced by this change): the combined Linux `smoke-hom
 digests reaching gate 0. It is a CI job (`.github/workflows/smoke-homelab.yml`, linux/amd64) that
 needs a push, which this change does not do; the dispatcher pushes the branch, and the run URL is
 recorded here before merge to main. Run URL: [42077610387](https://github.com/groovemap-music/deployment/actions/runs/42077610387) (passed on `fb902f5`). See the
-[Lux upgrade](homelab.md#lux-upgrade-sql-loader-v044-and-graph-enricher-v060-staged-after-schema-v063) for the window.
+[Lux upgrade](rollout-log.md#lux-upgrade-sql-loader-v044-and-graph-enricher-v060-staged-after-schema-v063) for the window.
 
 ### Promotion of database-schema v0.6.3 and discogs-sql-loader v0.4.3 (2026-11-04)
 
@@ -1944,7 +1944,7 @@ Evidence still owed (not produced by this change): the combined Linux `smoke-hom
 digests (schema `v0.6.3`, loader `v0.4.3`) reaching gate 0. It is a CI job (`.github/workflows/smoke-homelab.yml`, linux/amd64) that
 needs a push, which this change does not do; the dispatcher pushes the branch, and the run URL is
 recorded here before merge to main. Run URL: [41928210952](https://github.com/groovemap-music/deployment/actions/runs/41928210952) (passed on `16fb1d1`: gate 0, 37 passes, 0 false alarms, 4 `extraction_complete`). See the
-[Lux upgrade](homelab.md#lux-upgrade-schema-init-v063-sql-loader-v044-graph-enricher-v060) for the window.
+[Lux upgrade](rollout-log.md#lux-upgrade-schema-init-v063-sql-loader-v044-graph-enricher-v060) for the window.
 
 ### Promotion of database-schema v0.6.1, discogs-sql-loader v0.4.1, discogs-graph-enricher v0.5.0 and graph-explorer v0.3.1 (2026-11-04)
 
@@ -1986,7 +1986,7 @@ exited 0. Everything was removed afterwards. This does not stand in for the comb
 
 Evidence still owed (not produced by this change): the combined Linux `smoke-homelab` run on these
 digests is a CI job (`.github/workflows/smoke-homelab.yml`, linux/amd64) and needs a push, which
-this change does not do. See the [Lux upgrade](homelab.md#lux-upgrade-schema-init-v063-sql-loader-v044-graph-enricher-v060)
+this change does not do. See the [Lux upgrade](rollout-log.md#lux-upgrade-schema-init-v063-sql-loader-v044-graph-enricher-v060)
 for the window.
 
 Rolling back a consumer is a pin change to its rollback digest above for that image alone.
