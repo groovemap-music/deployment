@@ -93,7 +93,7 @@ The base stack raises `max_wal_size` to 4 GiB and sets
 
 | Area | Production value |
 | --- | --- |
-| Memory | `shared_buffers=6GB`, `effective_cache_size=18GB`, `work_mem=64MB`, `maintenance_work_mem=1GB` |
+| Memory | `shared_buffers=6GB`, `effective_cache_size=18GB`, `maintenance_work_mem=1GB` by default, smaller below 64 GB where `just deploy` sizes them from the host ([PostgreSQL sizing](configuration.md#postgresql-sizing-written-by-just-deploy)); `work_mem=64MB` |
 | WAL | `wal_buffers=64MB`, `min_wal_size=1GB`, `max_wal_size=8GB` |
 | Parallelism | 4 workers per gather, 8 total workers, 4 maintenance workers |
 | Connections | `max_connections=100` |

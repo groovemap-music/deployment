@@ -15,6 +15,7 @@ pinned image run only when it is already present locally; nothing here pulls an 
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -133,7 +134,8 @@ def test_local_monitoring_is_byte_identical_whether_unset_or_explicit() -> None:
     for name in ("docker-compose.yml", "docker-compose.prod.yml"):
         text = (ROOT / name).read_text()
         assert "local-monitoring" not in text
-        assert "SHARED_" not in text
+        # A SHARED_* variable, not a name that merely contains it (POSTGRES_SHARED_BUFFERS).
+        assert not re.search(r"(?<![A-Z0-9_])SHARED_", text)
         assert "COLLECTOR_" not in text, "the base files set no collector variable, so its defaults (the local services) apply"
 
 

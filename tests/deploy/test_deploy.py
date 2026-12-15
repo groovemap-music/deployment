@@ -116,6 +116,85 @@ def test_large_hosts_get_the_overlay_defaults_with_a_transaction_cap_below_the_h
     assert sizing["NEO4J_TRANSACTION_MEMORY_MAX"] == "5g"
 
 
+@pytest.mark.parametrize(
+    ("total", "expected"),
+    [
+        (8, (1, 1, 128)),
+        (16, (2, 3, 256)),
+        (24, (3, 7, 384)),
+        (32, (4, 11, 512)),
+        (48, (6, 18, 768)),
+        (64, (6, 18, 1024)),
+        (256, (6, 18, 1024)),
+    ],
+)
+def test_postgres_sizing_formula(total: int, expected: tuple[int, int, int]) -> None:
+    sizing = helpers.postgres_sizing(total)
+    assert (sizing.shared_buffers, sizing.effective_cache, sizing.maintenance_mb) == expected
+    assert sizing.shared_buffers <= sizing.effective_cache
+
+
+def test_postgres_sizing_env_uses_units_postgres_reads() -> None:
+    assert helpers.postgres_sizing(16).env() == {
+        "POSTGRES_SHARED_BUFFERS": "2GB",
+        "POSTGRES_EFFECTIVE_CACHE_SIZE": "3GB",
+        "POSTGRES_MAINTENANCE_WORK_MEM": "256MB",
+    }
+    assert helpers.postgres_sizing(64).env()["POSTGRES_MAINTENANCE_WORK_MEM"] == "1GB"
+
+
+def test_large_hosts_get_the_overlay_postgres_defaults_and_the_overlay_reads_the_sizing() -> None:
+    # gm-deployment-8vtz: the overlay fixed shared_buffers=6GB and effective_cache_size=18GB on every host.
+    command = _load_compose(ROOT / "docker-compose.prod.yml")["services"]["postgres"]["command"]
+    sizing = helpers.postgres_sizing(64).env()
+    for setting, key in (
+        ("shared_buffers", "POSTGRES_SHARED_BUFFERS"),
+        ("effective_cache_size", "POSTGRES_EFFECTIVE_CACHE_SIZE"),
+        ("maintenance_work_mem", "POSTGRES_MAINTENANCE_WORK_MEM"),
+    ):
+        assert f"{setting}=${{{key}:-{sizing[key]}}}" in command, setting
+    assert not [arg for arg in command if re.fullmatch(r"(shared_buffers|effective_cache_size|maintenance_work_mem)=\d+[kMG]B", arg)]
+
+
+@pytest.mark.parametrize("total", range(helpers.RAM_MINIMUMS["prod"][0], 257))
+def test_the_sized_stack_fits_every_production_host(total: int) -> None:
+    budget = helpers.memory_budget(total)
+    assert budget.allocated <= total, budget
+    assert budget.headroom == total - budget.allocated
+
+
+def test_the_budget_at_the_minimum_adds_up_where_the_fixed_overlay_did_not() -> None:
+    budget = helpers.memory_budget(16)
+    assert (budget.neo4j, budget.postgres, budget.other_services, budget.os_reserve) == (8, 2.25, 4, 1)
+    assert budget.headroom == 0.75
+    # The overlay's fixed 6 GB shared_buffers and 1 GB maintenance memory beside the same Neo4j: 20 GB on a 16 GB host.
+    fixed = budget.neo4j + helpers.PROD_PG_SHARED_BUFFERS_GB + helpers.PROD_PG_MAINTENANCE_MB / 1024 + budget.other_services + budget.os_reserve
+    assert fixed > 16
+
+
+def test_the_documented_postgres_sizing_and_budget_match_the_code() -> None:
+    configuration = (ROOT / "docs" / "configuration.md").read_text()
+    for total, label in ((16, "16 GB"), (32, "32 GB"), (64, "64 GB or more")):
+        env = helpers.postgres_sizing(total).env()
+        row = (
+            f"| {label} | `{env['POSTGRES_SHARED_BUFFERS']}` | `{env['POSTGRES_EFFECTIVE_CACHE_SIZE']}` | `{env['POSTGRES_MAINTENANCE_WORK_MEM']}` |"
+        )
+        assert row in configuration
+    homelab = (ROOT / "docs" / "homelab.md").read_text()
+
+    def gb(value: float) -> str:
+        return f"{value:g} GB"
+
+    for total in (16, 32, 64):
+        budget = helpers.memory_budget(total)
+        row = (
+            f"| {total} GB | {gb(budget.neo4j)} | {gb(budget.postgres)} | {gb(budget.other_services)} | {gb(budget.os_reserve)} "
+            f"| {gb(budget.headroom)} |"
+        )
+        assert row in homelab
+    assert "about 16 GB of memory" not in (ROOT / "README.md").read_text()
+
+
 @pytest.mark.parametrize(("heap", "expected"), [(0.5, 1), (1, 1), (2, 1), (4.5, 3), (8, 5), (16, 11)])
 def test_transaction_cap_is_70_percent_of_the_heap_floor_1g(heap: float, expected: int) -> None:
     assert helpers.transaction_max_gb(heap) == expected
@@ -161,13 +240,60 @@ def test_configure_writes_sizing_and_base_url_once(tmp_path: Path) -> None:
     assert values["NEO4J_MEMORY_LIMIT"] == "28G"
     assert values["NEO4J_TRANSACTION_MEMORY_MAX"] == "3g"
     assert values["APP_BASE_URL"] == "http://lab:8006"
+    assert values["POSTGRES_SHARED_BUFFERS"] == "4GB"
+    assert values["POSTGRES_EFFECTIVE_CACHE_SIZE"] == "11GB"
+    assert values["POSTGRES_MAINTENANCE_WORK_MEM"] == "512MB"
     assert "Sized Neo4j" in messages[0]
+    assert "Sized PostgreSQL" in messages[1]
 
     env.write_text(env.read_text().replace("NEO4J_HEAP_SIZE=5g", "NEO4J_HEAP_SIZE=6g"))
     before = env.read_text()
     messages = helpers.configure(env, ROOT / ".env.example", 128 * GIB, "lab", {})
     assert env.read_text() == before
     assert "Keeping the Neo4j sizing" in messages[0]
+    assert "Keeping the PostgreSQL sizing" in messages[1]
+
+
+def test_configure_sizes_postgres_on_the_minimum_host(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text("APP_BASE_URL=http://lab:8006\n")
+    helpers.configure(env, ROOT / ".env.example", int(15.4 * GIB), "lab", {})
+    values = helpers.parse_env(env.read_text())
+    assert (values["POSTGRES_SHARED_BUFFERS"], values["POSTGRES_EFFECTIVE_CACHE_SIZE"], values["POSTGRES_MAINTENANCE_WORK_MEM"]) == (
+        "2GB",
+        "3GB",
+        "256MB",
+    )
+    assert f"{helpers.PG_SIZING_MARKER} for about 16 GB" in env.read_text()
+
+
+def test_a_deployment_sized_before_postgres_was_gets_postgres_sizing_and_keeps_neo4j(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    neo4j = f"{helpers.SIZING_MARKER} for about 16 GB\nNEO4J_HEAP_SIZE=3g\nAPP_BASE_URL=http://lab:8006\n"
+    env.write_text(neo4j)
+    helpers.configure(env, ROOT / ".env.example", 16 * GIB, "lab", {})
+    text = env.read_text()
+    assert text.startswith(neo4j)
+    assert helpers.parse_env(text)["POSTGRES_SHARED_BUFFERS"] == "2GB"
+
+
+def test_postgres_sizing_keeps_an_operator_choice_and_never_rewrites() -> None:
+    sizing = helpers.postgres_sizing(32)
+    assert helpers.plan_postgres_sizing("POSTGRES_SHARED_BUFFERS=8GB\nPOSTGRES_EFFECTIVE_CACHE_SIZE=\n", {}, sizing) == {
+        "POSTGRES_EFFECTIVE_CACHE_SIZE": "11GB",
+        "POSTGRES_MAINTENANCE_WORK_MEM": "512MB",
+    }
+    template = {"POSTGRES_SHARED_BUFFERS": "6GB"}
+    assert helpers.plan_postgres_sizing("POSTGRES_SHARED_BUFFERS=6GB\n", template, sizing)["POSTGRES_SHARED_BUFFERS"] == "4GB"
+    assert helpers.plan_postgres_sizing(f"{helpers.PG_SIZING_MARKER}\n", {}, sizing) == {}
+
+
+def test_configure_writes_no_postgres_sizing_for_an_external_postgres(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text("GROOVEMAP_POSTGRES=external\nAPP_BASE_URL=http://lab:8006\n")
+    messages = helpers.configure(env, ROOT / ".env.example", 16 * GIB, "lab", {})
+    assert not set(helpers.PG_SIZING_KEYS) & helpers.parse_env(env.read_text()).keys()
+    assert "PostgreSQL is external" in messages[1]
 
 
 def test_configure_keeps_a_set_base_url_and_uses_the_web_bind_address(tmp_path: Path) -> None:
@@ -1306,6 +1432,12 @@ def test_main_configure_and_endpoints(scratch_env: Path, capsys: pytest.CaptureF
     assert helpers.main(["preflight", "--yes"], docker=helpers.Docker(FakeRunner(info={})), environ={}) == 3
 
 
+def test_main_configure_stops_on_a_store_mode_it_cannot_read(scratch_env: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    scratch_env.write_text("GROOVEMAP_POSTGRES=elsewhere\n")
+    assert helpers.main(["configure"], docker=helpers.Docker(FakeRunner()), environ={}) == 3
+    assert "is not a store mode" in capsys.readouterr().err
+
+
 # --- scripts/deploy.sh, with docker and the gate faked ---------------------------------
 
 
@@ -1463,6 +1595,7 @@ def test_fresh_host_runs_both_phases_in_order(deploy: Deploy) -> None:
     values = deploy.env_values
     assert values["CATALOG_API_IMAGE"].startswith("ghcr.io/groovemap-music/catalog-api@sha256:")
     assert tuple(values[key] for key in helpers.SIZING_KEYS) == ("8g", "16g", "48G", "5g")
+    assert tuple(values[key] for key in helpers.PG_SIZING_KEYS) == ("6GB", "18GB", "1GB")
     assert values["APP_BASE_URL"].startswith("http://")
     assert values["COMPOSE_PROFILES"] == "musicbrainz"
     assert (deploy.root / "secrets" / "neo4j_password.txt").exists()
@@ -1716,7 +1849,7 @@ def test_dev_uses_the_base_stack_without_secrets_or_sizing(deploy: Deploy) -> No
     assert "gate --wait --interval 300" in deploy.calls
     assert not (deploy.root / "secrets").exists()
     assert deploy.env_values["NEO4J_HEAP_SIZE"] == "2G"
-    assert not {"NEO4J_MEMORY_LIMIT", "NEO4J_TRANSACTION_MEMORY_MAX"} & deploy.env_values.keys()
+    assert not {"NEO4J_MEMORY_LIMIT", "NEO4J_TRANSACTION_MEMORY_MAX", *helpers.PG_SIZING_KEYS} & deploy.env_values.keys()
     assert "user admin, password groovemap" in result.stdout
 
 
