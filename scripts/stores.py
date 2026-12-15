@@ -126,14 +126,20 @@ LOCAL_HOSTS = frozenset({"host.docker.internal", "localhost", "::1", "[::1]"})
 STRICT_TRUE = frozenset({"true", "1", "yes", "on"})
 STRICT_FALSE = frozenset({"false", "0", "no", "off"})
 
-# Bare-Compose safety: with any overlay (an external store or shared monitoring), deploy writes
-# COMPOSE_FILE (Compose reads it from .env) so `docker compose up/ps/logs/exec` with no -f uses
-# exactly deploy's files, overlays included, and can never start the local stores or monitoring and
-# point the services at them. The marker says deploy owns it; the older wording is still recognized.
+# Bare-Compose safety: whenever deploy uses more than the base file (the production overlay, an
+# external store or shared monitoring), it writes COMPOSE_FILE (Compose reads it from .env) so
+# `docker compose up/ps/logs/exec` with no -f uses exactly deploy's files. Without it a bare command
+# on a production host would start the development stack with its fixed, public credentials, or the
+# local stores or monitoring with the services pointed at them. The marker says deploy owns it; the
+# older wordings are still recognized.
 COMPOSE_FILE_VARIABLE = "COMPOSE_FILE"
-COMPOSE_FILE_MARKER = "# COMPOSE_FILE is written by just deploy while an overlay is in use, so bare docker compose uses its files. Do not edit."
+COMPOSE_FILE_MARKER = (
+    "# COMPOSE_FILE is written by just deploy for the production stack and any overlay, so bare docker compose uses its files. Do not edit."
+)
+PROD_OVERLAY = "docker-compose.prod.yml"
 COMPOSE_FILE_MARKERS = (
     COMPOSE_FILE_MARKER,
+    "# COMPOSE_FILE is written by just deploy while an overlay is in use, so bare docker compose uses its files. Do not edit.",
     "# COMPOSE_FILE is written by just deploy while a store is external, so bare docker compose uses its files. Do not edit.",
 )
 # Databases GrooveMap never uses on a shared server: the maintenance database and the templates.
@@ -186,7 +192,7 @@ def read_env(path: Path) -> dict[str, str]:
 
 
 def compose_file_marked(text: str) -> bool:
-    """True when .env text carries deploy's COMPOSE_FILE marker (either wording), so deploy owns that COMPOSE_FILE."""
+    """True when .env text carries deploy's COMPOSE_FILE marker (any wording), so deploy owns that COMPOSE_FILE."""
     return any(marker in text.splitlines() for marker in COMPOSE_FILE_MARKERS)
 
 

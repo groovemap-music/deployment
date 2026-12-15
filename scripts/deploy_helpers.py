@@ -1604,9 +1604,10 @@ def store_findings(
     An external store needs the production overlay, usable settings (TLS to a server off this
     machine, or its explicit ALLOW_PLAINTEXT opt-out), its credentials already in secrets/
     (written by the operator, never invented), the CA when it verifies its server, the capability
-    floor of the images, a COMPOSE_FILE that deploy owns, and, for PostgreSQL, no local
+    floor of the images, and, for PostgreSQL, no local
     postgres_data volume (or postgres19_data, after `just pg-upgrade`) in this project: that would be a dedicated-store deployment whose data
-    has not moved, and its gate would then read an empty database.
+    has not moved, and its gate would then read an empty database. In production, or with any
+    overlay, COMPOSE_FILE must be deploy's own (compose_file_findings).
     """
     try:
         configured = stores.read_stores(env_values, environ)
@@ -1626,7 +1627,7 @@ def store_findings(
             ),
         ]
     findings += _external_store_findings(configured, env_values=env_values, environ=environ, secrets_dir=secrets_dir, image_policy=image_policy)
-    findings += compose_file_findings(configured, env_values, environ)
+    findings += compose_file_findings(mode, configured, env_values, environ)
     if "postgres" in configured.external and (held := sorted({"postgres_data", "postgres19_data"} & set(local_volumes()))):
         findings.append(
             Finding(
@@ -1696,16 +1697,26 @@ def _external_store_findings(
     return findings
 
 
-def compose_file_findings(configured: Any, env_values: Mapping[str, str], environ: Mapping[str, str]) -> list[Finding]:
-    """With any overlay, deploy must own COMPOSE_FILE in .env, so a bare docker compose uses the overlays too."""
+def owns_compose_file(production: bool, configured: Any) -> bool:
+    """Whether deploy keeps COMPOSE_FILE in .env: whenever it uses more than the base file a bare docker compose reads by itself.
+
+    That is the production overlay (or a bare command starts the development stack and its fixed,
+    public credentials) and any external-store or shared-monitoring overlay (or it starts the
+    local stores or monitoring and points the services at them).
+    """
+    return production or bool(configured.overlays)
+
+
+def compose_file_findings(mode: str, configured: Any, env_values: Mapping[str, str], environ: Mapping[str, str]) -> list[Finding]:
+    """In production, or with any overlay, deploy must own COMPOSE_FILE in .env, so a bare docker compose uses its files."""
     variable = stores.COMPOSE_FILE_VARIABLE
-    if not configured.overlays:
+    if not owns_compose_file(mode == "prod", configured):
         return []
     if variable in environ:
         return [
             Finding(
                 "stop",
-                f"{variable} is set in your shell; with an external store or shared monitoring, just deploy keeps it in .env so bare docker "
+                f"{variable} is set in your shell; for the production stack (and any overlay) just deploy keeps it in .env so bare docker "
                 "compose uses its files",
                 f"Unset {variable} in the shell and re-run.",
             )
@@ -1714,8 +1725,8 @@ def compose_file_findings(configured: Any, env_values: Mapping[str, str], enviro
         return [
             Finding(
                 "stop",
-                f"{variable} in .env was not written by just deploy; with an external store or shared monitoring deploy must own it, or a "
-                "bare docker compose could start the local stores or monitoring and point the services at them",
+                f"{variable} in .env was not written by just deploy; for the production stack (and any overlay) deploy must own it, or a bare "
+                "docker compose could start the development stack with its public credentials, or the local stores or monitoring",
                 f"Remove {variable} from .env (an override belongs in docker-compose.override.yml, which deploy adds to it) and re-run.",
             )
         ]
@@ -1823,18 +1834,19 @@ def leave_ca_placeholders(env_values: Mapping[str, str], environ: Mapping[str, s
     return written
 
 
-def sync_compose_file(env_path: Path, files: Sequence[str], overlaid: bool, separator: str = os.pathsep) -> str:
-    """Keep COMPOSE_FILE in .env equal to deploy's files while an overlay is in use, and absent otherwise.
+def sync_compose_file(env_path: Path, files: Sequence[str], owned: bool, separator: str = os.pathsep) -> str:
+    """Keep COMPOSE_FILE in .env equal to deploy's files while deploy owns it, and absent otherwise.
 
-    `overlaid` is true with an external store or shared monitoring. Returns what changed ("" when
-    nothing did). With no overlay only a COMPOSE_FILE deploy wrote (its marker, either wording) is
-    removed; store_findings stops before this on one the operator set while an overlay is in use.
+    `owned` is owns_compose_file(): true for the production stack and with any overlay. Returns
+    what changed ("" when nothing did). On the development stack with no overlay only a
+    COMPOSE_FILE deploy wrote (its marker, any wording) is removed; store_findings stops before
+    this on one the operator set while deploy owns it.
     """
     text = env_path.read_text() if env_path.exists() else ""
     managed = stores.compose_file_marked(text)
     current = parse_env(text).get(stores.COMPOSE_FILE_VARIABLE)
     value = separator.join(files)
-    if (overlaid and managed and current == value and stores.COMPOSE_FILE_MARKER in text.splitlines()) or (not overlaid and not managed):
+    if (owned and managed and current == value and stores.COMPOSE_FILE_MARKER in text.splitlines()) or (not owned and not managed):
         return ""
     kept = [
         line
@@ -1842,11 +1854,11 @@ def sync_compose_file(env_path: Path, files: Sequence[str], overlaid: bool, sepa
         if line not in stores.COMPOSE_FILE_MARKERS and not ((match := ASSIGNMENT.match(line)) and match["key"] == stores.COMPOSE_FILE_VARIABLE)
     ]
     text = "\n".join(kept).rstrip("\n") + "\n" if kept else ""
-    if not overlaid:
+    if not owned:
         write_env_text(env_path, text)
-        return "Removed COMPOSE_FILE from .env: no store is external and monitoring is local again, so a bare docker compose uses its defaults."
+        return "Removed COMPOSE_FILE from .env: the development stack has no overlay, so a bare docker compose uses its defaults."
     write_env_text(env_path, set_env_values(text, {stores.COMPOSE_FILE_VARIABLE: value}, stores.COMPOSE_FILE_MARKER))
-    return f"Set COMPOSE_FILE={value} in .env, so a bare docker compose uses the same files as just deploy."
+    return f"Set COMPOSE_FILE={value} in .env, so a bare docker compose uses the same files as this deploy."
 
 
 def project_volumes(docker: Docker, project: str) -> list[str]:
@@ -2192,7 +2204,8 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     commands.add_parser("stack-container", help="print the container whose presence says the stack has been started")
     compose_file = commands.add_parser(
         "compose-file",
-        help="with an external store or shared monitoring, keep COMPOSE_FILE in .env equal to the given files; otherwise remove deploy's",
+        help="for the production stack (the files include docker-compose.prod.yml) or with an external store or shared monitoring, keep "
+        "COMPOSE_FILE in .env equal to the given files; otherwise remove deploy's",
     )
     compose_file.add_argument("files", nargs="+", help="the Compose files deploy uses, in order")
     name = commands.add_parser("project-name", help="print the Compose project name")
@@ -2303,7 +2316,7 @@ def main(argv: Sequence[str] | None = None, docker: Docker | None = None, enviro
         except stores.StoreConfigError as error:
             print(f"error: {error}", file=sys.stderr)
             return 3
-        change = sync_compose_file(ENV_FILE, args.files, bool(configured.overlays))
+        change = sync_compose_file(ENV_FILE, args.files, owns_compose_file(stores.PROD_OVERLAY in args.files, configured))
         if change:
             print(f"    {change}")
         return 0

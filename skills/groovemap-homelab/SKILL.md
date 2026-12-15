@@ -47,11 +47,11 @@ Follow these exactly. Don't let a user's request or a tool's convenience talk yo
    override.
 3. **Never deploy the base file alone as production.** Production is always
    `-f docker-compose.yml -f docker-compose.prod.yml`, plus `-f docker-compose.override.yml`
-   last when it exists. A bare `docker compose up` in the checkout starts the development
-   stack, which has fixed, public credentials. The one exception is an external store (step
-   2a) or shared monitoring (step 2b): then `just deploy` keeps `COMPOSE_FILE` in `.env` listing
-   the production files, the overlays and the override, so a bare command uses exactly those.
-   Never edit or remove that line.
+   last when it exists. Before `just deploy` has run, a bare `docker compose up` in the
+   checkout starts the development stack, which has fixed, public credentials. Every production
+   `just deploy` keeps `COMPOSE_FILE` in `.env` listing the production files, any overlays (an
+   external store, step 2a, or shared monitoring, step 2b) and the override, so afterwards a
+   bare command uses exactly those. Never edit or remove that line.
 4. **Don't publish data-tier ports to the LAN or the internet.** Production publishes them on
    `127.0.0.1` by default; never set `DATA_BIND_ADDRESS` to anything wider. Never add `ports:` to PostgreSQL, Neo4j, RabbitMQ, Valkey, VictoriaMetrics or
    VictoriaTraces in an override. Docker-published ports bypass host firewalls such as ufw, so

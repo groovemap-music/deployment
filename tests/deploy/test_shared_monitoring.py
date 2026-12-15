@@ -433,11 +433,11 @@ def test_compose_file_is_kept_for_shared_monitoring_and_an_old_marker_is_recogni
     old_marker = stores.COMPOSE_FILE_MARKERS[1]
     env.write_text(f"APP_BASE_URL=https://x\n{old_marker}\nCOMPOSE_FILE={':'.join(files)}\n")
     assert helpers.compose_file_managed(env)
-    assert "Set COMPOSE_FILE=" in helpers.sync_compose_file(env, files, overlaid=True, separator=":")  # the wording moves on
+    assert "Set COMPOSE_FILE=" in helpers.sync_compose_file(env, files, owned=True, separator=":")  # the wording moves on
     text = env.read_text()
     assert stores.COMPOSE_FILE_MARKER in text and old_marker not in text and text.count("COMPOSE_FILE=") == 1
-    assert helpers.sync_compose_file(env, files, overlaid=True, separator=":") == ""
-    assert "monitoring is local again" in helpers.sync_compose_file(env, files[:2], overlaid=False)
+    assert helpers.sync_compose_file(env, files, owned=True, separator=":") == ""
+    assert "development stack has no overlay" in helpers.sync_compose_file(env, files[:1], owned=False)
     assert env.read_text() == "APP_BASE_URL=https://x\n"
 
 
@@ -543,12 +543,13 @@ def test_deploy_adds_the_overlay_everywhere_and_runs_no_check_for_it(shared: Sha
     assert not (shared.root / "secrets" / "grafana_admin_password.txt").exists()
 
 
-def test_switching_back_to_local_monitoring_removes_deploys_compose_file(shared: SharedDeploy) -> None:
+def test_switching_back_to_local_monitoring_drops_the_overlay_from_deploys_compose_file(shared: SharedDeploy) -> None:
     assert shared.run("--no-wait").returncode == 0
     shared.write_env((shared.root / ".env").read_text().replace("GROOVEMAP_MONITORING=shared", "GROOVEMAP_MONITORING=local"))
     result = shared.run("--no-wait")
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "COMPOSE_FILE" not in shared.env_values
+    # Still the production stack, so a bare docker compose keeps its files, now without the overlay.
+    assert shared.env_values["COMPOSE_FILE"].split(":") == ["docker-compose.yml", "docker-compose.prod.yml"]
     assert all(OVERLAY not in call for call in shared.calls)
 
 

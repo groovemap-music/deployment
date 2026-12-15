@@ -21,8 +21,8 @@ Discogs gate, the store and monitoring decisions resolved with Compose's shell-o
 precedence, and each running image against the reviewed release table. A present but empty shell
 variable selects the Compose default; it does not fall through to `.env`. Services that are
 external or shared appear as such rather than missing. Exit 0 means the state was determined, 2
-that it could not be. While a store is
-external, plain `docker compose` commands in the checkout follow the files `just deploy` keeps in
+that it could not be. After a production
+`just deploy`, plain `docker compose` commands in the checkout follow the files it keeps in
 `COMPOSE_FILE`, so they see the same stack.
 
 Add timestamps when correlating events:

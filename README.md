@@ -71,8 +71,13 @@ The [quick start](docs/quick-start.md) explains the complete local workflow.
    approved release. Tags alone are not accepted.
 3. For production, run `just secrets-bootstrap` locally. It creates untracked
    `secrets/` files with restrictive permissions and never prints values.
-4. Review `docker compose config` or `just config-prod` in full.
+4. Review `just config` (development) or `just config-prod` (production) in full.
 5. Start or change an environment only with operator approval.
+
+`just config`, `just smoke` and `just down` are bare `docker compose` commands. In a checkout
+configured by hand they address the development stack. A production `just deploy` writes
+`COMPOSE_FILE` to `.env` listing its files, so after it they, and any plain `docker compose`
+command, address the production stack.
 
 ```bash
 just config

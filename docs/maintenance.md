@@ -2290,8 +2290,9 @@ PostgreSQL only. It sits behind Compose's `jobs` profile so `docker compose up` 
 one-shot gets the same Compose files as the stack it targets:
 
 - With `COMPOSE_FILE` set (in `.env` or the shell), no `-f` is passed and Compose reads the list.
-  `just deploy` writes that list whenever an overlay is in use, so on an external-store host
-  (lux) the job runs with the production overlay, the external PostgreSQL overlay and the
+  `just deploy` writes that list for the production stack and with any overlay, so on a
+  production host the job runs with the production overlay, and on an external-store host
+  (lux) it runs with the production overlay, the external PostgreSQL overlay and the
   override, and gets the `embedding_pipeline` `_FILE` secrets and the `postgres_ca` secret.
 - Otherwise it is a dedicated production stack: `docker-compose.yml` +
   `docker-compose.prod.yml`, plus `docker-compose.override.yml` when the host has one, the same

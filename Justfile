@@ -93,6 +93,8 @@ install-check: _compose-check
 performance:
     bash scripts/run-perftest.sh
 
+# Bare Compose: after a production `just deploy` it follows COMPOSE_FILE in .env (the production
+# stack and its overlays); in a checkout deploy has not configured, the development stack.
 config:
     docker compose config
 
@@ -144,6 +146,8 @@ similar-artists-run:
     bash scripts/run-similar-artists.sh
 
 # Requires approved, real digest-pinned image values in .env.
+# Bare Compose: after a production `just deploy` it follows COMPOSE_FILE in .env (the production
+# stack and its overlays); in a checkout deploy has not configured, the development stack.
 smoke:
     docker compose up -d --wait
     docker compose ps
@@ -221,6 +225,8 @@ smoke-pg-upgrade *args: _require-uv
 rehearse-catalog-reset *args: _require-uv
     uv run python scripts/rehearse_catalog_reset.py "$@"
 
+# Bare Compose: after a production `just deploy` it follows COMPOSE_FILE in .env (the production
+# stack and its overlays); in a checkout deploy has not configured, the development stack.
 down:
     docker compose down
 
