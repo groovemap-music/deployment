@@ -917,7 +917,7 @@ roots trust. Authenticated or privately signed endpoints are not supported yet.
 | `JWT_EXPIRE_MINUTES`           | Token lifetime in minutes (`docker-compose.yml` sets `60`)        | `30`    | No        |
 | `JWT_ALGORITHM`                | Signing algorithm; any value other than `HS256` stops the API starting | `HS256` | No   |
 | `DISCOGS_USER_AGENT`           | User-Agent for Discogs API requests                               | `GrooveMap-catalog-api/1.0 +https://github.com/groovemap-music/catalog-api` | No |
-| `DISCOGS_OAUTH_CALLBACK_URL`   | URL Discogs redirects the user's browser to after the user authorizes the app; Discogs itself never calls it. It must be reachable from the browser that connects (LAN or Tailscale is fine; it need not be public) and sit on the same origin as the Explore page, which hosts `oauth-discogs-callback.html`. When set, the value must exactly match the **Callback URL** field on your Discogs developer app settings page (e.g. `http://lux.lan:8006/oauth-discogs-callback.html`, shaped as `<APP_BASE_URL>/oauth-discogs-callback.html`). When unset, the OAuth flow uses out-of-band (OOB) mode: the user copy/pastes a verifier code into the app. | (none)  | No        |
+| `DISCOGS_OAUTH_CALLBACK_URL`   | URL Discogs redirects the user's browser to after the user authorizes the app; Discogs itself never calls it. It must be reachable from the browser that connects (LAN or Tailscale is fine; it need not be public) and sit on the same origin as the Explore page, which hosts `oauth-discogs-callback.html`. When set, the value must exactly match the **Callback URL** field on your Discogs developer app settings page (e.g. `http://groovemap.home.arpa:8006/oauth-discogs-callback.html`, shaped as `<APP_BASE_URL>/oauth-discogs-callback.html`). When unset, the OAuth flow uses out-of-band (OOB) mode: the user copy/pastes a verifier code into the app. | (none)  | No        |
 | `APP_BASE_URL`                 | Public origin of the user-facing Explore frontend, used to build absolute links in outbound email (currently the password reset link). Must be reachable from a recipient's mail client — a relative or internal-only URL produces an unclickable link. Any trailing slash is stripped. | `http://localhost:8006` | Yes in production |
 
 **Used By**: API
@@ -961,7 +961,7 @@ DISCOGS_USER_AGENT="GrooveMap/1.0 +https://groovemap.music"
 # from the browser that connects (not from the internet), on the Explore origin.
 # When set, end users no longer have to copy/paste a verifier code. The URL must
 # also be registered as the "Callback URL" on the Discogs developer app settings page.
-DISCOGS_OAUTH_CALLBACK_URL="http://lux.lan:8006/oauth-discogs-callback.html"
+DISCOGS_OAUTH_CALLBACK_URL="http://groovemap.home.arpa:8006/oauth-discogs-callback.html"
 ```
 
 ## Logging Configuration
