@@ -83,16 +83,16 @@ class TestValkeyEntrypointScript:
         assert "--requirepass s3cr3t-pw" in result.stdout
         assert "valkey-server --appendonly yes" in result.stdout
 
-    def test_does_not_leak_password_on_failure_path(self, tmp_path: Path) -> None:
-        """Sanity check: with no secret file, no --requirepass flag is added at all
-        (the server would run unauthenticated, matching today's dev behavior) —
-        it must not silently pass an empty/garbage password.
+    def test_refuses_to_start_without_the_secret(self, tmp_path: Path) -> None:
+        """With no secret file the wrapper exits before valkey starts: only the production
+        overlays run it, so starting unauthenticated would be a production valkey with no password.
+        Empty and whitespace-only files are covered in test_prod_credentials_from_secrets_only.py.
         """
         result = _run_with_stub_entrypoint(tmp_path, secret_file=None)
 
-        assert result.returncode == 0, result.stderr
-        assert "--requirepass" not in result.stdout
-        assert "valkey-server --appendonly yes" in result.stdout
+        assert result.returncode != 0
+        assert "ARGS:" not in result.stdout
+        assert "valkey_password" in result.stderr
 
     def test_script_is_executable(self) -> None:
         assert SCRIPT.stat().st_mode & 0o111
