@@ -20,7 +20,7 @@ bash scripts/deploy.sh
 The script checks the host, writes `.env` and `secrets/`, sizes Neo4j and PostgreSQL for your memory,
 starts GrooveMap, waits for the Discogs import, then starts MusicBrainz. It prints your URLs and
 offers to create the first admin account. Expect the first load to take about a day and a half
-to two days: on the measured host Discogs took about 22 hours and MusicBrainz about 10 hours
+in all: on the measured host Discogs took about 22 hours and MusicBrainz about 10 hours
 ([timings](#hardware-and-sizing); the [dataset scale table in the architecture guide](architecture.md) has the Discogs detail). Ctrl-C, a closed terminal or a reboot loses
 nothing: the import keeps running in Docker, and running `bash scripts/deploy.sh` again resumes. Use
 `tmux` or `screen` anyway so you can watch it. If you use [mise](https://mise.jdx.dev/) and

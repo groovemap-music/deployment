@@ -35,7 +35,7 @@ It checks the host, writes `.env` (`just env-init`) and `secrets/`
 ([Neo4j](configuration.md#neo4j-sizing-written-by-just-deploy),
 [PostgreSQL](configuration.md#postgresql-sizing-written-by-just-deploy)), starts the
 production stack without the `musicbrainz` profile, and waits for the Discogs
-import (about two days on the reference hardware). When the import has
+import (about 22 hours on the measured host). When the import has
 finished it sets `COMPOSE_PROFILES=musicbrainz` in `.env`, starts MusicBrainz,
 prints the endpoints, and offers to create the first admin account.
 

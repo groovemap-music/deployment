@@ -49,7 +49,7 @@ Usage: $INVOKED_AS [options]
 
 Installs GrooveMap on this Docker host, or picks up where an earlier run stopped.
 Checks the host, creates .env and secrets/, sizes Neo4j and PostgreSQL for this machine,
-starts the stack, waits for the Discogs import (it takes about two days), then starts
+starts the stack, waits for the Discogs import (about 22 hours on the measured host), then starts
 MusicBrainz.
 Host-specific settings in docker-compose.override.yml, if present, are checked and applied.
 
@@ -450,16 +450,16 @@ else
 
   if ((!wait_for_import)); then
     say "Phase 1 is running"
-    note "The Discogs import is under way in Docker. It takes about two days on the reference"
-    note "hardware, longer on a smaller or emulated host. To check on it:"
+    note "The Discogs import is under way in Docker. It took about 22 hours on the measured"
+    note "host, longer on a smaller or emulated host. To check on it:"
     note "" "  $(status_command)" ""
     note "When you want to continue (any time; it waits if the import is still going):"
     note "" "  $(resume_command)"
   else
     say "Waiting for the Discogs import to finish"
     note "GrooveMap is downloading the monthly Discogs dump (~11 GB) and loading about 34 million"
-    note "records into PostgreSQL and Neo4j. On the reference hardware this takes about two days"
-    note "(releases alone take ~40 hours); expect longer on a smaller or emulated host."
+    note "records into PostgreSQL and Neo4j. On the measured host this took about 22 hours;"
+    note "expect longer on a smaller or emulated host."
     note "" "A status line appears every $interval seconds, and MusicBrainz starts on its own once the"
     note "import is done. It is safe to press Ctrl-C or close this terminal: the import keeps"
     note "running in Docker, and running this again picks up where it left off:"
