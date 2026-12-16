@@ -469,3 +469,12 @@ def test_the_bootstrap_needs_no_openssl() -> None:
     """README promises Docker, git and python3 only."""
     code = [line for line in SCRIPT.read_text().splitlines() if not line.lstrip().startswith("#")]
     assert not [line for line in code if "openssl" in line]
+
+
+def test_example_password_files_recommend_the_alphanumeric_generator() -> None:
+    """base64 output can hold "/" and "+", which neo4j rejects: the examples must not recommend it."""
+    examples = SCRIPT.parent.parent / "secrets.example"
+    for name in GENERATED_PASSWORD_FILES:
+        first = (examples / name).read_text().splitlines()[0]
+        assert "base64" not in first, f"{name}: example recommends base64: {first}"
+        assert "string.ascii_letters + string.digits" in first, f"{name}: {first}"
