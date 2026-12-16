@@ -34,10 +34,10 @@ GROOVEMAP_POSTGRES = "ghcr.io/groovemap-music/postgres@sha256:" + "1" * 64  # co
 #   "root":  image config has no USER; the entrypoint (or the wrapper in scripts/) reads the
 #            secret as root, then drops privileges. Needs root and CAP_DAC_OVERRIDE.
 INVENTORY: dict[str, dict[str, str]] = {
-    # Linux/amd64 config sha256:a9f7f54e0003e765d8f78f74681a6e37af63104e1c8d1b2e17a0ee72d5035238:
+    # Inspected the pinned Grafana 13.4.0 image config:
     # User 472, entrypoint /run.sh; Compose still runs it as the secret owner.
     "grafana": {
-        "image": "grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101",
+        "image": "grafana/grafana:13.4.0@sha256:0dcf4655bb133fe9f477dadc16c89b28d3da234b4598221ea693c391ac0d68b2",
         "image_user": "472",
         "reads_as": "owner",
     },
@@ -61,34 +61,34 @@ INVENTORY: dict[str, dict[str, str]] = {
         "image_user": "",
         "reads_as": "root",  # docker-entrypoint.sh file_env, before gosu postgres
     },
-    # Linux/amd64 config sha256:c73ee95db013437c4bd8018973a4db683bcb6f6d2d39c3c35ee7983aa9e640b3:
+    # Inspected the pinned RabbitMQ 4-management image config:
     # No USER; docker-entrypoint.sh still starts as root.
     "rabbitmq": {
-        "image": "rabbitmq:4-management@sha256:d74949457982b2e9d353f8c983f6b490b3b19b83c75209761c338df4c886fc52",
+        "image": "rabbitmq:4-management@sha256:73dca939cbad888a3111f3db20800f1d30d6c66cae55339423bbfa4e7a425fb7",
         "image_user": "",
         "reads_as": "root",  # scripts/rabbitmq-entrypoint.sh, before docker-entrypoint.sh drops
     },
     "rabbitmq-dlq-policy-init": {
-        "image": "rabbitmq:4-management@sha256:d74949457982b2e9d353f8c983f6b490b3b19b83c75209761c338df4c886fc52",
+        "image": "rabbitmq:4-management@sha256:73dca939cbad888a3111f3db20800f1d30d6c66cae55339423bbfa4e7a425fb7",
         "image_user": "",
         "reads_as": "root",  # runs as the image default (root); scripts/rabbitmq-dlq-policy-init.sh
     },
     "data-volume-init": {
-        "image": "rabbitmq:4-management@sha256:d74949457982b2e9d353f8c983f6b490b3b19b83c75209761c338df4c886fc52",
+        "image": "rabbitmq:4-management@sha256:73dca939cbad888a3111f3db20800f1d30d6c66cae55339423bbfa4e7a425fb7",
         "image_user": "",
         "reads_as": "root",  # user 0:0 with CHOWN + DAC_READ_SEARCH only; scripts/data-volume-init.sh reads no secret
     },
-    # Linux/amd64 config sha256:29afe44c60addad2304cbdb79a93c90bd49bceb44aa8d5a31a3466f63a585279:
+    # Inspected the pinned Neo4j 2026.11.0 image config:
     # No USER; the tini entrypoint still runs /startup/docker-entrypoint.sh.
     "neo4j": {
-        "image": "neo4j:2026.10.2-community@sha256:b7e43b361ed07269cd64dc00bfc8127f61606062dcf42fbbf12527071419bcd7",
+        "image": "neo4j:2026.11.0-community@sha256:c105b85158dc45022ad53f976d59feb00502d128292f1b75fe61aaa13b4847a2",
         "image_user": "",
         "reads_as": "root",  # scripts/neo4j-entrypoint.sh, before /startup/docker-entrypoint.sh drops
     },
-    # Linux/amd64 config sha256:27dc577c8425bf24f1b7815f3233ab765a087e3d0cdc25f9629307b9c242b9c2:
+    # Inspected the pinned Valkey 9.2.2 image config:
     # No USER; tini delegates to docker-entrypoint.sh after our wrapper reads the secret.
     "valkey": {
-        "image": "valkey/valkey:9.2.1-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742",
+        "image": "valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a",
         "image_user": "",
         "reads_as": "root",  # scripts/valkey-entrypoint.sh, before docker-entrypoint.sh drops
     },
@@ -99,7 +99,7 @@ INVENTORY: dict[str, dict[str, str]] = {
         "reads_as": "owner",
     },
     "store-check-valkey": {
-        "image": "valkey/valkey:9.2.1-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742",
+        "image": "valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a",
         "image_user": "",
         "reads_as": "owner",
     },

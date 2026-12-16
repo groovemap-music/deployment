@@ -135,8 +135,14 @@ def test_compose_checker_only_expands_supported_configurations(tmp_path: Path) -
         'if [[ "$*" == *"--profile musicbrainz"* && "$*" == *"config --services"* ]]; then\n'
         "  printf '%s\\n' extractor-musicbrainz brainzgraphinator brainztableinator\n"
         "fi\n"
+        # check_discogs_oauth renders JSON with and without the Discogs variables in its environment:
+        # unset leaves both keys null, set passes them through. Other JSON renders stay empty.
         'if [[ "$*" == *"config --format json"* ]]; then\n'
-        "  printf '%s\\n' '{\"services\": {}}'\n"
+        '  if [[ -n "${DISCOGS_USER_AGENT:-}" ]]; then\n'
+        '    printf \'%s\\n\' \'{"services": {"api": {"environment": {"DISCOGS_OAUTH_CALLBACK_URL": "http://validation.invalid:8006/oauth-discogs-callback.html", "DISCOGS_USER_AGENT": "GrooveMap-validation/1.0"}}}}\'\n'
+        "  else\n"
+        '    printf \'%s\\n\' \'{"services": {"api": {"environment": {"DISCOGS_OAUTH_CALLBACK_URL": null, "DISCOGS_USER_AGENT": null}}}}\'\n'
+        "  fi\n"
         "fi\n"
     )
     docker.chmod(0o755)
@@ -153,6 +159,9 @@ def test_compose_checker_only_expands_supported_configurations(tmp_path: Path) -
     assert log.read_text().splitlines() == [
         f"{validation} config --quiet",
         f"{validation} -f docker-compose.yml -f docker-compose.prod.yml config --quiet",
+        # check_discogs_oauth: unset, then set.
+        f"{validation} -f docker-compose.yml -f docker-compose.prod.yml config --format json",
+        f"{validation} -f docker-compose.yml -f docker-compose.prod.yml config --format json",
         f"{validation} -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.cache-isolation.yml config --quiet",
         f"{validation} -f docker-compose.yml -f docker-compose.smoke.yml config --quiet",
         f"{validation} -f docker-compose.yml -f docker-compose.smoke.yml -f docker-compose.pg-upgrade-smoke.yml config --quiet",
