@@ -76,11 +76,20 @@ x-otel-prod-env: &otel-prod-env
   # the edge changes.
   OTEL_TRACES_SAMPLER_ARG: "0.1"
 
+# Every credential here comes from a secret file (<VAR>_FILE, or a wrapper entrypoint that reads
+# /run/secrets). The base file's plain development value for the same credential is removed with
+# `!reset null`, so no container's environment (and no `docker inspect`) carries it. A bare `VAR:`
+# would not do: Compose fills an empty entry from the deploying shell's environment.
 services:
   rabbitmq:
     restart: always
     entrypoint: ["/scripts/rabbitmq-entrypoint.sh"]
     command: ["rabbitmq-server"]
+    # rabbitmq-entrypoint.sh sets these from the secret files and refuses to start without them.
+    # Removed rather than left at the base file's development values, so `docker inspect` shows none.
+    environment:
+      RABBITMQ_DEFAULT_USER: !reset null
+      RABBITMQ_DEFAULT_PASS: !reset null
     # Loopback by default: the base file publishes this on every interface, behind a password
     # and no TLS, and Docker's published ports bypass host firewalls. Services reach it over the
     # groovemap network. DATA_BIND_ADDRESS publishes it elsewhere.
@@ -100,6 +109,9 @@ services:
   # Docker _FILE secret credential the rabbitmq service itself uses, instead
   # of the base file's plaintext RABBITMQADMIN_USERNAME/PASSWORD.
   rabbitmq-dlq-policy-init:
+    environment:
+      RABBITMQADMIN_USERNAME: !reset null
+      RABBITMQADMIN_PASSWORD: !reset null
     secrets:
       - rabbitmq_password
       - rabbitmq_username
@@ -187,9 +199,9 @@ services:
       - "autovacuum_vacuum_cost_delay=2ms"
     environment:
       POSTGRES_DB: groovemap
-      POSTGRES_USER:  # unset base value so _FILE takes effect
+      POSTGRES_USER: !reset null  # remove the base value so _FILE takes effect
       POSTGRES_USER_FILE: /run/secrets/postgres_username
-      POSTGRES_PASSWORD:  # unset base value so _FILE takes effect
+      POSTGRES_PASSWORD: !reset null  # remove the base value so _FILE takes effect
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     secrets:
       - postgres_username
@@ -225,6 +237,8 @@ services:
       retries: 10
       start_period: 60s
     environment:
+      # neo4j-entrypoint.sh sets NEO4J_AUTH from the secret file and refuses to start without it.
+      NEO4J_AUTH: !reset null
       JAVA_TOOL_OPTIONS: '--enable-native-access=ALL-UNNAMED'
       NEO4J_dbms_memory_transaction_total_max: ${NEO4J_TRANSACTION_MEMORY_MAX:-8G}
       # --- Memory: heap 8G + page cache 16G = ~24G (the 263M-relationship graph on lux runs a larger page cache via NEO4J_PAGECACHE_SIZE); the transaction
@@ -312,9 +326,9 @@ services:
     restart: always
     user: "${UID:-1000}:${GID:-1000}"
     environment:
-      DATA_SOURCE_PASS:  # unset base value so _FILE takes effect
+      DATA_SOURCE_PASS: !reset null  # remove the base value so _FILE takes effect
       DATA_SOURCE_PASS_FILE: /run/secrets/postgres_password
-      DATA_SOURCE_USER:  # unset base value so _FILE takes effect
+      DATA_SOURCE_USER: !reset null  # remove the base value so _FILE takes effect
       DATA_SOURCE_USER_FILE: /run/secrets/postgres_username
     secrets:
       - postgres_username
@@ -370,7 +384,7 @@ services:
     environment:
       # Anonymous Viewer access is a dev-only convenience.
       GF_AUTH_ANONYMOUS_ENABLED: "false"
-      GF_SECURITY_ADMIN_PASSWORD:  # unset base value so __FILE takes effect
+      GF_SECURITY_ADMIN_PASSWORD: !reset null  # remove the base value so __FILE takes effect
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
     secrets:
       - grafana_admin_password
@@ -378,8 +392,11 @@ services:
   schema-init:
     environment:
       <<: *otel-prod-env
+      NEO4J_PASSWORD: !reset null
       NEO4J_PASSWORD_FILE: /run/secrets/neo4j_password
+      POSTGRES_PASSWORD: !reset null
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_USERNAME: !reset null
       POSTGRES_USERNAME_FILE: /run/secrets/postgres_username
     secrets:
       - neo4j_password
@@ -399,19 +416,27 @@ services:
       # Password reset emails embed this as an absolute link, so the localhost
       # default would mail every recipient a link to their own machine.
       APP_BASE_URL: "${APP_BASE_URL:?APP_BASE_URL must be set to the public frontend origin}"
+      JWT_SECRET_KEY: !reset null
       JWT_SECRET_KEY_FILE: /run/secrets/jwt_secret_key
+      NEO4J_PASSWORD: !reset null
       NEO4J_PASSWORD_FILE: /run/secrets/neo4j_password
       ENCRYPTION_MASTER_KEY_FILE: /run/secrets/encryption_master_key
       # Optional — Resend email (when not set, password reset links are logged)
       RESEND_API_KEY_FILE: /run/secrets/resend_api_key
       RESEND_SENDER_EMAIL: "${RESEND_SENDER_EMAIL:-noreply@groovemap.music}"
       RESEND_SENDER_NAME: "${RESEND_SENDER_NAME:-GrooveMap}"
+      POSTGRES_PASSWORD: !reset null
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_USERNAME: !reset null
       POSTGRES_USERNAME_FILE: /run/secrets/postgres_username
+      NLQ_API_KEY: !reset null
       NLQ_API_KEY_FILE: /run/secrets/nlq_api_key
+      RABBITMQ_PASSWORD: !reset null
       RABBITMQ_PASSWORD_FILE: /run/secrets/rabbitmq_password
+      RABBITMQ_USERNAME: !reset null
       RABBITMQ_USERNAME_FILE: /run/secrets/rabbitmq_username
       VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
+      INSIGHTS_INTERNAL_SECRET: !reset null
       INSIGHTS_INTERNAL_SECRET_FILE: /run/secrets/insights_internal_secret
     secrets:
       - jwt_secret_key
@@ -433,7 +458,9 @@ services:
     restart: always
     environment:
       <<: *otel-prod-env
+      RABBITMQ_PASSWORD: !reset null
       RABBITMQ_PASSWORD_FILE: /run/secrets/rabbitmq_password
+      RABBITMQ_USERNAME: !reset null
       RABBITMQ_USERNAME_FILE: /run/secrets/rabbitmq_username
     secrets:
       - rabbitmq_username
@@ -445,7 +472,9 @@ services:
     restart: always
     environment:
       <<: *otel-prod-env
+      RABBITMQ_PASSWORD: !reset null
       RABBITMQ_PASSWORD_FILE: /run/secrets/rabbitmq_password
+      RABBITMQ_USERNAME: !reset null
       RABBITMQ_USERNAME_FILE: /run/secrets/rabbitmq_username
     secrets:
       - rabbitmq_username
@@ -457,8 +486,11 @@ services:
     restart: always
     environment:
       <<: *otel-prod-env
+      NEO4J_PASSWORD: !reset null
       NEO4J_PASSWORD_FILE: /run/secrets/neo4j_password
+      RABBITMQ_PASSWORD: !reset null
       RABBITMQ_PASSWORD_FILE: /run/secrets/rabbitmq_password
+      RABBITMQ_USERNAME: !reset null
       RABBITMQ_USERNAME_FILE: /run/secrets/rabbitmq_username
     secrets:
       - neo4j_password
@@ -473,9 +505,13 @@ services:
     memswap_limit: ${TABLEINATOR_MEMORY_LIMIT:-0}
     environment:
       <<: *otel-prod-env
+      POSTGRES_PASSWORD: !reset null
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_USERNAME: !reset null
       POSTGRES_USERNAME_FILE: /run/secrets/postgres_username
+      RABBITMQ_PASSWORD: !reset null
       RABBITMQ_PASSWORD_FILE: /run/secrets/rabbitmq_password
+      RABBITMQ_USERNAME: !reset null
       RABBITMQ_USERNAME_FILE: /run/secrets/rabbitmq_username
     secrets:
       - rabbitmq_username
@@ -492,8 +528,11 @@ services:
     memswap_limit: ${BRAINZGRAPHINATOR_MEMORY_LIMIT:-1g}
     environment:
       <<: *otel-prod-env
+      NEO4J_PASSWORD: !reset null
       NEO4J_PASSWORD_FILE: /run/secrets/neo4j_password
+      RABBITMQ_PASSWORD: !reset null
       RABBITMQ_PASSWORD_FILE: /run/secrets/rabbitmq_password
+      RABBITMQ_USERNAME: !reset null
       RABBITMQ_USERNAME_FILE: /run/secrets/rabbitmq_username
     secrets:
       - neo4j_password
@@ -509,9 +548,13 @@ services:
     memswap_limit: ${BRAINZTABLEINATOR_MEMORY_LIMIT:-1g}
     environment:
       <<: *otel-prod-env
+      POSTGRES_PASSWORD: !reset null
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_USERNAME: !reset null
       POSTGRES_USERNAME_FILE: /run/secrets/postgres_username
+      RABBITMQ_PASSWORD: !reset null
       RABBITMQ_PASSWORD_FILE: /run/secrets/rabbitmq_password
+      RABBITMQ_USERNAME: !reset null
       RABBITMQ_USERNAME_FILE: /run/secrets/rabbitmq_username
     secrets:
       - rabbitmq_username
@@ -528,8 +571,11 @@ services:
       # production. Reset it: the console's Secure default applies, and the production
       # console must be reached over HTTPS (docs/configuration.md).
       SESSION_COOKIE_SECURE: !reset null
+      NEO4J_PASSWORD: !reset null
       NEO4J_PASSWORD_FILE: /run/secrets/neo4j_password
+      POSTGRES_PASSWORD: !reset null
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_USERNAME: !reset null
       POSTGRES_USERNAME_FILE: /run/secrets/postgres_username
       GRAFANA_TOKEN_FILE: /run/secrets/grafana_viewer_token
     # Explicit opt-in for a trusted LAN without TLS: GROOVEMAP_ALLOW_INSECURE_CONSOLE=true
@@ -555,9 +601,12 @@ services:
     restart: always
     environment:
       <<: *otel-prod-env
+      POSTGRES_PASSWORD: !reset null
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_USERNAME: !reset null
       POSTGRES_USERNAME_FILE: /run/secrets/postgres_username
       VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
+      INSIGHTS_INTERNAL_SECRET: !reset null
       INSIGHTS_INTERNAL_SECRET_FILE: /run/secrets/insights_internal_secret
     secrets:
       - postgres_username
@@ -571,7 +620,9 @@ services:
   embeddings:
     environment:
       <<: *otel-prod-env
+      EMBEDDING_PIPELINE_POSTGRES_USERNAME: !reset null
       EMBEDDING_PIPELINE_POSTGRES_USERNAME_FILE: /run/secrets/embedding_pipeline_username
+      EMBEDDING_PIPELINE_POSTGRES_PASSWORD: !reset null
       EMBEDDING_PIPELINE_POSTGRES_PASSWORD_FILE: /run/secrets/embedding_pipeline_password
     secrets:
       - embedding_pipeline_username
@@ -582,7 +633,9 @@ services:
   similar-artists:
     environment:
       <<: *otel-prod-env
+      EMBEDDING_PIPELINE_POSTGRES_USERNAME: !reset null
       EMBEDDING_PIPELINE_POSTGRES_USERNAME_FILE: /run/secrets/embedding_pipeline_username
+      EMBEDDING_PIPELINE_POSTGRES_PASSWORD: !reset null
       EMBEDDING_PIPELINE_POSTGRES_PASSWORD_FILE: /run/secrets/embedding_pipeline_password
     secrets:
       - embedding_pipeline_username
