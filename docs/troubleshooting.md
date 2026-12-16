@@ -6,6 +6,14 @@ will not render, start, or stay healthy. Work through it from the top.
 Start with read-only evidence. Restarts, teardown, cache or queue clearing,
 migrations, and image changes require approval for the exact environment.
 
+The commands are written for the production stack that `just deploy` starts. A
+plain `docker compose` addresses it, because `just deploy` records the production
+overlays in `COMPOSE_FILE` in `.env`. Production stores require passwords, so a
+command that authenticates reads the password from the container's mounted
+secret. The development stack (`just deploy --dev`) has no store passwords and no
+mounted secrets. Where its command differs, the development form follows the
+production one.
+
 ## 1. Validate the repository
 
 Confirm that the stack definition itself is sound:
@@ -129,11 +137,17 @@ With approved credentials, use non-mutating probes:
 ```bash
 docker compose exec postgres pg_isready -U groovemap -d groovemap
 docker compose exec rabbitmq rabbitmq-diagnostics -q ping
-docker compose exec valkey valkey-cli ping
+docker compose exec valkey sh -c 'VALKEYCLI_AUTH="$(cat /run/secrets/valkey_password)"; export VALKEYCLI_AUTH; exec valkey-cli ping'
 ```
 
-For Neo4j, use the environment's approved secret-access method rather than
-placing a production password directly on a shared command line.
+On the development stack, Valkey has no password: run
+`docker compose exec valkey valkey-cli ping`.
+
+The Valkey line hands the password to `valkey-cli` in `VALKEYCLI_AUTH`. Never pass
+it as `valkey-cli -a`, because every local user can read a process's arguments
+(see [Dependency inspection](monitoring.md#dependency-inspection)). For Neo4j,
+use the environment's approved secret-access method rather than placing a
+production password directly on a shared command line.
 
 ## RabbitMQ message rates are empty in the management UI
 
@@ -177,11 +191,14 @@ What users see:
 Diagnose with read-only commands, with approved credentials:
 
 ```bash
-docker compose exec valkey valkey-cli info memory | grep -E 'used_memory_human|maxmemory_human|maxmemory_policy'
-docker compose exec valkey valkey-cli info errorstats
-docker compose exec valkey valkey-cli --bigkeys
+docker compose exec valkey sh -c 'VALKEYCLI_AUTH="$(cat /run/secrets/valkey_password)"; export VALKEYCLI_AUTH; exec valkey-cli info memory' | grep -E 'used_memory_human|maxmemory_human|maxmemory_policy'
+docker compose exec valkey sh -c 'VALKEYCLI_AUTH="$(cat /run/secrets/valkey_password)"; export VALKEYCLI_AUTH; exec valkey-cli info errorstats'
+docker compose exec valkey sh -c 'VALKEYCLI_AUTH="$(cat /run/secrets/valkey_password)"; export VALKEYCLI_AUTH; exec valkey-cli --bigkeys'
 docker compose logs --tail=200 api | grep -E 'valkey_write_rejected|Cache write failed'
 ```
+
+On the development stack, run the same `valkey-cli` commands without the
+`sh -c` wrapper, for example `docker compose exec valkey valkey-cli info memory`.
 
 `errorstat_OOM` confirms rejection by the server. The infrastructure dashboard
 panel "Valkey rejected writes and cache write failures" shows when it began.
