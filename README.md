@@ -114,6 +114,11 @@ scripts/migrate-master-year-to-int.sh
 Run them only against an approved environment after reviewing the script, current backup,
 affected-record count, and rollback procedure. `just check` and CI never invoke them.
 
+## Security and changes
+
+- Report a vulnerability privately as described in [SECURITY.md](SECURITY.md).
+- Read the [CHANGELOG](CHANGELOG.md) before you upgrade: it lists what changed and what to do.
+
 ## Boundaries
 
 - Internal service images are required, digest-pinned inputs.
