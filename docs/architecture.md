@@ -1069,7 +1069,7 @@ See [Monitoring](monitoring.md) for details.
 
 **📊 Total: ~34 million records • ~11.3GB compressed • ~76GB on disk (28GB Neo4j + 48GB PostgreSQL)**
 
-**⏱️ Initial load: ~2 days (parallel, limited by releases) • Update run: ~26 hours (~5x faster)**
+**⏱️ Per-type figures are from an earlier measurement; the current end-to-end timing (Discogs about 22 hours) is in the [homelab guide](homelab.md).**
 
 </div>
 

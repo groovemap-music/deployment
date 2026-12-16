@@ -1637,7 +1637,7 @@ def test_fresh_host_runs_both_phases_in_order(deploy: Deploy) -> None:
     assert values["COMPOSE_PROFILES"] == "musicbrainz"
     assert (deploy.root / "secrets" / "neo4j_password.txt").exists()
     out = result.stdout
-    assert out.index("Phase 1 of 2") < out.index("about two days") < out.index("Phase 2 of 2") < out.index("Your GrooveMap")
+    assert out.index("Phase 1 of 2") < out.index("about 22 hours") < out.index("Phase 2 of 2") < out.index("Your GrooveMap")
     assert "catalog-admin-setup --email" in out
 
 
@@ -2199,3 +2199,16 @@ def test_configure_and_enable_profile_keep_the_env_private(scratch_env: Path) ->
     assert helpers.main(["enable-profile"], environ={}) == 0
     assert _mode(scratch_env) == 0o600
     assert helpers.parse_env(scratch_env.read_text())["COMPOSE_PROFILES"] == "musicbrainz"
+
+
+def test_import_duration_is_one_answer_everywhere() -> None:
+    """The measured Discogs import time (docs/homelab.md) is the only figure stated anywhere."""
+    sources = ["README.md", "docs/homelab.md", "docs/quick-start.md", "scripts/deploy.sh", "docs/architecture.md"]
+    for rel in sources:
+        text = " ".join((ROOT / rel).read_text(encoding="utf-8").split())
+        assert "about 22 hours" in text, rel
+        assert "about two days" not in text, rel
+        assert "~40 hours" not in text or rel == "docs/architecture.md", rel
+        assert "hours to about two days" not in text, rel
+    homelab = " ".join((ROOT / "docs/homelab.md").read_text(encoding="utf-8").split())
+    assert "Discogs took about 22 hours and MusicBrainz about 10 hours" in homelab
