@@ -755,6 +755,12 @@ services:
       VALKEY_HOST: valkey
       DISCOGS_DATA_ROOT: /discogs-data
       MUSICBRAINZ_DATA_ROOT: /musicbrainz-data
+      # Discogs OAuth settings, read from .env (see .env.example). A bare key (null value) passes the
+      # value through when .env or the shell sets it and leaves the variable unset otherwise, so an
+      # unset value keeps catalog-api's defaults (out-of-band flow, its default User-Agent) instead of
+      # becoming an empty string.
+      DISCOGS_OAUTH_CALLBACK_URL:
+      DISCOGS_USER_AGENT:
       DB_PROFILING: "${DB_PROFILING:-true}"
       # NLQ (Natural Language Queries) — disabled by default
       NLQ_ENABLED: "${NLQ_ENABLED:-false}"
