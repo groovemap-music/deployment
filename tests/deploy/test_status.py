@@ -162,7 +162,7 @@ def test_a_complete_gate_with_musicbrainz_not_yet_enabled_says_to_run_deploy(tmp
     assert code == 0
     assert "Discogs gate: COMPLETE (exit 0)" in out
     assert "phase 1 finished" in out
-    assert "not enabled" in line(out, "brainzgraphinator") and "run `just deploy`" in line(out, "brainzgraphinator")
+    assert "not enabled" in line(out, "brainzgraphinator") and "run `bash scripts/deploy.sh`" in line(out, "brainzgraphinator")
     assert "installed, healthy" in line(out, "extractor-discogs") and "importing" not in line(out, "extractor-discogs")
 
 

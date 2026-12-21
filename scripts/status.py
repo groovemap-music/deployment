@@ -223,7 +223,7 @@ def classify(
             if gate_code == 3:
                 return ServiceRow(service, "waiting-on-gate", note="MusicBrainz is not enabled until the Discogs import completes")
             if gate_code == 0:
-                return ServiceRow(service, "not enabled", note="the Discogs gate is complete: run `just deploy` to enable MusicBrainz")
+                return ServiceRow(service, "not enabled", note="the Discogs gate is complete: run `bash scripts/deploy.sh` to enable MusicBrainz")
             return ServiceRow(service, "not enabled", note="the Discogs gate cannot be read, so whether to enable MusicBrainz is unknown")
         if service in stores.LOCAL_STORE_SERVICES["postgres"] and "postgres" in external:
             return ServiceRow(service, "external", note="PostgreSQL is not a container of this stack")
@@ -308,7 +308,7 @@ def probe_gate(
 
 def phase(containers: Mapping[str, Container], gate_result: Gate, musicbrainz_enabled: bool) -> str:
     if not containers:
-        return "not installed: nothing of GrooveMap exists on this Docker host yet (run `just deploy`)"
+        return "not installed: nothing of GrooveMap exists on this Docker host yet (run `bash scripts/deploy.sh`)"
     if gate_result.code == 2:
         return "installed; the phase cannot be told because the Discogs gate cannot be read"
     if musicbrainz_enabled and gate_result.code == 0:
@@ -316,7 +316,7 @@ def phase(containers: Mapping[str, Container], gate_result: Gate, musicbrainz_en
     if musicbrainz_enabled:
         return "MusicBrainz is enabled in .env but the Discogs gate is not complete"
     if gate_result.code == 0:
-        return "phase 1 finished: the Discogs import is complete and MusicBrainz is not enabled yet (run `just deploy`)"
+        return "phase 1 finished: the Discogs import is complete and MusicBrainz is not enabled yet (run `bash scripts/deploy.sh`)"
     return "phase 1: importing Discogs; MusicBrainz waits on the gate"
 
 
