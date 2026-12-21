@@ -17,7 +17,6 @@ dependencies = [
 [dependency-groups]
 dev = [
     "build>=1.6.1",
-    "commitizen>=4.19.2",
     "cyclonedx-bom>=7.5.0",
     "mypy>=2.4.0",
     "pip-audit>=2.10.1",
@@ -109,13 +108,3 @@ exclude_lines = [
     "raise AssertionError",
     "raise NotImplementedError",
 ]
-
-[tool.commitizen]
-name = "cz_conventional_commits"
-version_provider = "uv"
-version_scheme = "pep440"
-version_files = []
-tag_format = "v$version"
-annotated_tag = true
-update_changelog_on_bump = true
-changelog_file = "CHANGELOG.md"
