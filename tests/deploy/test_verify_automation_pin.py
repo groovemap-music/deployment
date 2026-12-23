@@ -50,10 +50,16 @@ def test_tag_match_is_exact_not_a_prefix() -> None:
 def test_find_pins_reads_sha_and_tag_from_the_comment() -> None:
     text = f"jobs:\n  ci:\n    uses: groovemap-music/automation/.github/workflows/reusable-ci.yml@{COMMIT} # v0.1.0\n"
     assert pin_check.find_pins([text]) == {(COMMIT, "v0.1.0")}
-    assert pin_check.find_pins([text.replace(" # v0.1.0", "")]) == set()
+    assert pin_check.find_pins(["name: ci\n"]) == set()
 
 
 def test_current_workflow_pin_is_found() -> None:
     root = Path(__file__).resolve().parents[2]
     pins = pin_check.find_pins([path.read_text() for path in (root / ".github/workflows").glob("*.yml")])
     assert pins == {(COMMIT, "v0.1.0")}
+
+
+def test_unparseable_automation_reference_fails_closed() -> None:
+    line = f"    uses: groovemap-music/automation/.github/workflows/reusable-ci.yml@{COMMIT}\n"
+    with pytest.raises(pin_check.PinError, match="not '@<40-hex sha>"):
+        pin_check.find_pins([line])

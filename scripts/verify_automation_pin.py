@@ -19,6 +19,7 @@ REPOSITORY_URL = "https://github.com/groovemap-music/automation.git"
 PIN_LINE = re.compile(
     r"^\s*(?:-\s+)?uses:\s*groovemap-music/automation/\S+@(?P<sha>[0-9a-f]{40})\s+#\s+(?P<tag>v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\s*$"
 )
+ANY_AUTOMATION_USE = re.compile(r"^\s*(?:-\s+)?uses:\s*groovemap-music/automation[/@]")
 
 
 class PinError(Exception):
@@ -30,7 +31,11 @@ def find_pins(workflow_texts: list[str]) -> set[tuple[str, str]]:
     pins: set[tuple[str, str]] = set()
     for text in workflow_texts:
         for line in text.splitlines():
+            if not ANY_AUTOMATION_USE.match(line):
+                continue
             match = PIN_LINE.match(line)
+            if match is None:
+                raise PinError(f"automation reference is not '@<40-hex sha> # vX.Y.Z': {line.strip()}")
             if match:
                 pins.add((match["sha"], match["tag"]))
     return pins
@@ -79,9 +84,13 @@ def list_tags(tag: str) -> str:
     return result.stdout
 
 
-def main() -> int:
+def main(argv: list[str]) -> int:
     workflows = sorted(Path(".github/workflows").glob("*.yml"))
-    pins = find_pins([path.read_text() for path in workflows])
+    try:
+        pins = find_pins([path.read_text() for path in workflows])
+    except PinError as error:
+        print(f"ERROR {error}", file=sys.stderr)
+        return 2
     if len(pins) != 1:
         print(
             "ERROR .github/workflows/*.yml must pin groovemap-music/automation to exactly one '@<40-hex sha> # vX.Y.Z'",
@@ -89,6 +98,9 @@ def main() -> int:
         )
         return 2
     ((pin, tag),) = pins
+    if argv and argv != [pin]:
+        print(f"ERROR the SHA to be fetched ({' '.join(argv)}) is not the verified pin ({pin})", file=sys.stderr)
+        return 2
     try:
         verify(pin, tag, list_tags(tag))
     except PinError as error:
@@ -99,4 +111,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
