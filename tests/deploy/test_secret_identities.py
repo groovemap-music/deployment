@@ -46,10 +46,10 @@ INVENTORY: dict[str, dict[str, str]] = {
         "image_user": "nobody",
         "reads_as": "owner",
     },
-    # Linux/amd64 config sha256:99c18bb74f4ab0ede598ff3862927480c0622f0d98fbcc6ba91c9a3922c46890:
+    # Linux/amd64 config sha256:c8b14fbc5103e3a0ab099ca9b32c156900dcecd3f9fbd5505c34408d5d7de873:
     # User 59000:59000, entrypoint /redis_exporter; Compose runs it as the secret owner.
     "valkey-exporter": {
-        "image": "oliver006/redis_exporter:v1.99.0@sha256:2c0cdc2452096b5af460d870e72fa6ee2ebb971780f443a616885685d2c0ebad",
+        "image": "oliver006/redis_exporter:v1.100.0@sha256:726d1dfe7f19aba7118541081a4991e367f6e6fda012756ab3cea3a3a9852ea9",
         "image_user": "59000:59000",
         "reads_as": "owner",
     },
@@ -64,17 +64,17 @@ INVENTORY: dict[str, dict[str, str]] = {
     # Inspected the pinned RabbitMQ 4-management image config:
     # No USER; docker-entrypoint.sh still starts as root.
     "rabbitmq": {
-        "image": "rabbitmq:4-management@sha256:73dca939cbad888a3111f3db20800f1d30d6c66cae55339423bbfa4e7a425fb7",
+        "image": "rabbitmq:4-management@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5",
         "image_user": "",
         "reads_as": "root",  # scripts/rabbitmq-entrypoint.sh, before docker-entrypoint.sh drops
     },
     "rabbitmq-dlq-policy-init": {
-        "image": "rabbitmq:4-management@sha256:73dca939cbad888a3111f3db20800f1d30d6c66cae55339423bbfa4e7a425fb7",
+        "image": "rabbitmq:4-management@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5",
         "image_user": "",
         "reads_as": "root",  # runs as the image default (root); scripts/rabbitmq-dlq-policy-init.sh
     },
     "data-volume-init": {
-        "image": "rabbitmq:4-management@sha256:73dca939cbad888a3111f3db20800f1d30d6c66cae55339423bbfa4e7a425fb7",
+        "image": "rabbitmq:4-management@sha256:55a4d0c7057da93a9888eaba861745a673c863b6fd161e2bb01f0de4802c1df5",
         "image_user": "",
         "reads_as": "root",  # user 0:0 with CHOWN + DAC_READ_SEARCH only; scripts/data-volume-init.sh reads no secret
     },
