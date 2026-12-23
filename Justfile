@@ -47,6 +47,7 @@ hygiene *args:
     cache="$(git rev-parse --git-common-dir)/publication-hygiene"
     script="$cache/$pin.py"
     if [[ "${1:-}" == --fetch ]]; then
+      python3 -I -B scripts/verify_automation_pin.py
       if [[ ! -s "$script" ]]; then
         mkdir -p "$cache"
         work="$(mktemp -d "$cache/fetch.XXXXXX")"
