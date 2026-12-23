@@ -116,6 +116,85 @@ def test_large_hosts_get_the_overlay_defaults_with_a_transaction_cap_below_the_h
     assert sizing["NEO4J_TRANSACTION_MEMORY_MAX"] == "5g"
 
 
+@pytest.mark.parametrize(
+    ("total", "expected"),
+    [
+        (8, (1, 1, 128)),
+        (16, (2, 3, 256)),
+        (24, (3, 7, 384)),
+        (32, (4, 11, 512)),
+        (48, (6, 18, 768)),
+        (64, (6, 18, 1024)),
+        (256, (6, 18, 1024)),
+    ],
+)
+def test_postgres_sizing_formula(total: int, expected: tuple[int, int, int]) -> None:
+    sizing = helpers.postgres_sizing(total)
+    assert (sizing.shared_buffers, sizing.effective_cache, sizing.maintenance_mb) == expected
+    assert sizing.shared_buffers <= sizing.effective_cache
+
+
+def test_postgres_sizing_env_uses_units_postgres_reads() -> None:
+    assert helpers.postgres_sizing(16).env() == {
+        "POSTGRES_SHARED_BUFFERS": "2GB",
+        "POSTGRES_EFFECTIVE_CACHE_SIZE": "3GB",
+        "POSTGRES_MAINTENANCE_WORK_MEM": "256MB",
+    }
+    assert helpers.postgres_sizing(64).env()["POSTGRES_MAINTENANCE_WORK_MEM"] == "1GB"
+
+
+def test_large_hosts_get_the_overlay_postgres_defaults_and_the_overlay_reads_the_sizing() -> None:
+    # gm-deployment-8vtz: the overlay fixed shared_buffers=6GB and effective_cache_size=18GB on every host.
+    command = _load_compose(ROOT / "docker-compose.prod.yml")["services"]["postgres"]["command"]
+    sizing = helpers.postgres_sizing(64).env()
+    for setting, key in (
+        ("shared_buffers", "POSTGRES_SHARED_BUFFERS"),
+        ("effective_cache_size", "POSTGRES_EFFECTIVE_CACHE_SIZE"),
+        ("maintenance_work_mem", "POSTGRES_MAINTENANCE_WORK_MEM"),
+    ):
+        assert f"{setting}=${{{key}:-{sizing[key]}}}" in command, setting
+    assert not [arg for arg in command if re.fullmatch(r"(shared_buffers|effective_cache_size|maintenance_work_mem)=\d+[kMG]B", arg)]
+
+
+@pytest.mark.parametrize("total", range(helpers.RAM_MINIMUMS["prod"][0], 257))
+def test_the_sized_stack_fits_every_production_host(total: int) -> None:
+    budget = helpers.memory_budget(total)
+    assert budget.allocated <= total, budget
+    assert budget.headroom == total - budget.allocated
+
+
+def test_the_budget_at_the_minimum_adds_up_where_the_fixed_overlay_did_not() -> None:
+    budget = helpers.memory_budget(16)
+    assert (budget.neo4j, budget.postgres, budget.other_services, budget.os_reserve) == (8, 2.25, 4, 1)
+    assert budget.headroom == 0.75
+    # The overlay's fixed 6 GB shared_buffers and 1 GB maintenance memory beside the same Neo4j: 20 GB on a 16 GB host.
+    fixed = budget.neo4j + helpers.PROD_PG_SHARED_BUFFERS_GB + helpers.PROD_PG_MAINTENANCE_MB / 1024 + budget.other_services + budget.os_reserve
+    assert fixed > 16
+
+
+def test_the_documented_postgres_sizing_and_budget_match_the_code() -> None:
+    configuration = (ROOT / "docs" / "configuration.md").read_text()
+    for total, label in ((16, "16 GB"), (32, "32 GB"), (64, "64 GB or more")):
+        env = helpers.postgres_sizing(total).env()
+        row = (
+            f"| {label} | `{env['POSTGRES_SHARED_BUFFERS']}` | `{env['POSTGRES_EFFECTIVE_CACHE_SIZE']}` | `{env['POSTGRES_MAINTENANCE_WORK_MEM']}` |"
+        )
+        assert row in configuration
+    homelab = (ROOT / "docs" / "homelab.md").read_text()
+
+    def gb(value: float) -> str:
+        return f"{value:g} GB"
+
+    for total in (16, 32, 64):
+        budget = helpers.memory_budget(total)
+        row = (
+            f"| {total} GB | {gb(budget.neo4j)} | {gb(budget.postgres)} | {gb(budget.other_services)} | {gb(budget.os_reserve)} "
+            f"| {gb(budget.headroom)} |"
+        )
+        assert row in homelab
+    assert "about 16 GB of memory" not in (ROOT / "README.md").read_text()
+
+
 @pytest.mark.parametrize(("heap", "expected"), [(0.5, 1), (1, 1), (2, 1), (4.5, 3), (8, 5), (16, 11)])
 def test_transaction_cap_is_70_percent_of_the_heap_floor_1g(heap: float, expected: int) -> None:
     assert helpers.transaction_max_gb(heap) == expected
@@ -161,13 +240,60 @@ def test_configure_writes_sizing_and_base_url_once(tmp_path: Path) -> None:
     assert values["NEO4J_MEMORY_LIMIT"] == "28G"
     assert values["NEO4J_TRANSACTION_MEMORY_MAX"] == "3g"
     assert values["APP_BASE_URL"] == "http://lab:8006"
+    assert values["POSTGRES_SHARED_BUFFERS"] == "4GB"
+    assert values["POSTGRES_EFFECTIVE_CACHE_SIZE"] == "11GB"
+    assert values["POSTGRES_MAINTENANCE_WORK_MEM"] == "512MB"
     assert "Sized Neo4j" in messages[0]
+    assert "Sized PostgreSQL" in messages[1]
 
     env.write_text(env.read_text().replace("NEO4J_HEAP_SIZE=5g", "NEO4J_HEAP_SIZE=6g"))
     before = env.read_text()
     messages = helpers.configure(env, ROOT / ".env.example", 128 * GIB, "lab", {})
     assert env.read_text() == before
     assert "Keeping the Neo4j sizing" in messages[0]
+    assert "Keeping the PostgreSQL sizing" in messages[1]
+
+
+def test_configure_sizes_postgres_on_the_minimum_host(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text("APP_BASE_URL=http://lab:8006\n")
+    helpers.configure(env, ROOT / ".env.example", int(15.4 * GIB), "lab", {})
+    values = helpers.parse_env(env.read_text())
+    assert (values["POSTGRES_SHARED_BUFFERS"], values["POSTGRES_EFFECTIVE_CACHE_SIZE"], values["POSTGRES_MAINTENANCE_WORK_MEM"]) == (
+        "2GB",
+        "3GB",
+        "256MB",
+    )
+    assert f"{helpers.PG_SIZING_MARKER} for about 16 GB" in env.read_text()
+
+
+def test_a_deployment_sized_before_postgres_was_gets_postgres_sizing_and_keeps_neo4j(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    neo4j = f"{helpers.SIZING_MARKER} for about 16 GB\nNEO4J_HEAP_SIZE=3g\nAPP_BASE_URL=http://lab:8006\n"
+    env.write_text(neo4j)
+    helpers.configure(env, ROOT / ".env.example", 16 * GIB, "lab", {})
+    text = env.read_text()
+    assert text.startswith(neo4j)
+    assert helpers.parse_env(text)["POSTGRES_SHARED_BUFFERS"] == "2GB"
+
+
+def test_postgres_sizing_keeps_an_operator_choice_and_never_rewrites() -> None:
+    sizing = helpers.postgres_sizing(32)
+    assert helpers.plan_postgres_sizing("POSTGRES_SHARED_BUFFERS=8GB\nPOSTGRES_EFFECTIVE_CACHE_SIZE=\n", {}, sizing) == {
+        "POSTGRES_EFFECTIVE_CACHE_SIZE": "11GB",
+        "POSTGRES_MAINTENANCE_WORK_MEM": "512MB",
+    }
+    template = {"POSTGRES_SHARED_BUFFERS": "6GB"}
+    assert helpers.plan_postgres_sizing("POSTGRES_SHARED_BUFFERS=6GB\n", template, sizing)["POSTGRES_SHARED_BUFFERS"] == "4GB"
+    assert helpers.plan_postgres_sizing(f"{helpers.PG_SIZING_MARKER}\n", {}, sizing) == {}
+
+
+def test_configure_writes_no_postgres_sizing_for_an_external_postgres(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text("GROOVEMAP_POSTGRES=external\nAPP_BASE_URL=http://lab:8006\n")
+    messages = helpers.configure(env, ROOT / ".env.example", 16 * GIB, "lab", {})
+    assert not set(helpers.PG_SIZING_KEYS) & helpers.parse_env(env.read_text()).keys()
+    assert "PostgreSQL is external" in messages[1]
 
 
 def test_configure_keeps_a_set_base_url_and_uses_the_web_bind_address(tmp_path: Path) -> None:
@@ -396,6 +522,23 @@ def test_configured_ports_follow_the_overlay_bind_groups() -> None:
     assert prod["VALKEY_HOST_PORT"].address == "127.0.0.1"
     assert dev["VALKEY_HOST_PORT"].address == ""
     assert prod["GRAFANA_HOST_PORT"].port == 3000
+
+
+def test_prod_data_ports_are_checked_and_advertised_on_loopback() -> None:
+    prod = {port.variable: port for port in helpers.configured_ports("prod", {}, {})}
+    for variable in (
+        "POSTGRES_HOST_PORT",
+        "NEO4J_HTTP_HOST_PORT",
+        "NEO4J_BOLT_HOST_PORT",
+        "RABBITMQ_AMQP_HOST_PORT",
+        "RABBITMQ_MANAGEMENT_HOST_PORT",
+    ):
+        assert prod[variable].address == "127.0.0.1", variable
+    assert prod["GRAFANA_HOST_PORT"].address == ""
+    urls = {label: url for label, url, _ in helpers.endpoints("prod", {}, {}, "lab")}
+    assert urls["Neo4j Browser"] == "http://127.0.0.1:7474"
+    assert urls["RabbitMQ management"] == "http://127.0.0.1:15672"
+    assert urls["Operations console"] == "http://lab:8003"
 
 
 def test_port_table_covers_every_published_host_port() -> None:
@@ -1250,7 +1393,7 @@ def test_endpoints_use_configured_ports_and_addresses() -> None:
     rows = helpers.endpoints("prod", {"DASHBOARD_HOST_PORT": "9003", "WEB_BIND_ADDRESS": "192.168.1.5"}, {}, "lab")
     urls = {label: url for label, url, _ in rows}
     assert urls["Operations console"] == "http://192.168.1.5:9003"
-    assert urls["Neo4j Browser"] == "http://lab:7474"
+    assert urls["Neo4j Browser"] == "http://127.0.0.1:7474"
     assert "secrets/grafana_admin_password.txt" in {label: note for label, _, note in rows}["Grafana"]
     dev = helpers.render_endpoints(helpers.endpoints("dev", {"DATA_BIND_ADDRESS": "::1"}, {}, "lab"))
     assert "http://[::1]:15672" in dev
@@ -1287,6 +1430,49 @@ def test_main_configure_and_endpoints(scratch_env: Path, capsys: pytest.CaptureF
     assert helpers.main(["endpoints", "--mode", "prod"], environ={}) == 0
     assert "Operations console" in capsys.readouterr().out
     assert helpers.main(["preflight", "--yes"], docker=helpers.Docker(FakeRunner(info={})), environ={}) == 3
+
+
+def test_main_configure_stops_on_a_store_mode_it_cannot_read(scratch_env: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    scratch_env.write_text("GROOVEMAP_POSTGRES=elsewhere\n")
+    assert helpers.main(["configure"], docker=helpers.Docker(FakeRunner()), environ={}) == 3
+    assert "is not a store mode" in capsys.readouterr().err
+
+
+# --- the image pins in an existing .env ----------------------------------------------------
+
+PLACEHOLDER = "@sha256:REPLACE_WITH_64_HEX_CHARACTERS"
+
+
+def test_template_image_keys_are_the_assigned_image_variables_in_order() -> None:
+    text = f"# OLD_IMAGE=x{PLACEHOLDER}\nB_IMAGE=b{PLACEHOLDER}\nAPI_HOST_PORT=8004\nA_IMAGE=a{PLACEHOLDER}\nB_IMAGE=again\n"
+    assert helpers.template_image_keys(text) == ["B_IMAGE", "A_IMAGE"]
+
+
+def test_the_repository_template_lists_every_image_compose_requires() -> None:
+    keys = helpers.template_image_keys((ROOT / ".env.example").read_text())
+    required = set(re.findall(r"\$\{([A-Z0-9_]+_IMAGE):\?", (ROOT / "docker-compose.yml").read_text()))
+    assert required
+    assert required <= set(keys)
+
+
+def test_an_image_is_unset_when_empty_missing_or_still_the_template_placeholder() -> None:
+    keys = ["A_IMAGE", "B_IMAGE", "C_IMAGE", "D_IMAGE", "E_IMAGE"]
+    env_values = {"A_IMAGE": "a@sha256:" + "1" * 64, "B_IMAGE": "", "C_IMAGE": f"c{PLACEHOLDER}", "E_IMAGE": "e@sha256:" + "2" * 64}
+    environ = {"E_IMAGE": "", "D_IMAGE": "d@sha256:" + "3" * 64}  # the shell outranks .env, as in Compose
+    assert helpers.unset_images(keys, env_values, environ) == ["B_IMAGE", "C_IMAGE", "E_IMAGE"]
+
+
+def test_env_images_goes_ahead_when_every_pin_or_none_is_set_and_stops_on_some() -> None:
+    keys = ["A_IMAGE", "B_IMAGE"]
+    pinned = {"A_IMAGE": "a@sha256:" + "1" * 64, "B_IMAGE": "b@sha256:" + "2" * 64}
+    assert helpers.env_images_finding(keys, pinned, {}) is None
+    assert helpers.env_images_finding(keys, {"API_HOST_PORT": "18004"}, {}) is None  # deploy runs env-init then
+    finding = helpers.env_images_finding(keys, {"A_IMAGE": pinned["A_IMAGE"]}, {})
+    assert finding is not None
+    assert finding.level == "stop"
+    assert "B_IMAGE" in finding.message
+    assert "A_IMAGE" not in finding.message
+    assert "just env-init" in finding.hint
 
 
 # --- scripts/deploy.sh, with docker and the gate faked ---------------------------------
@@ -1446,11 +1632,12 @@ def test_fresh_host_runs_both_phases_in_order(deploy: Deploy) -> None:
     values = deploy.env_values
     assert values["CATALOG_API_IMAGE"].startswith("ghcr.io/groovemap-music/catalog-api@sha256:")
     assert tuple(values[key] for key in helpers.SIZING_KEYS) == ("8g", "16g", "48G", "5g")
+    assert tuple(values[key] for key in helpers.PG_SIZING_KEYS) == ("6GB", "18GB", "1GB")
     assert values["APP_BASE_URL"].startswith("http://")
     assert values["COMPOSE_PROFILES"] == "musicbrainz"
     assert (deploy.root / "secrets" / "neo4j_password.txt").exists()
     out = result.stdout
-    assert out.index("Phase 1 of 2") < out.index("about two days") < out.index("Phase 2 of 2") < out.index("Your GrooveMap")
+    assert out.index("Phase 1 of 2") < out.index("about 22 hours") < out.index("Phase 2 of 2") < out.index("Your GrooveMap")
     assert "catalog-admin-setup --email" in out
 
 
@@ -1505,6 +1692,60 @@ def test_rerun_during_the_import_resumes_the_wait(deploy: Deploy) -> None:
     ]
     assert ".env already exists; keeping it." in result.stdout
     assert helpers.read_env(deploy.root / ".env") == helpers.parse_env(env_before) | {"COMPOSE_PROFILES": "musicbrainz"}
+
+
+def _reviewed_images(deploy: Deploy) -> dict[str, str]:
+    """Every image .env.example lists, as `just env-init` pins it."""
+    digests = helpers.load_image_policy().RELEASED_IMAGE_DIGESTS
+    template = helpers.parse_env((deploy.root / ".env.example").read_text())
+    keys = helpers.template_image_keys((deploy.root / ".env.example").read_text())
+    return {key: template[key].replace("REPLACE_WITH_64_HEX_CHARACTERS", digests[key]) for key in keys}
+
+
+def test_an_env_holding_only_the_port_the_preflight_asked_for_is_completed_by_env_init(deploy: Deploy) -> None:
+    # The first-run trap: the preflight's port hint leads to a .env with just that line. Deploy
+    # used to keep it as it was, and every Compose call then failed on the missing image pins.
+    deploy.write_env("API_HOST_PORT=18004\n")
+    result = deploy.run("--no-wait", "--no-admin")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert ".env already exists; keeping it." not in result.stdout
+    assert ".env has no image digests yet" in result.stdout
+    assert "added new keys from .env.example" in result.stdout
+    text = (deploy.root / ".env").read_text()
+    assert text.startswith("API_HOST_PORT=18004\n")
+    values = deploy.env_values
+    assert values["API_HOST_PORT"] == "18004"
+    assert {key: values.get(key) for key in _reviewed_images(deploy)} == _reviewed_images(deploy)
+    assert helpers.unset_images(_reviewed_images(deploy), values, {}) == []
+    assert deploy.ups == [f"docker compose {PROD} up -d --wait"]
+    # The previous file is kept, as `just env-init` keeps it.
+    backups = list(deploy.root.glob(".env.*.bak"))
+    assert [backup.read_text() for backup in backups] == ["API_HOST_PORT=18004\n"]
+
+
+def test_a_copied_template_with_placeholder_digests_is_completed_too(deploy: Deploy) -> None:
+    shutil.copy(deploy.root / ".env.example", deploy.root / ".env")
+    result = deploy.run("--no-wait", "--no-admin")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert ".env has no image digests yet" in result.stdout
+    values = deploy.env_values
+    assert {key: values.get(key) for key in _reviewed_images(deploy)} == _reviewed_images(deploy)
+    assert deploy.ups == [f"docker compose {PROD} up -d --wait"]
+
+
+def test_an_env_pinning_only_some_images_stops_and_names_env_init(deploy: Deploy) -> None:
+    assert deploy.run("--no-wait").returncode == 0
+    dropped = next(iter(_reviewed_images(deploy)))
+    older = "".join(line for line in (deploy.root / ".env").read_text().splitlines(keepends=True) if not line.startswith(f"{dropped}="))
+    deploy.write_env(older)
+    result = deploy.run("--no-wait")
+    assert result.returncode == 3, result.stdout + result.stderr
+    assert "[stop]" in result.stdout
+    assert dropped in result.stdout
+    assert "just env-init" in result.stdout
+    assert "python3 scripts/env-init.py" in result.stdout
+    assert (deploy.root / ".env").read_text() == older
+    assert _compose_calls(deploy.calls) == []
 
 
 def test_interrupting_the_wait_exits_130_and_says_how_to_resume(deploy: Deploy) -> None:
@@ -1699,7 +1940,7 @@ def test_dev_uses_the_base_stack_without_secrets_or_sizing(deploy: Deploy) -> No
     assert "gate --wait --interval 300" in deploy.calls
     assert not (deploy.root / "secrets").exists()
     assert deploy.env_values["NEO4J_HEAP_SIZE"] == "2G"
-    assert not {"NEO4J_MEMORY_LIMIT", "NEO4J_TRANSACTION_MEMORY_MAX"} & deploy.env_values.keys()
+    assert not {"NEO4J_MEMORY_LIMIT", "NEO4J_TRANSACTION_MEMORY_MAX", *helpers.PG_SIZING_KEYS} & deploy.env_values.keys()
     assert "user admin, password groovemap" in result.stdout
 
 
@@ -1958,3 +2199,16 @@ def test_configure_and_enable_profile_keep_the_env_private(scratch_env: Path) ->
     assert helpers.main(["enable-profile"], environ={}) == 0
     assert _mode(scratch_env) == 0o600
     assert helpers.parse_env(scratch_env.read_text())["COMPOSE_PROFILES"] == "musicbrainz"
+
+
+def test_import_duration_is_one_answer_everywhere() -> None:
+    """The measured Discogs import time (docs/homelab.md) is the only figure stated anywhere."""
+    sources = ["README.md", "docs/homelab.md", "docs/quick-start.md", "scripts/deploy.sh", "docs/architecture.md"]
+    for rel in sources:
+        text = " ".join((ROOT / rel).read_text(encoding="utf-8").split())
+        assert "about 22 hours" in text, rel
+        assert "about two days" not in text, rel
+        assert "~40 hours" not in text or rel == "docs/architecture.md", rel
+        assert "hours to about two days" not in text, rel
+    homelab = " ".join((ROOT / "docs/homelab.md").read_text(encoding="utf-8").split())
+    assert "Discogs took about 22 hours and MusicBrainz about 10 hours" in homelab

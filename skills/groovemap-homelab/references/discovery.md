@@ -19,7 +19,8 @@ docker info --format 'arch={{.Architecture}} mem={{.MemTotal}} cpus={{.NCPU}} ro
 - `arch` is `x86_64` or `aarch64`: GrooveMap's images are multi-arch and run natively on both.
   `just deploy` stops on any other architecture.
 - `mem` is what Docker can use (on Docker Desktop, the VM's share). Production needs 16 GB and
-  recommends 32 GB.
+  recommends 32 GB; `just deploy` sizes Neo4j and PostgreSQL from it, and at 16 GB the budget is
+  tight and unmeasured.
 - `os` containing `Docker Desktop` means the data lives in the VM's disk image, so free space on
   the host disk is not what counts.
 
@@ -148,9 +149,9 @@ GrooveMap's defaults, and the `.env` variable that moves each one:
 | 8003 | `DASHBOARD_HOST_PORT` | `WEB_BIND_ADDRESS` |
 | 8004, 8005 | `API_HOST_PORT`, `API_HEALTH_HOST_PORT` | `WEB_BIND_ADDRESS` |
 | 8006, 8007 | `EXPLORE_HOST_PORT`, `EXPLORE_HEALTH_HOST_PORT` | `WEB_BIND_ADDRESS` |
-| 5433 | `POSTGRES_HOST_PORT` | `DATA_BIND_ADDRESS` |
-| 7474, 7687 | `NEO4J_HTTP_HOST_PORT`, `NEO4J_BOLT_HOST_PORT` | `DATA_BIND_ADDRESS` |
-| 5672, 15672 | `RABBITMQ_AMQP_HOST_PORT`, `RABBITMQ_MANAGEMENT_HOST_PORT` | `DATA_BIND_ADDRESS` |
+| 5433 | `POSTGRES_HOST_PORT` | `DATA_BIND_ADDRESS` (`127.0.0.1`) |
+| 7474, 7687 | `NEO4J_HTTP_HOST_PORT`, `NEO4J_BOLT_HOST_PORT` | `DATA_BIND_ADDRESS` (`127.0.0.1`) |
+| 5672, 15672 | `RABBITMQ_AMQP_HOST_PORT`, `RABBITMQ_MANAGEMENT_HOST_PORT` | `DATA_BIND_ADDRESS` (`127.0.0.1`) |
 | 15692, 6379, 8428, 10428 | `RABBITMQ_METRICS_HOST_PORT`, `VALKEY_HOST_PORT`, `VICTORIA_METRICS_HOST_PORT`, `VICTORIA_TRACES_HOST_PORT` | `INTERNAL_BIND_ADDRESS` (`127.0.0.1`) |
 
 A port is taken on loopback too if another service listens on `0.0.0.0`, so binding GrooveMap

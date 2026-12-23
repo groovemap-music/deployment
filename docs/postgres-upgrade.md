@@ -142,8 +142,8 @@ one, so plan for 2 × 252 GB in that period.
 
 Every step below changes the environment. Run them only with the operator's approval for that
 environment and window (`docs/maintenance.md`, Environment changes). The commands assume the
-production overlay. Use the same Compose files as `just deploy`: with an external store or shared
-monitoring, `.env` already sets `COMPOSE_FILE`; otherwise pass `-f docker-compose.yml -f
+production overlay. Use the same Compose files as `just deploy`: once it has run in production,
+`.env` already sets `COMPOSE_FILE`; otherwise pass `-f docker-compose.yml -f
 docker-compose.prod.yml`, plus `-f docker-compose.override.yml` when you have one. On the development
 stack, add `--dev` to every `just pg-upgrade` command.
 

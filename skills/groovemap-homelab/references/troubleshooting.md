@@ -86,7 +86,7 @@ days to rebuild.
   so re-check instead of retrying. Keep MusicBrainz off until the pass finishes, the SQL latch row
   has all four signals and a fresh `refreshed_at`, all four graph markers are present, the queues
   are drained and the gate exits 0. See
-  [late Discogs recovery](../../../docs/homelab.md#late-discogs-recovery).
+  [late Discogs recovery](../../../docs/rollout-log.md#late-discogs-recovery).
 - **`just status`** (read-only) shows per service state, the gate, the recorded decisions and any
   image that is not the reviewed digest.
 

@@ -184,11 +184,16 @@ the approved host secret-management process.
 bash scripts/create-secrets.sh
 ```
 
-This creates `secrets/` (mode `700`) with one file per secret (mode `600`):
+This creates `secrets/` (mode `700`) with one file per secret (mode `600`), and sets every
+file already there to `600` as well. It stops with exit 3, writing nothing, while any file
+still holds a `secrets.example/` placeholder (`your-...-here`): those values are public. It
+also stops with exit 3 when a secret it generates exists but is empty (left by a failed earlier
+run: delete it and re-run), and with exit 1, without writing the file, when python3 fails to
+generate a value.
 
 | File | Value or generation method |
 | --- | --- |
-| `jwt_secret_key.txt` | `openssl rand -hex 32` |
+| `jwt_secret_key.txt` | 64 random hex characters (32 bytes) |
 | `encryption_master_key.txt` | URL-safe base64 of 32 random bytes |
 | `resend_api_key.txt` | Optional Resend API key; empty disables delivery |
 | `nlq_api_key.txt` | Optional NLQ provider API key; empty unless enabled |
@@ -199,13 +204,15 @@ This creates `secrets/` (mode `700`) with one file per secret (mode `600`):
 | `neo4j_password.txt` | 36 random `[A-Za-z0-9]` characters |
 | `valkey_password.txt` | 36 random `[A-Za-z0-9]` characters |
 | `valkey_exporter_passwords.json` | Derived from `valkey_password.txt` by `scripts/create-secrets.sh` on every run: `{"redis://valkey:6379": "<password>"}` |
-| `insights_internal_secret.txt` | `openssl rand -hex 32`; shared by API and insights |
+| `insights_internal_secret.txt` | 64 random hex characters (32 bytes); shared by API and insights |
 | `grafana_admin_password.txt` | 36 random `[A-Za-z0-9]` characters; required because production disables anonymous access |
 | `grafana_viewer_token.txt` | Optional Grafana Viewer service-account token (`GRAFANA_VIEWER_TOKEN`); empty turns the console's alerts off |
 | `embedding_pipeline_username.txt` | `embedding_pipeline` |
 | `embedding_pipeline_password.txt` | 36 random `[A-Za-z0-9]` characters; the embedding pipeline's own least-privilege login |
 
 Use `secrets.example/` as a reference for each file's format and generation command.
+Never copy it into `secrets/`: delete a copied file so the script generates it, or write the
+real value for one you supply.
 
 **Step 2 — Start with production overlay**:
 
@@ -214,6 +221,8 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
 **Neo4j note**: Neo4j does not natively support the `_FILE` convention. The production overlay overrides Neo4j's entrypoint with `scripts/neo4j-entrypoint.sh`, which reads `/run/secrets/neo4j_password` and sets `NEO4J_AUTH=neo4j/<password>` before delegating to the official Neo4j entrypoint.
+
+**Wrapper secrets are required**: `scripts/neo4j-entrypoint.sh`, `scripts/valkey-entrypoint.sh` and `scripts/rabbitmq-entrypoint.sh` exit, and the container does not start, when a secret file they read is missing or empty. None of them falls back to a development credential or, for Valkey, to no password. The production overlay also removes, with `!reset null`, every plain development credential the base file sets next to a secret file (`JWT_SECRET_KEY`, `POSTGRES_PASSWORD`, `NEO4J_AUTH` and so on), so `docker inspect` on a production container shows only the `*_FILE` paths.
 
 **Valkey note**: Valkey does not natively support the `_FILE` convention either. The production overlay overrides Valkey's entrypoint with `scripts/valkey-entrypoint.sh`, which reads `/run/secrets/valkey_password` and appends `--requirepass <password>` before delegating to the official Valkey entrypoint. It also rebinds the published port to `127.0.0.1:6379` instead of the base file's `0.0.0.0:6379`, since Valkey is meant to be reached over the internal `groovemap` docker network by api/dashboard/insights, not from the host's public interfaces. The `valkey-exporter` authenticates with the same password, but `oliver006/redis_exporter` reads `REDIS_PASSWORD_FILE` (its `--redis.password-file`) as a JSON map of Redis URI to password rather than a plain password, so it reads the derived `valkey_exporter_passwords` secret instead. The map's URI must equal the base file's `REDIS_ADDR` for the exporter. The password stays out of the exporter's environment and out of the rendered Compose configuration.
 

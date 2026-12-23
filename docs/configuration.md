@@ -179,6 +179,7 @@ The following groups are interpolated by the executable stack:
 | `SOURCE_DUMP_ID`, `SOURCE_DUMP_DATE`, `EMBEDDING_PIPELINE_POSTGRES_USERNAME`, `EMBEDDING_PIPELINE_POSTGRES_PASSWORD` | One-shot `embeddings` job only; see [Embeddings job](#embeddings-job) |
 | `RESEND_SENDER_EMAIL`, `RESEND_SENDER_NAME` | Production overlay email sender (defaults `noreply@groovemap.music`, `GrooveMap`) |
 | `NEO4J_HEAP_SIZE`, `NEO4J_PAGECACHE_SIZE`, `NEO4J_MEMORY_LIMIT`, `NEO4J_TRANSACTION_MEMORY_MAX` | Production overlay sizing (defaults `8g`, `16g`, `48G`, `8G`); see [Neo4j sizing written by `just deploy`](#neo4j-sizing-written-by-just-deploy) |
+| `POSTGRES_SHARED_BUFFERS`, `POSTGRES_EFFECTIVE_CACHE_SIZE`, `POSTGRES_MAINTENANCE_WORK_MEM` | Production overlay PostgreSQL memory (defaults `6GB`, `18GB`, `1GB`); see [PostgreSQL sizing written by `just deploy`](#postgresql-sizing-written-by-just-deploy) |
 | `TABLEINATOR_MEMORY_LIMIT` | Optional production overlay hard cap on the SQL loader, for example `30g`. Sets both `mem_limit` and `memswap_limit`, so the container cannot spill into swap. Unset leaves it unlimited. Set it here, not with `docker update`, which a recreate drops |
 | `RELOAD_MODE` | MusicBrainz SQL loader (`brainztableinator`) reload mode: `touch`, `shadow` or `seen`. Unset or empty is `shadow`; any other value fails startup. See [Loader seen-list modes](#loader-seen-list-modes) |
 | `SEEN_LIST_MODE`, `SEEN_MIN_FRACTION` | Discogs SQL loader (`tableinator`) seen-list mode (`touch`, `shadow` or `seen`; unset or empty is `shadow`) and the minimum share of the extractor's counts a seen list must hold before `seen` purges (unset or empty is `0.95`, must lie in (0, 1]). See [Loader seen-list modes](#loader-seen-list-modes) |
@@ -240,13 +241,14 @@ If you move a port that a browser or link uses, update `APP_BASE_URL`,
 | Bind address | Default | Applies to |
 | --- | --- | --- |
 | `WEB_BIND_ADDRESS` | unset (all interfaces) | Grafana, API, dashboard, Explore |
-| `DATA_BIND_ADDRESS` | unset (all interfaces) | PostgreSQL, Neo4j, RabbitMQ AMQP and management; Valkey, VictoriaMetrics and VictoriaTraces in the base file |
+| `DATA_BIND_ADDRESS` | `127.0.0.1` in the production overlay; unset (all interfaces) in the base file | PostgreSQL, Neo4j, RabbitMQ AMQP and management; Valkey, VictoriaMetrics and VictoriaTraces in the base file |
 | `INTERNAL_BIND_ADDRESS` | `127.0.0.1` | RabbitMQ metrics in both files; Valkey, VictoriaMetrics and VictoriaTraces in the production overlay |
 
 Set `WEB_BIND_ADDRESS` or `DATA_BIND_ADDRESS` to an IP (for example
 `127.0.0.1`) to stop publishing on every interface. The production overlay
-still publishes PostgreSQL, Neo4j and RabbitMQ on all interfaces by default;
-set `DATA_BIND_ADDRESS` to narrow that.
+publishes PostgreSQL, Neo4j and RabbitMQ on loopback only; reach them from another
+machine through an SSH tunnel (`ssh -L 7474:127.0.0.1:7474 -L 7687:127.0.0.1:7687 <host>`),
+or set `DATA_BIND_ADDRESS` to a trusted address. They have a password but no TLS.
 
 `ENCRYPTION_MASTER_KEY` and `RESEND_API_KEY` are not interpolated: the base file
 carries them only as commented-out entries, and the production overlay delivers
@@ -296,6 +298,43 @@ with a comment and never rewrites any of it, so edit the values freely
 afterwards. If you set the heap yourself and leave the transaction cap unset,
 deploy derives the cap from your heap. The base stack (`just deploy --dev`)
 fixes Neo4j's memory in `docker-compose.yml`, so nothing is written there.
+
+### PostgreSQL sizing written by `just deploy`
+
+`just deploy` also writes `POSTGRES_SHARED_BUFFERS`,
+`POSTGRES_EFFECTIVE_CACHE_SIZE` and `POSTGRES_MAINTENANCE_WORK_MEM` into
+`.env` for the production overlay, from the same total memory T and beside the
+Neo4j sizing above:
+
+- `shared_buffers` = an eighth of T, at least 1 GB and at most the overlay's
+  6 GB
+- `maintenance_work_mem` = 16 MB per GB of T, at most the overlay's 1 GB. Each
+  autovacuum worker may take this much, so it scales with the host too
+- `effective_cache_size` is a planner hint, not an allocation: the memory
+  nothing else claims, that is T less Neo4j's heap and page cache, 4 GB for the
+  other services and 1 GB for the OS. It is at least `shared_buffers` and at
+  most the overlay's 18 GB
+
+| Memory | `shared_buffers` | `effective_cache_size` | `maintenance_work_mem` |
+| --- | --- | --- | --- |
+| 16 GB | `2GB` | `3GB` | `256MB` |
+| 32 GB | `4GB` | `11GB` | `512MB` |
+| 64 GB or more | `6GB` | `18GB` | `1GB` |
+
+From 64 GB these are the overlay's own defaults. Deploy writes a value under
+the same rule as for Neo4j (absent, empty, or still the `.env.example` value)
+and marks what it wrote with its own comment, so a deployment that `just
+deploy` sized before PostgreSQL was gets these values on its next run, and its
+Neo4j values stay as they are. With `GROOVEMAP_POSTGRES=external` nothing is
+written: that server's memory is its own.
+
+The two formulas together keep the stack inside the host's memory. At 16 GB
+they allocate Neo4j 8 GB (heap and page cache), PostgreSQL 2.25 GB (shared
+buffers and maintenance memory), the other services 4 GB (their measured peak,
+see [Hardware and sizing](homelab.md#hardware-and-sizing)) and the OS 1 GB:
+15.25 GB, leaving 0.75 GB for Neo4j's own overhead and PostgreSQL's per-query
+`work_mem`. That is arithmetic, not a measurement; no host this small has run
+a full import.
 
 ### Identity ledger refresh
 
@@ -860,12 +899,13 @@ line with the reason:
   name, so it is used only in cleartext mode. `EXTERNAL_VALKEY_TLS_VERIFY_HOSTNAME=false` skips
   the host name, still verifies the chain, and warns.
 
-While a store is external (or monitoring is shared, below), `just deploy` keeps `COMPOSE_FILE` in
-`.env` equal to the files it uses (base, production overlay, external overlays, the
-shared-monitoring overlay, `docker-compose.override.yml` when present, joined by the platform's
-path separator) under a marker comment, so a bare `docker compose` addresses the same stack. It
-refuses a `COMPOSE_FILE` it did not write, in `.env` or the shell, and removes its own once both
-stores are local and monitoring is local again.
+On the production stack, and whenever a store is external or monitoring is shared (below),
+`just deploy` keeps `COMPOSE_FILE` in `.env` equal to the files it uses (base, production
+overlay, external overlays, the shared-monitoring overlay, `docker-compose.override.yml` when
+present, joined by the platform's path separator) under a marker comment, so a bare
+`docker compose` addresses the same stack and never the development one. It refuses a
+`COMPOSE_FILE` it did not write, in `.env` or the shell, and removes its own only on
+`just deploy --dev` with both stores local and monitoring local.
 
 With an external Valkey the local `valkey-exporter` is omitted too: the collector's
 `valkey-exporter` job gets no target and the console's row reads disabled.
@@ -945,8 +985,8 @@ the recipient's own machine.
 **Examples**:
 
 ```bash
-# Generate a secure random secret (Linux/macOS)
-JWT_SECRET_KEY=$(openssl rand -hex 32)
+# Generate a secure random secret (32 bytes as 64 hex characters)
+JWT_SECRET_KEY=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
 
 # Set token lifetime
 JWT_EXPIRE_MINUTES=30     # 30 minutes (default)
@@ -1680,14 +1720,20 @@ In production, all sensitive credentials are delivered as Docker Compose runtime
 bash scripts/create-secrets.sh
 ```
 
-This creates `secrets/` with these files (all `chmod 600`, directory `chmod 700`):
+This creates `secrets/` with these files (all `chmod 600`, directory `chmod 700`). Files that
+already exist are kept and set to `600` too. While any file still holds a `secrets.example/`
+placeholder (`your-...-here`), it stops with exit 3 and writes nothing: those values are public.
+It does the same when a secret it generates exists but is empty, which only a failed earlier run
+leaves behind: delete the file and re-run. Every random value comes from python3's `secrets`
+module, so nothing beyond python3 is needed, and a generator that fails or prints nothing stops
+the script (exit 1) without writing that file.
 
 | File | Value or generation method |
 | --- | --- |
 | `resend_api_key.txt` | Optional Resend API key |
 | `nlq_api_key.txt` | Optional NLQ provider API key; empty unless enabled |
 | `encryption_master_key.txt` | URL-safe base64 of 32 random bytes |
-| `jwt_secret_key.txt` | `openssl rand -hex 32` |
+| `jwt_secret_key.txt` | 64 random hex characters (32 bytes) |
 | `neo4j_password.txt` | 36 random `[A-Za-z0-9]` characters |
 | `postgres_password.txt` | 36 random `[A-Za-z0-9]` characters |
 | `postgres_username.txt` | `groovemap` |
@@ -1695,7 +1741,7 @@ This creates `secrets/` with these files (all `chmod 600`, directory `chmod 700`
 | `rabbitmq_username.txt` | `groovemap` |
 | `valkey_password.txt` | 36 random `[A-Za-z0-9]` characters |
 | `valkey_exporter_passwords.json` | Derived from `valkey_password.txt` by `scripts/create-secrets.sh` on every run (JSON map of Redis URI to password, for `valkey-exporter`) |
-| `insights_internal_secret.txt` | `openssl rand -hex 32`; shared by API and insights |
+| `insights_internal_secret.txt` | 64 random hex characters (32 bytes); shared by API and insights |
 | `grafana_admin_password.txt` | 36 random `[A-Za-z0-9]` characters; Grafana admin login |
 | `grafana_viewer_token.txt` | Optional Grafana Viewer token for the console's alerts (`GRAFANA_VIEWER_TOKEN`); empty unless supplied |
 | `embedding_pipeline_username.txt` | `embedding_pipeline` |
@@ -1704,7 +1750,8 @@ This creates `secrets/` with these files (all `chmod 600`, directory `chmod 700`
 Generated passwords avoid `/` and `+`, which Neo4j rejected and which would need
 percent-encoding in connection URLs.
 
-See `secrets.example/` for reference placeholders and generation commands.
+See `secrets.example/` for reference placeholders and generation commands. It is a
+reference only: never copy it into `secrets/`.
 
 **Step 2 — Set the non-secret production interpolation inputs** in the target
 environment's untracked `.env`, next to the image digests. The values are
@@ -1727,6 +1774,11 @@ NEO4J_HEAP_SIZE=8g
 NEO4J_PAGECACHE_SIZE=16g
 NEO4J_MEMORY_LIMIT=48G
 NEO4J_TRANSACTION_MEMORY_MAX=8G
+
+# Optional PostgreSQL memory, production overlay (defaults shown)
+POSTGRES_SHARED_BUFFERS=6GB
+POSTGRES_EFFECTIVE_CACHE_SIZE=18GB
+POSTGRES_MAINTENANCE_WORK_MEM=1GB
 
 # Optional hard cap on the SQL loader, memory and swap alike (unset: no limit)
 # TABLEINATOR_MEMORY_LIMIT=30g

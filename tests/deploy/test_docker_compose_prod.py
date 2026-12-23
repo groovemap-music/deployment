@@ -41,7 +41,9 @@ class _IgnoreUnknownTagsLoader(yaml.SafeLoader):
 
 def _construct_undefined(loader: yaml.SafeLoader, node: yaml.Node) -> Any:
     if isinstance(node, yaml.ScalarNode):
-        return loader.construct_scalar(node)
+        # Resolve the scalar as if untagged, so `KEY: !reset null` reads as None (removed), not "null".
+        tag = loader.resolve(yaml.ScalarNode, node.value, (True, False))
+        return loader.construct_object(yaml.ScalarNode(tag, node.value, node.start_mark, node.end_mark, node.style))
     if isinstance(node, yaml.SequenceNode):
         return loader.construct_sequence(node)
     if isinstance(node, yaml.MappingNode):
@@ -163,7 +165,9 @@ class TestProdValkeyService:
         valkey = _prod_compose()["services"]["valkey"]
         test_cmd = " ".join(valkey["healthcheck"]["test"])
         assert "valkey_password" in test_cmd
-        assert "-a" in test_cmd
+        # In the environment, not `-a`: see tests/deploy/test_credentials_off_argv.py.
+        assert "VALKEYCLI_AUTH=" in test_cmd
+        assert " -a " not in test_cmd
 
     def test_entrypoint_script_exists_and_is_executable(self) -> None:
         script = REPO_ROOT / "scripts" / "valkey-entrypoint.sh"

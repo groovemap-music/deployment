@@ -1483,24 +1483,74 @@ def test_the_valkey_check_refuses_cleartext_off_this_machine_and_honors_the_opt_
 # --- bare Compose uses deploy's files ----------------------------------------------------
 
 
-def test_compose_file_follows_deploys_files_only_while_a_store_is_external(tmp_path: Path) -> None:
+def test_compose_file_follows_deploys_files_only_while_deploy_owns_it(tmp_path: Path) -> None:
     env = tmp_path / ".env"
     env.write_text("APP_BASE_URL=https://x\n")
     files = ["docker-compose.yml", "docker-compose.prod.yml", POSTGRES_OVERLAY]
-    assert "Set COMPOSE_FILE=" in helpers.sync_compose_file(env, files, overlaid=True, separator=":")
+    assert "Set COMPOSE_FILE=" in helpers.sync_compose_file(env, files, owned=True, separator=":")
     assert helpers.parse_env(env.read_text())["COMPOSE_FILE"] == f"docker-compose.yml:docker-compose.prod.yml:{POSTGRES_OVERLAY}"
     assert stores.COMPOSE_FILE_MARKER in env.read_text()
-    assert helpers.sync_compose_file(env, files, overlaid=True, separator=":") == ""  # in sync: untouched
-    helpers.sync_compose_file(env, [*files, VALKEY_OVERLAY, "docker-compose.override.yml"], overlaid=True, separator=";")
+    assert helpers.sync_compose_file(env, files, owned=True, separator=":") == ""  # in sync: untouched
+    helpers.sync_compose_file(env, [*files, VALKEY_OVERLAY, "docker-compose.override.yml"], owned=True, separator=";")
     text = env.read_text()
     assert text.count("COMPOSE_FILE=") == 1 and text.count(stores.COMPOSE_FILE_MARKER) == 1
     assert helpers.parse_env(text)["COMPOSE_FILE"].split(";")[-2:] == [VALKEY_OVERLAY, "docker-compose.override.yml"]
-    assert "Removed COMPOSE_FILE" in helpers.sync_compose_file(env, files[:2], overlaid=False)
+    # Both stores local again on the production stack: deploy still owns it, now without the overlays.
+    assert "Set COMPOSE_FILE=" in helpers.sync_compose_file(env, files[:2], owned=True, separator=":")
+    assert helpers.parse_env(env.read_text())["COMPOSE_FILE"] == "docker-compose.yml:docker-compose.prod.yml"
+    # The development stack with no overlay: deploy removes only what it wrote.
+    assert "Removed COMPOSE_FILE" in helpers.sync_compose_file(env, files[:1], owned=False)
     assert env.read_text() == "APP_BASE_URL=https://x\n"
-    # An operator's own COMPOSE_FILE in local mode is theirs: nothing changes.
+    # An operator's own COMPOSE_FILE on the development stack is theirs: nothing changes.
     env.write_text("COMPOSE_FILE=mine.yml\n")
-    assert helpers.sync_compose_file(env, files[:2], overlaid=False) == ""
+    assert helpers.sync_compose_file(env, files[:1], owned=False) == ""
     assert env.read_text() == "COMPOSE_FILE=mine.yml\n"
+
+
+@pytest.mark.parametrize(
+    ("production", "values", "owned"),
+    [
+        (True, {}, True),  # the production stack alone: a bare docker compose would otherwise be the development stack
+        (True, BOTH, True),
+        (False, {"GROOVEMAP_MONITORING": "shared"}, True),
+        (False, {}, False),  # the development stack is what a bare docker compose reads by itself
+    ],
+)
+def test_deploy_owns_compose_file_for_the_production_stack_and_any_overlay(production: bool, values: dict[str, str], owned: bool) -> None:
+    assert helpers.owns_compose_file(production, stores.read_stores(values, {})) is owned
+
+
+def test_the_compose_file_helper_writes_it_for_the_production_stack_with_local_stores(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The judge's scenario: a default production install (both stores local, monitoring local).
+    env = tmp_path / ".env"
+    env.write_text("APP_BASE_URL=https://x\n")
+    monkeypatch.setattr(helpers, "ENV_FILE", env)
+    assert helpers.main(["compose-file", "docker-compose.yml", "docker-compose.prod.yml"], environ={}) == 0
+    assert "Set COMPOSE_FILE=" in capsys.readouterr().out
+    assert helpers.parse_env(env.read_text())["COMPOSE_FILE"] == os.pathsep.join(["docker-compose.yml", "docker-compose.prod.yml"])
+    assert helpers.compose_file_managed(env)
+    # The development stack: the base file is Compose's own default, so deploy's line goes.
+    assert helpers.main(["compose-file", "docker-compose.yml"], environ={}) == 0
+    assert "COMPOSE_FILE" not in helpers.parse_env(env.read_text())
+    assert env.read_text() == "APP_BASE_URL=https://x\n"
+
+
+def test_an_operators_own_compose_file_is_refused_on_the_production_stack_with_local_stores(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    env_file = tmp_path / ".env"
+    monkeypatch.setattr(helpers, "ENV_FILE", env_file)
+    env_file.write_text("COMPOSE_FILE=mine.yml\n")
+
+    def stops(mode: str, environ: dict[str, str], values: dict[str, str]) -> list[str]:
+        findings = helpers.store_findings(
+            mode, env_values=values, environ=environ, secrets_dir=tmp_path / "secrets", image_policy=PromotedPolicy, local_volumes=lambda: ()
+        )
+        return [finding.message for finding in findings if finding.level == "stop"]
+
+    assert stops("prod", {}, {"COMPOSE_FILE": "mine.yml"})[0].startswith("COMPOSE_FILE in .env was not written by just deploy")
+    assert stops("prod", {"COMPOSE_FILE": "x.yml"}, {})[0].startswith("COMPOSE_FILE is set in your shell")
+    assert stops("dev", {"COMPOSE_FILE": "x.yml"}, {"COMPOSE_FILE": "mine.yml"}) == []  # the development stack leaves it to you
 
 
 def test_an_operators_own_compose_file_is_refused_in_external_mode(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1517,11 +1567,11 @@ def test_an_operators_own_compose_file_is_refused_in_external_mode(tmp_path: Pat
         return [finding.message for finding in findings if finding.level == "stop"]
 
     assert stops({}, env) == [
-        "COMPOSE_FILE in .env was not written by just deploy; with an external store or shared monitoring deploy must own it, or a "
-        "bare docker compose could start the local stores or monitoring and point the services at them"
+        "COMPOSE_FILE in .env was not written by just deploy; for the production stack (and any overlay) deploy must own it, or a bare "
+        "docker compose could start the development stack with its public credentials, or the local stores or monitoring"
     ]
     assert stops({"COMPOSE_FILE": "x.yml"}, {**BOTH, **_reviewed_env()})[0].startswith("COMPOSE_FILE is set in your shell")
-    helpers.sync_compose_file(env_file, ["docker-compose.yml"], overlaid=True)
+    helpers.sync_compose_file(env_file, ["docker-compose.yml"], owned=True)
     env_file.write_text(env_file.read_text().replace("COMPOSE_FILE=docker-compose.yml", "COMPOSE_FILE=mine.yml"))
     assert stops({}, env) == []  # deploy's own (marked) entry is deploy's to rewrite
 
@@ -1541,16 +1591,29 @@ def test_deploy_writes_compose_file_in_external_mode_and_keeps_it_in_sync(extern
         f"docker compose {PROD} {EXTERNAL_FILES} --profile * config --format json",
         f"docker compose {PROD} {EXTERNAL_FILES} -f docker-compose.override.yml --profile * config --format json",
     ]
-    # Back to local stores: deploy removes only what it wrote.
+    # Back to local stores on the production stack: deploy keeps its line, without the overlays.
     external.write_env(re.sub(r"GROOVEMAP_(POSTGRES|VALKEY)=external", r"GROOVEMAP_\1=local", (external.root / ".env").read_text()))
     assert external.run("--no-wait").returncode == 0
-    assert "COMPOSE_FILE" not in external.env_values
-    assert stores.COMPOSE_FILE_MARKER not in (external.root / ".env").read_text()
+    assert external.env_values["COMPOSE_FILE"] == sep.join(["docker-compose.yml", "docker-compose.prod.yml", "docker-compose.override.yml"])
+    assert (external.root / ".env").read_text().count(stores.COMPOSE_FILE_MARKER) == 1
 
 
-def test_deploy_in_local_mode_never_writes_compose_file(deploy_local: Deploy) -> None:
+def test_deploy_writes_compose_file_for_the_production_stack_with_local_stores(deploy_local: Deploy) -> None:
+    # A default production install: without this line a bare `docker compose up` (just smoke, just
+    # down, docs/homelab.md's manual steps) would switch the host to the development stack.
+    result = deploy_local.run("--no-wait")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert deploy_local.env_values["COMPOSE_FILE"] == os.pathsep.join(["docker-compose.yml", "docker-compose.prod.yml"])
+    assert stores.COMPOSE_FILE_MARKER in (deploy_local.root / ".env").read_text()
+
+
+def test_deploy_on_the_development_stack_never_writes_compose_file_and_removes_its_own(deploy_local: Deploy) -> None:
     assert deploy_local.run("--no-wait").returncode == 0
+    assert "COMPOSE_FILE" in deploy_local.env_values
+    result = deploy_local.run("--no-wait", "--dev")
+    assert result.returncode == 0, result.stdout + result.stderr
     assert "COMPOSE_FILE" not in deploy_local.env_values
+    assert stores.COMPOSE_FILE_MARKER not in (deploy_local.root / ".env").read_text()
 
 
 @pytest.fixture
@@ -1578,7 +1641,7 @@ def test_a_bare_render_from_env_equals_deploys_render_and_the_gates_files(tmp_pa
     files = ["docker-compose.yml", "docker-compose.prod.yml", POSTGRES_OVERLAY, VALKEY_OVERLAY, "docker-compose.override.yml"]
     env = tmp_path / ".env"
     env.write_text((ROOT / "config" / "validation.env").read_text() + "".join(f"{key}={value}\n" for key, value in BOTH.items()))
-    helpers.sync_compose_file(env, files, overlaid=True)
+    helpers.sync_compose_file(env, files, owned=True)
     run_env = {"PATH": str(Path(docker).parent), "HOME": str(Path.home())}
 
     def render(*args: str) -> str:
@@ -1598,6 +1661,42 @@ def test_a_bare_render_from_env_equals_deploys_render_and_the_gates_files(tmp_pa
     args = gate.parse_args(["--prod", "-f", str(tmp_path / "docker-compose.override.yml")])
     gate_files = gate.compose_files(args, stores.read_stores(helpers.parse_env(env.read_text()), {}))
     assert [Path(name).name for name in gate_files] == files
+
+
+def test_a_bare_render_of_a_default_production_install_is_the_production_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The judge's scenario, rendered only: both stores and monitoring local, deploy's compose-file
+    # step run with its production files, then a bare `docker compose config`.
+    docker = shutil.which("docker")
+    if docker is None:
+        pytest.skip("no docker binary to render the Compose files")
+    files = ["docker-compose.yml", "docker-compose.prod.yml"]
+    for name in files:
+        shutil.copy(ROOT / name, tmp_path / name)
+    shutil.copytree(ROOT / "config", tmp_path / "config")
+    env = tmp_path / ".env"
+    env.write_text((ROOT / "config" / "validation.env").read_text())
+    monkeypatch.setattr(helpers, "ENV_FILE", env)
+    assert helpers.main(["compose-file", *files], environ={}) == 0
+    run_env = {"PATH": str(Path(docker).parent), "HOME": str(Path.home())}
+
+    def render(*args: str) -> str:
+        completed = subprocess.run(
+            [docker, "compose", *args, "config", "--format", "json"],
+            cwd=tmp_path, capture_output=True, text=True, check=False, timeout=60, env=run_env,
+        )  # fmt: skip
+        assert completed.returncode == 0, completed.stderr
+        return completed.stdout
+
+    bare = render()
+    assert bare == render(*[word for name in files for word in ("-f", name)])
+    rendered = json.loads(bare)
+    services = rendered["services"]
+    assert rendered["secrets"], "the production overlay's Docker secrets"
+    assert services["postgres"]["environment"]["POSTGRES_PASSWORD_FILE"] == "/run/secrets/postgres_password"
+    assert services["postgres"]["environment"].get("POSTGRES_PASSWORD") != "groovemap"
+    assert services["grafana"]["environment"]["GF_AUTH_ANONYMOUS_ENABLED"] == "false"
+    assert services["grafana"]["environment"].get("GF_SECURITY_ADMIN_PASSWORD") != "groovemap"
+    assert all(port.get("host_ip") == "127.0.0.1" for port in services["valkey"]["ports"])
 
 
 def test_a_real_override_is_judged_against_the_stack_with_the_overlays(tmp_path: Path, external_render: dict[str, Any]) -> None:

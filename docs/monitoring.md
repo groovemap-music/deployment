@@ -21,8 +21,8 @@ Discogs gate, the store and monitoring decisions resolved with Compose's shell-o
 precedence, and each running image against the reviewed release table. A present but empty shell
 variable selects the Compose default; it does not fall through to `.env`. Services that are
 external or shared appear as such rather than missing. Exit 0 means the state was determined, 2
-that it could not be. While a store is
-external, plain `docker compose` commands in the checkout follow the files `just deploy` keeps in
+that it could not be. After a production
+`just deploy`, plain `docker compose` commands in the checkout follow the files it keeps in
 `COMPOSE_FILE`, so they see the same stack.
 
 Add timestamps when correlating events:
@@ -65,14 +65,17 @@ approved. These examples do not intentionally mutate data:
 
 ```bash
 docker compose exec postgres pg_isready -U groovemap -d groovemap
-docker compose exec neo4j cypher-shell -u neo4j -p "$NEO4J_PASSWORD" "RETURN 1"
+docker compose exec neo4j sh -c 'NEO4J_PASSWORD="$(cat /run/secrets/neo4j_password)"; export NEO4J_PASSWORD; exec cypher-shell -u neo4j "RETURN 1"'
 docker compose exec rabbitmq rabbitmq-diagnostics -q ping
-docker compose exec valkey valkey-cli ping
+docker compose exec valkey sh -c 'VALKEYCLI_AUTH="$(cat /run/secrets/valkey_password)"; export VALKEYCLI_AUTH; exec valkey-cli ping'
 ```
 
-In production, obtain credentials through the environment's approved secret
-access process. Do not print file-backed secrets or place them on a shared
-command line.
+The neo4j and valkey lines read the production overlay's mounted secrets inside
+the container and hand them to the client in its environment (`NEO4J_PASSWORD`,
+`VALKEYCLI_AUTH`). Never pass a password as `cypher-shell -p` or `valkey-cli -a`:
+a process's arguments are readable by every local user (`ps`,
+`/proc/<pid>/cmdline`), its environment only by its owner and root. The stack's
+own healthchecks follow the same rule. Do not print file-backed secrets.
 
 ## Queue monitoring
 

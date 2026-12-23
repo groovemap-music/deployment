@@ -67,7 +67,9 @@ def test_unset_leaves_every_other_homelab_unlimited() -> None:
 
 
 def test_the_docs_say_where_it_lives_and_that_docker_update_is_not_it() -> None:
-    homelab = (ROOT / "docs" / "homelab.md").read_text()
-    assert "TABLEINATOR_MEMORY_LIMIT=30g" in homelab
-    assert "docker update" in homelab
-    assert "TABLEINATOR_MEMORY_LIMIT" in (ROOT / "docs" / "configuration.md").read_text()
+    lux = (ROOT / "docs" / "rollout-log.md").read_text()  # lux's 30g lives in its rollout log, not the newcomer guide
+    assert "TABLEINATOR_MEMORY_LIMIT=30g" in lux
+    assert "docker update" in lux
+    configuration = (ROOT / "docs" / "configuration.md").read_text()
+    assert "TABLEINATOR_MEMORY_LIMIT" in configuration
+    assert "not with `docker update`, which a recreate drops" in configuration

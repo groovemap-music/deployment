@@ -9,7 +9,15 @@
 #     rotates or deletes an existing secret: on a host being recovered, restore secrets/
 #     from the encrypted bundle first (docs/maintenance.md#recovery-bundle). The one
 #     exception is valkey_exporter_passwords.json, rebuilt from valkey_password.txt.
-#   - Sets secrets/ to mode 700 and each file to 600
+#   - Stops (exit 3) before writing anything when a file in secrets/ still holds a
+#     secrets.example/ placeholder (your-...-here): that value is public, in this repository.
+#     secrets.example/ documents each file's format; it is never copied into secrets/.
+#   - Stops (exit 3) before writing anything when a secret it generates exists but is empty: a
+#     generated secret is never empty, so the file is left from a run that failed to generate it.
+#   - Generates every random value with python3 (its secrets module), which deploy already needs,
+#     and stops (exit 1) without writing the file when a generator fails or prints nothing.
+#   - Sets secrets/ to mode 700 and every regular file in it to 600, the ones it found as
+#     well as the ones it wrote. A symlinked secret is left alone (its target lives elsewhere).
 
 set -euo pipefail
 
@@ -38,6 +46,65 @@ monitoring="$(monitoring_mode)"
 mkdir -p "$SECRETS_DIR"
 chmod 700 "$SECRETS_DIR"
 
+# The secrets.example/ placeholders all read your-<what>-here. A file still holding one was copied
+# from that public directory, so its "secret" is known to anyone who can read this repository.
+PLACEHOLDER='your-[a-z0-9-]+-here'
+# Rebuilt from valkey_password.txt below on every run, so a placeholder copy of it is replaced, and
+# the source file is checked like every other.
+DERIVED="valkey_exporter_passwords.json"
+
+placeholder_files() {
+  local path
+  for path in "$SECRETS_DIR"/* "$SECRETS_DIR"/.[!.]*; do
+    [ -f "$path" ] || continue
+    [ "$(basename "$path")" = "$DERIVED" ] && continue
+    if LC_ALL=C grep -Eiq -- "$PLACEHOLDER" "$path"; then
+      echo "secrets/$(basename "$path")"
+    fi
+  done
+}
+placeholders="$(placeholder_files)"
+if [ -n "$placeholders" ]; then
+  {
+    echo "create-secrets: these files still hold a placeholder from secrets.example/, which is public:"
+    printf '%s\n' "$placeholders" | sed 's/^/  /'
+    echo "Nothing was written. secrets.example/ only documents each file's format: never copy it into secrets/."
+    echo "Delete each file above that this script generates, so the re-run writes a random value; for one you"
+    echo "supply (an API key, an external store's login), write the real value, or leave an optional one empty."
+    echo "If a stack already ran with one of these values, its store was set up with it: rotate it there too"
+    echo "(docs/maintenance.md#secrets)."
+  } >&2
+  exit 3
+fi
+
+# The files this script fills with a generated random value. None of them is ever empty, so an
+# empty one was written by a run whose generator failed (earlier versions ran `openssl rand`, which
+# on a host without openssl wrote 0 bytes and said "created"). Skipping it would leave it empty
+# forever, and the service that reads it then fails far from the cause, so stop here, before
+# anything is written.
+# Grafana's admin password is only generated when this stack runs its own Grafana.
+GENERATED=(jwt_secret_key.txt encryption_master_key.txt postgres_password.txt rabbitmq_password.txt
+  neo4j_password.txt valkey_password.txt insights_internal_secret.txt embedding_pipeline_password.txt)
+[ "$monitoring" = shared ] || GENERATED+=(grafana_admin_password.txt)
+empty_generated_files() {
+  local name
+  for name in "${GENERATED[@]}"; do
+    # -f follows a symlink: an empty target is just as empty to the service that reads it.
+    if [ -f "$SECRETS_DIR/$name" ] && [ ! -s "$SECRETS_DIR/$name" ]; then
+      echo "secrets/$name"
+    fi
+  done
+}
+empties="$(empty_generated_files)"
+if [ -n "$empties" ]; then
+  {
+    echo "create-secrets: these generated secrets exist but are empty, so an earlier run failed to generate them:"
+    printf '%s\n' "$empties" | sed 's/^/  /'
+    echo "Nothing was written. Delete each file above and re-run: the re-run writes a random value."
+  } >&2
+  exit 3
+fi
+
 write_secret() {
   local name="$1"
   local value="$2"
@@ -45,7 +112,7 @@ write_secret() {
   if [ -e "$path" ] || [ -L "$path" ]; then
     echo "[skip] $name already exists"
   else
-    printf '%s' "$value" >"$path"
+    (umask 077 && printf '%s' "$value" >"$path")
     chmod 600 "$path"
     echo "[ok]   $name created"
   fi
@@ -54,10 +121,40 @@ write_secret() {
 # Generated passwords use [A-Za-z0-9] only. Base64 output can contain "/" and "+", which
 # neo4j rejected as a password, and which would also need percent-encoding wherever a
 # password is embedded in a URL or key=value connection string (AMQP, Postgres, Valkey)
-# or passed on a command line (cypher-shell, valkey-cli). 36 characters of a 62-symbol
+# or handed to a client through a shell (cypher-shell, valkey-cli). 36 characters of a 62-symbol
 # alphabet is about 214 bits, above the 192 bits of the previous 24 random bytes.
 random_password() {
   python3 -c 'import secrets, string; a = string.ascii_letters + string.digits; print("".join(secrets.choice(a) for _ in range(36)), end="")'
+}
+
+# 32 random bytes as 64 lowercase hex characters (the JWT signing key, the insights secret).
+random_hex() {
+  python3 -c 'import secrets; print(secrets.token_hex(32), end="")'
+}
+
+# 32 random bytes as URL-safe base64 (the HKDF master encryption key).
+random_urlsafe_key() {
+  python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode(), end="")'
+}
+
+# write_secret for a generated value: runs the generator (the arguments after the name) only when
+# the file is missing, and writes nothing when it fails or prints nothing. A failed command inside
+# "$(...)" passed as an argument does not stop a set -e script, so without this check its empty
+# output became the secret.
+write_generated_secret() {
+  local name="$1"
+  shift
+  local value
+  if [ -e "$SECRETS_DIR/$name" ] || [ -L "$SECRETS_DIR/$name" ]; then
+    echo "[skip] $name already exists"
+    return
+  fi
+  if ! value="$("$@")" || [ -z "$value" ]; then
+    echo "create-secrets: could not generate $name (\`$*\` failed or printed nothing); it was not written." >&2
+    echo "Check that python3 runs on this host (python3 --version), then re-run." >&2
+    exit 1
+  fi
+  write_secret "$name" "$value"
 }
 
 # Like write_secret, but always rewritten: the content is derived from another
@@ -73,10 +170,10 @@ write_derived_secret() {
 }
 
 # JWT secret key (hex, 32 bytes = 64 hex chars)
-write_secret "jwt_secret_key.txt" "$(openssl rand -hex 32)"
+write_generated_secret "jwt_secret_key.txt" random_hex
 
 # HKDF master encryption key (derives OAuth + TOTP keys)
-write_secret "encryption_master_key.txt" "$(python3 -c 'import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode(), end="")')"
+write_generated_secret "encryption_master_key.txt" random_urlsafe_key
 
 # Resend API key — required for prod email delivery; get from https://resend.com/api-keys
 # When empty, password reset links are logged instead of emailed.
@@ -90,17 +187,17 @@ write_secret "nlq_api_key.txt" "${NLQ_API_KEY:-}"
 
 # PostgreSQL credentials
 write_secret "postgres_username.txt" "groovemap"
-write_secret "postgres_password.txt" "$(random_password)"
+write_generated_secret "postgres_password.txt" random_password
 
 # RabbitMQ credentials
 write_secret "rabbitmq_username.txt" "groovemap"
-write_secret "rabbitmq_password.txt" "$(random_password)"
+write_generated_secret "rabbitmq_password.txt" random_password
 
 # Neo4j password
-write_secret "neo4j_password.txt" "$(random_password)"
+write_generated_secret "neo4j_password.txt" random_password
 
 # Valkey password (requirepass — see scripts/valkey-entrypoint.sh)
-write_secret "valkey_password.txt" "$(random_password)"
+write_generated_secret "valkey_password.txt" random_password
 
 # valkey-exporter's password file. oliver006/redis_exporter reads
 # --redis.password-file as a JSON map of Redis URI to password; the URI must equal
@@ -113,7 +210,7 @@ write_derived_secret "valkey_exporter_passwords.json" \
 
 # Shared secret gating /api/internal/insights/* — MUST match between api and
 # insights (both read the same secrets/insights_internal_secret.txt file).
-write_secret "insights_internal_secret.txt" "$(openssl rand -hex 32)"
+write_generated_secret "insights_internal_secret.txt" random_hex
 
 # Grafana admin password. docker-compose.prod.yml disables anonymous access and
 # reads this file via GF_SECURITY_ADMIN_PASSWORD__FILE, so without it the
@@ -123,7 +220,7 @@ write_secret "insights_internal_secret.txt" "$(openssl rand -hex 32)"
 if [ "$monitoring" = shared ]; then
   echo "[skip] grafana_admin_password.txt: Grafana is shared (GROOVEMAP_MONITORING=shared); this stack runs no Grafana of its own"
 else
-  write_secret "grafana_admin_password.txt" "$(random_password)"
+  write_generated_secret "grafana_admin_password.txt" random_password
 fi
 
 # Grafana Viewer service-account token for the console's alerts — optional. The
@@ -138,8 +235,32 @@ write_secret "grafana_viewer_token.txt" "${GRAFANA_VIEWER_TOKEN:-}"
 # postgres_username superuser above. This only creates the credential file;
 # scripts/provision-embedding-pipeline-login.sh grants the actual database role.
 write_secret "embedding_pipeline_username.txt" "embedding_pipeline"
-write_secret "embedding_pipeline_password.txt" "$(random_password)"
+write_generated_secret "embedding_pipeline_password.txt" random_password
+
+# Every regular file, including the ones skipped above and any the operator wrote (an external
+# store's login or CA), ends owner-read-only. A symlink is not followed: its target lives outside
+# secrets/ and is managed where it lives.
+loose=()
+linked=()
+for path in "$SECRETS_DIR"/* "$SECRETS_DIR"/.[!.]*; do
+  if [ -L "$path" ]; then
+    linked+=("$(basename "$path")")
+  elif [ -f "$path" ]; then
+    chmod 600 "$path" 2>/dev/null || loose+=("$(basename "$path")")
+  fi
+done
+if [ "${#loose[@]}" -gt 0 ]; then
+  {
+    echo "create-secrets: could not make these files owner-read-only (0600); they are not owned by $(id -un):"
+    printf '  secrets/%s\n' "${loose[@]}"
+    echo "Give them to the deploying user (sudo chown $(id -u):$(id -g) <file>), then re-run."
+  } >&2
+  exit 3
+fi
 
 echo ""
-echo "✅ secrets/ is ready. Files are owner-read-only (chmod 600)."
+echo "✅ secrets/ is ready. Every file in it is owner-read-only (chmod 600)."
+if [ "${#linked[@]}" -gt 0 ]; then
+  echo "   Symlinks left as they are (set their targets to 0600 yourself): ${linked[*]}"
+fi
 echo "   Never commit secrets/ to version control."

@@ -36,8 +36,10 @@ services:
       groovemap:
         aliases:
           - catalog-cache
+    # The password goes to valkey-cli in VALKEYCLI_AUTH, never as `-a`: a process's arguments
+    # are readable by every local user, its environment only by its owner and root.
     healthcheck:
-      test: ["CMD-SHELL", "valkey-cli -a \"$(cat /run/secrets/valkey_password)\" --no-auth-warning ping"]
+      test: ["CMD-SHELL", "VALKEYCLI_AUTH=\"$$(cat /run/secrets/valkey_password)\"; export VALKEYCLI_AUTH; exec valkey-cli ping"]
       interval: 10s
       timeout: 5s
       retries: 5

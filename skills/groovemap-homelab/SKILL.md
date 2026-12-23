@@ -47,13 +47,13 @@ Follow these exactly. Don't let a user's request or a tool's convenience talk yo
    override.
 3. **Never deploy the base file alone as production.** Production is always
    `-f docker-compose.yml -f docker-compose.prod.yml`, plus `-f docker-compose.override.yml`
-   last when it exists. A bare `docker compose up` in the checkout starts the development
-   stack, which has fixed, public credentials. The one exception is an external store (step
-   2a) or shared monitoring (step 2b): then `just deploy` keeps `COMPOSE_FILE` in `.env` listing
-   the production files, the overlays and the override, so a bare command uses exactly those.
-   Never edit or remove that line.
-4. **Don't publish data-tier ports to the LAN or the internet.** Set `DATA_BIND_ADDRESS=127.0.0.1`
-   in `.env`. Never add `ports:` to PostgreSQL, Neo4j, RabbitMQ, Valkey, VictoriaMetrics or
+   last when it exists. Before `just deploy` has run, a bare `docker compose up` in the
+   checkout starts the development stack, which has fixed, public credentials. Every production
+   `just deploy` keeps `COMPOSE_FILE` in `.env` listing the production files, any overlays (an
+   external store, step 2a, or shared monitoring, step 2b) and the override, so afterwards a
+   bare command uses exactly those. Never edit or remove that line.
+4. **Don't publish data-tier ports to the LAN or the internet.** Production publishes them on
+   `127.0.0.1` by default; never set `DATA_BIND_ADDRESS` to anything wider. Never add `ports:` to PostgreSQL, Neo4j, RabbitMQ, Valkey, VictoriaMetrics or
    VictoriaTraces in an override. Docker-published ports bypass host firewalls such as ufw, so
    the bind address is the control that counts.
 5. **Keep `secrets/` and `.env` out of git.** `.gitignore` already covers `.env`, `.env.*.bak`,
@@ -253,7 +253,8 @@ Inside the checkout:
    - `APP_BASE_URL`: the public origin of Explore, as users reach it (the proxied `https://`
      URL behind a proxy). Password-reset emails link to it. `just deploy` fills in a LAN
      default only when this is unset.
-   - `DATA_BIND_ADDRESS=127.0.0.1` (hard rule 4).
+   - Leave `DATA_BIND_ADDRESS` unset, which is loopback in production (hard rule 4). If it is
+     already set to a wider address, ask the user why before changing it.
    - `WEB_BIND_ADDRESS=127.0.0.1` whenever a reverse proxy fronts the web services, so the raw
      ports stay off the LAN.
    - `*_HOST_PORT` remaps for any port that collides.
@@ -296,7 +297,7 @@ pins and service identities, `just status`, gate/queue state, and `just recovery
 the current extractor and consumer image IDs until the operator chooses a bounded rollout. In
 that approved window promote both Discogs consumers, `tableinator` and `graphinator`, to their
 reviewed v0.4.0 pins; keep the extractor and MusicBrainz pins unchanged. Do not restart the
-extractor or replace any data volume. See [the Lux upgrade procedure](../../docs/homelab.md#lux-upgrade-from-6af13ec160fe7d).
+extractor or replace any data volume. See [the Lux upgrade procedure](../../docs/rollout-log.md#lux-upgrade-from-6af13ec160fe7d).
 
 ```bash
 just deploy --no-wait

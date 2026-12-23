@@ -18,6 +18,8 @@ consumes must be declared at the top level.
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +30,7 @@ REPO_ROOT = Path(__file__).parent.parent.parent
 PROD_COMPOSE = REPO_ROOT / "docker-compose.prod.yml"
 CREATE_SECRETS = REPO_ROOT / "scripts" / "create-secrets.sh"
 SECRETS_EXAMPLE = REPO_ROOT / "secrets.example"
+GIT = shutil.which("git") or "git"
 
 
 def _prod_compose() -> dict[str, Any]:
@@ -53,14 +56,14 @@ def _service_secret_refs() -> dict[str, list[str]]:
 
 
 def _bootstrapped_secret_files() -> set[str]:
-    """Filenames that ``scripts/create-secrets.sh`` writes via ``write_secret`` or ``write_derived_secret``."""
+    """Filenames that ``scripts/create-secrets.sh`` writes via ``write_secret``, ``write_generated_secret`` or ``write_derived_secret``."""
     text = CREATE_SECRETS.read_text(encoding="utf-8")
     written: set[str] = set()
     for line in text.splitlines():
         stripped = line.strip()
         if stripped.startswith("#"):
             continue
-        match = re.match(r'write_(?:derived_)?secret\s+"([^"]+)"', stripped)
+        match = re.match(r'write_(?:derived_|generated_)?secret\s+"([^"]+)"', stripped)
         if match:
             written.add(match.group(1))
     return written
@@ -119,3 +122,17 @@ def test_optional_secrets_default_to_empty() -> None:
         assert re.search(pattern, text), (
             f"create-secrets.sh must write {filename} from ${{{env_var}:-}} so the file exists even when the feature is off"
         )
+
+
+def test_no_tracked_instruction_says_to_populate_secrets_from_the_examples() -> None:
+    """docker-compose.prod.yml once said "populate secrets/ from secrets.example/", whose values are public."""
+    copy_instruction = re.compile(r"populate secrets/? from secrets\.example|cp (-r )?secrets\.example", re.IGNORECASE)
+    tracked = subprocess.run([GIT, "ls-files", "-z"], cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout.split("\0")
+    offenders = [
+        name
+        for name in tracked
+        if name.endswith((".yml", ".yaml", ".md", ".sh", ".py", "Justfile"))
+        and not name.startswith("tests/")
+        and copy_instruction.search((REPO_ROOT / name).read_text(errors="replace"))
+    ]
+    assert offenders == []

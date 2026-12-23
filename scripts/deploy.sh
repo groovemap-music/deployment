@@ -19,12 +19,13 @@
 # GROOVEMAP_MONITORING=shared adds docker-compose.shared-monitoring.yml after them: the stack then
 # runs no Grafana, VictoriaMetrics, VictoriaTraces, node-exporter or cAdvisor of its own.
 #
-# The decisions (preflight minimums, Neo4j sizing, the override check, .env edits, endpoints)
+# The decisions (preflight minimums, Neo4j and PostgreSQL sizing, the override check, .env edits, endpoints)
 # live in scripts/deploy_helpers.py, which runs on the distro's own python3 (stdlib only). This starts containers, so it is operator-run only and never part
 # of `just check`.
 #
 # Exit codes: 0 done (or phase 1 started with --no-wait), 1 a step failed, 2 bad arguments,
-# 3 preflight, the store settings or an external store's check stopped before changing anything,
+# 3 preflight, an existing .env that pins only some images, the store settings or an external
+# store's check stopped before changing anything,
 # or the override check or the PostgreSQL data check (the data volume's major differs from the
 # image's, docs/postgres-upgrade.md) stopped before the stack started, 130 interrupted while waiting (the
 # import keeps running in Docker; re-run to resume).
@@ -47,8 +48,9 @@ usage() {
 Usage: $INVOKED_AS [options]
 
 Installs GrooveMap on this Docker host, or picks up where an earlier run stopped.
-Checks the host, creates .env and secrets/, sizes Neo4j for this machine, starts the
-stack, waits for the Discogs import (it takes about two days), then starts MusicBrainz.
+Checks the host, creates .env and secrets/, sizes Neo4j and PostgreSQL for this machine,
+starts the stack, waits for the Discogs import (about 22 hours on the measured host), then starts
+MusicBrainz.
 Host-specific settings in docker-compose.override.yml, if present, are checked and applied.
 
 Options:
@@ -176,7 +178,24 @@ fi
 
 say "Preparing configuration"
 if [[ -f .env ]]; then
-  note ".env already exists; keeping it."
+  # A .env deploy did not write may hold only the operator's own lines (a port the preflight said
+  # to move, say) and no image pins. env-init's in-place merge adds what it lacks and keeps every
+  # line already there. A .env with only some pins is an older one: stop and name the command,
+  # since env-init would also move the pins it has (helper env-images).
+  status=0
+  helper env-images || status=$?
+  if ((status == 0)); then
+    note ".env already exists; keeping it."
+  elif ((status == 10)); then
+    note ".env has no image digests yet: completing it from .env.example with the reviewed ones;"
+    note "every line already in it stays as it is."
+    "${PYTHON[@]}" scripts/env-init.py | indent
+  elif ((status == 3)); then
+    exit 3
+  else
+    echo "deploy: the .env image check failed unexpectedly (exit $status)" >&2
+    exit 1
+  fi
 else
   note "No .env yet: creating one from .env.example with the reviewed image digests."
   "${PYTHON[@]}" scripts/env-init.py | indent
@@ -213,9 +232,13 @@ if [[ "$mode" == prod ]]; then
   # one still came out different (a restored host keeps the keys its data was written with).
   secrets_snapshot="$(mktemp)"
   "${PYTHON[@]}" scripts/recovery_manifest.py snapshot "$secrets_snapshot"
-  bash scripts/create-secrets.sh | indent
+  # The bootstrap stops (exit 3) on a secrets.example/ placeholder, whose value is public, and on a
+  # file it cannot make 0600; deploy stops with it.
   secrets_status=0
-  "${PYTHON[@]}" scripts/recovery_manifest.py verify "$secrets_snapshot" || secrets_status=$?
+  bash scripts/create-secrets.sh | indent || secrets_status=$?
+  if ((secrets_status == 0)); then
+    "${PYTHON[@]}" scripts/recovery_manifest.py verify "$secrets_snapshot" || secrets_status=$?
+  fi
   rm -f "$secrets_snapshot"
   ((secrets_status == 0)) || exit "$secrets_status"
   helper configure --mode prod
@@ -251,9 +274,11 @@ if [[ -f "$OVERRIDE" ]]; then
   compose_with "${files[@]}"
   gate+=(-f "$OVERRIDE")
 fi
-# With an external store or shared monitoring a bare `docker compose` must use these files too, or
-# it would start the local stores or monitoring and point the services at them: keep COMPOSE_FILE
-# in .env equal to them. With no overlay this removes only a COMPOSE_FILE deploy wrote.
+# A bare `docker compose` must use these files too: on the production stack it would otherwise
+# start the development stack with its fixed, public credentials, and with an external store or
+# shared monitoring the local stores or monitoring too. So keep COMPOSE_FILE in .env equal to them
+# whenever they include the production overlay or any other overlay. On the development stack
+# with no overlay this removes only a COMPOSE_FILE deploy wrote.
 helper compose-file "${files[@]}"
 
 # The override may add host-specific settings, but not swap an image, flip the musicbrainz
@@ -425,16 +450,16 @@ else
 
   if ((!wait_for_import)); then
     say "Phase 1 is running"
-    note "The Discogs import is under way in Docker. It takes about two days on the reference"
-    note "hardware, longer on a smaller or emulated host. To check on it:"
+    note "The Discogs import is under way in Docker. It took about 22 hours on the measured"
+    note "host, longer on a smaller or emulated host. To check on it:"
     note "" "  $(status_command)" ""
     note "When you want to continue (any time; it waits if the import is still going):"
     note "" "  $(resume_command)"
   else
     say "Waiting for the Discogs import to finish"
     note "GrooveMap is downloading the monthly Discogs dump (~11 GB) and loading about 34 million"
-    note "records into PostgreSQL and Neo4j. On the reference hardware this takes about two days"
-    note "(releases alone take ~40 hours); expect longer on a smaller or emulated host."
+    note "records into PostgreSQL and Neo4j. On the measured host this took about 22 hours;"
+    note "expect longer on a smaller or emulated host."
     note "" "A status line appears every $interval seconds, and MusicBrainz starts on its own once the"
     note "import is done. It is safe to press Ctrl-C or close this terminal: the import keeps"
     note "running in Docker, and running this again picks up where it left off:"

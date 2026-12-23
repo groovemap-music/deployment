@@ -18,6 +18,7 @@ PROD = ["docker-compose.yml", "docker-compose.prod.yml"]
 pytestmark = pytest.mark.skipif(shutil.which("docker") is None, reason="docker compose is required")
 
 Mapping = tuple[str | None, str, int]
+ALL_INTERFACES = "0.0.0.0"  # noqa: S104 - a rendered bind address, nothing binds here
 
 # (host_ip, published, target) per service, as rendered before the variables existed.
 DEFAULT_BASE: dict[str, list[Mapping]] = {
@@ -34,6 +35,9 @@ DEFAULT_BASE: dict[str, list[Mapping]] = {
 }
 DEFAULT_PROD: dict[str, list[Mapping]] = {
     **DEFAULT_BASE,
+    "neo4j": [("127.0.0.1", "7474", 7474), ("127.0.0.1", "7687", 7687)],
+    "postgres": [("127.0.0.1", "5433", 5432)],
+    "rabbitmq": [("127.0.0.1", "5672", 5672), ("127.0.0.1", "15672", 15672), ("127.0.0.1", "15692", 15692)],
     "valkey": [("127.0.0.1", "6379", 6379)],
     "victoria-metrics": [("127.0.0.1", "8428", 8428)],
     "victoria-traces": [("127.0.0.1", "10428", 10428)],
@@ -68,7 +72,7 @@ def test_overriding_one_port_changes_only_that_mapping(files: list[str], default
 
 def test_prod_metrics_port_override_does_not_duplicate_the_base_mapping() -> None:
     rendered = _ports(PROD, {"RABBITMQ_METRICS_HOST_PORT": "25692"})
-    assert rendered["rabbitmq"] == [(None, "5672", 5672), (None, "15672", 15672), ("127.0.0.1", "25692", 15692)]
+    assert rendered["rabbitmq"] == [*DEFAULT_PROD["rabbitmq"][:2], ("127.0.0.1", "25692", 15692)]
 
 
 def test_data_bind_address_applies_only_to_the_data_tier() -> None:
@@ -78,6 +82,20 @@ def test_data_bind_address_applies_only_to_the_data_tier() -> None:
     assert [m[0] for m in rendered["rabbitmq"]] == ["192.168.1.2", "192.168.1.2", "127.0.0.1"]
     assert rendered["grafana"] == DEFAULT_PROD["grafana"]
     assert rendered["valkey"] == DEFAULT_PROD["valkey"]
+
+
+@pytest.mark.parametrize("overrides", [{}, {"DATA_BIND_ADDRESS": ""}, {"WEB_BIND_ADDRESS": ALL_INTERFACES}])
+def test_prod_never_publishes_a_data_store_beyond_loopback_unasked(overrides: dict[str, str]) -> None:
+    rendered = _ports(PROD, overrides)
+    for service in ("postgres", "neo4j", "rabbitmq", "valkey", "victoria-metrics", "victoria-traces"):
+        assert {m[0] for m in rendered[service]} == {"127.0.0.1"}, service
+
+
+def test_data_bind_address_can_still_publish_the_prod_data_tier_on_every_interface() -> None:
+    rendered = _ports(PROD, {"DATA_BIND_ADDRESS": ALL_INTERFACES})
+    for service in ("postgres", "neo4j"):
+        assert {m[0] for m in rendered[service]} == {ALL_INTERFACES}
+    assert [m[0] for m in rendered["rabbitmq"]] == [ALL_INTERFACES, ALL_INTERFACES, "127.0.0.1"]
 
 
 def test_web_bind_address_applies_only_to_the_web_tier() -> None:

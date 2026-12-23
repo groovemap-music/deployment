@@ -55,10 +55,11 @@ These were the blockers to reuse, and the risks reuse adds; each now has a suppo
    `secrets/valkey_ca.crt`. Cleartext to a server off this machine (anything but loopback and
    `host.docker.internal`) is refused unless `EXTERNAL_POSTGRES_ALLOW_PLAINTEXT=true` or
    `EXTERNAL_VALKEY_ALLOW_PLAINTEXT=true`, which every run then warns about.
-6. **A bare `docker compose` cannot diverge.** While a store is external, `just deploy` keeps
+6. **A bare `docker compose` cannot diverge.** On every production deploy, `just deploy` keeps
    `COMPOSE_FILE` in `.env` equal to its own files (production overlay, external overlays,
-   override), so `docker compose up/ps/logs/exec` without `-f` never starts the local stores and
-   points the services at them. It refuses a `COMPOSE_FILE` it did not write.
+   override), so `docker compose up/ps/logs/exec` without `-f` never starts the development
+   stack or the local stores and points the services at them. It refuses a `COMPOSE_FILE` it
+   did not write.
 7. **The override safety check still refuses half-wired reuse.** An override that changes
    `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DATABASE`, `POSTGRES_USERNAME`, `VALKEY_HOST` or
    `VALKEY_PORT` (or their `_FILE` variants) on any service, or a `postgres_*` or `valkey_*`

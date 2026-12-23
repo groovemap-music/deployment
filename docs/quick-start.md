@@ -31,10 +31,11 @@ bash scripts/deploy.sh
 With `just` installed (`mise install`), `just deploy` runs the same script.
 
 It checks the host, writes `.env` (`just env-init`) and `secrets/`
-(`just secrets-bootstrap`), sizes Neo4j for the machine
-([sizing](configuration.md#neo4j-sizing-written-by-just-deploy)), starts the
+(`just secrets-bootstrap`), sizes Neo4j and PostgreSQL for the machine
+([Neo4j](configuration.md#neo4j-sizing-written-by-just-deploy),
+[PostgreSQL](configuration.md#postgresql-sizing-written-by-just-deploy)), starts the
 production stack without the `musicbrainz` profile, and waits for the Discogs
-import (about two days on the reference hardware). When the import has
+import (about 22 hours on the measured host). When the import has
 finished it sets `COMPOSE_PROFILES=musicbrainz` in `.env`, starts MusicBrainz,
 prints the endpoints, and offers to create the first admin account.
 
@@ -70,7 +71,7 @@ volumes relocated there; see [Hardware and sizing](homelab.md#hardware-and-sizin
 
 | Check | Minimum | Recommended | Source |
 | --- | --- | --- | --- |
-| Memory for Docker, production | 16 GB | 32 GB | Neo4j sizing above, plus PostgreSQL's 2 GB shared buffers and 6 GB cache in `docker-compose.prod.yml` |
+| Memory for Docker, production | 16 GB | 32 GB | Neo4j and PostgreSQL sized from the host ([Neo4j](configuration.md#neo4j-sizing-written-by-just-deploy), [PostgreSQL](configuration.md#postgresql-sizing-written-by-just-deploy)) beside the other services' measured 3.6 GiB peak; the budget at 16 GB leaves 0.75 GB and was not measured ([homelab](homelab.md#hardware-and-sizing)) |
 | Memory for Docker, `--dev` | 8 GB | 16 GB | Neo4j's fixed 2 GiB heap and 1 GiB page cache in `docker-compose.yml` |
 | Free disk, new install, on each disk that holds data volumes (summed shares) | 310 GB | 450 GB | Measured on a full Discogs and MusicBrainz load: 252 GB PostgreSQL, 61 GB Neo4j, 39.6 GB MusicBrainz dump, ~11.3 GB Discogs dump ([homelab](homelab.md#hardware-and-sizing)); the minimum covers Discogs alone |
 

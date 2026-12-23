@@ -7,11 +7,15 @@ nothing here starts, stops or changes a container.
 
 Minimums, and where they come from:
 
-- Memory, production overlay: refuse below 16 GB, warn below 32 GB. Neo4j's share is sized from
-  total memory (see `neo4j_sizing`), PostgreSQL takes 2 GB shared_buffers and plans on a 6 GB
-  cache (docker-compose.prod.yml), and the rest of the stack and the OS need the remainder. From
-  64 GB the formula reproduces the overlay's heap, page cache and limit (8g, 16g, 48G); its
-  transaction cap comes out at 5g there, below the heap, where the overlay's 8G is not.
+- Memory, production overlay: refuse below 16 GB, warn below 32 GB. Both databases are sized from
+  total memory: Neo4j's heap and page cache (`neo4j_sizing`) and PostgreSQL's shared_buffers,
+  effective_cache_size and maintenance_work_mem (`postgres_sizing`). `memory_budget` adds what
+  that allocates to the other services' measured peak (`OTHER_SERVICES_GB`) and keeps
+  `OS_RESERVE_GB` for the OS; at 16 GB that is 8 + 2 + 0.25 + 4 + 1 GB. The budget is arithmetic,
+  not a measurement: no host near the minimum has run a full import (docs/homelab.md). From 64 GB
+  both formulas reproduce the overlay's defaults (Neo4j 8g, 16g, 48G; PostgreSQL 6GB, 18GB, 1GB),
+  except Neo4j's transaction cap, which comes out at 5g there, below the heap, where the
+  overlay's 8G is not.
 - Memory, base stack (--dev): refuse below 8 GB, warn below 16 GB. docker-compose.yml fixes Neo4j
   at a 2 GiB heap and 1 GiB page cache, and the full import still runs.
 - Disk, fresh install, per filesystem: each data volume is resolved from the rendered Compose
@@ -100,6 +104,19 @@ TRANSACTION_SHARE = 0.7
 
 SIZING_KEYS = ("NEO4J_HEAP_SIZE", "NEO4J_PAGECACHE_SIZE", "NEO4J_MEMORY_LIMIT", "NEO4J_TRANSACTION_MEMORY_MAX")
 SIZING_MARKER = "# Neo4j sizing written by just deploy"
+
+# docker-compose.prod.yml's PostgreSQL defaults: shared_buffers=6GB, effective_cache_size=18GB,
+# maintenance_work_mem=1GB. Hosts below 64 GB get less of each (`postgres_sizing`).
+PROD_PG_SHARED_BUFFERS_GB = 6
+PROD_PG_CACHE_GB = 18
+PROD_PG_MAINTENANCE_MB = 1024
+# The other services' peaks added up on lux's full load (docs/homelab.md "Hardware and sizing"):
+# about 3.6 GiB, rounded up.
+OTHER_SERVICES_GB = 4
+# What the budget keeps back for the OS, besides the stack's own allocations.
+OS_RESERVE_GB = 1
+PG_SIZING_KEYS = ("POSTGRES_SHARED_BUFFERS", "POSTGRES_EFFECTIVE_CACHE_SIZE", "POSTGRES_MAINTENANCE_WORK_MEM")
+PG_SIZING_MARKER = "# PostgreSQL sizing written by just deploy"
 PROFILE_MARKER = "# Enabled by just deploy once the Discogs import finished"
 BASE_URL_MARKER = "# Written by just deploy: the public Explore origin used in email links"
 
@@ -123,6 +140,8 @@ PORTS = (
     ("VICTORIA_TRACES_HOST_PORT", 10428, "internal", "data", "VictoriaTraces"),
 )
 BIND_ADDRESSES = {"web": ("WEB_BIND_ADDRESS", ""), "data": ("DATA_BIND_ADDRESS", ""), "internal": ("INTERNAL_BIND_ADDRESS", "127.0.0.1")}
+# docker-compose.prod.yml narrows these groups' defaults; the base stack publishes them on every interface.
+PROD_BIND_DEFAULTS = {"data": "127.0.0.1"}
 WILDCARDS = ("", "0.0.0.0", "::", "[::]")  # noqa: S104 - matching Compose's wildcard binds, not binding one
 
 OVERRIDE_FILE = "docker-compose.override.yml"
@@ -283,6 +302,52 @@ def write_new_env_text(path: Path, text: str, mode: int) -> None:
         handle.write(text)
 
 
+# --- the image pins in an existing .env ----------------------------------------------------
+
+# A .env deploy did not write can lack the image pins: the preflight's port hint ("set
+# API_HOST_PORT to a free port in .env") leads a first-time operator to create one holding only
+# that line, and `cp .env.example .env` copies the unfilled placeholders. Kept as it is, every
+# Compose call fails on the missing pins, and the PostgreSQL data check reports a symptom of that
+# instead. So deploy reads the pins before anything else: none set means the file is the
+# operator's own values and nothing more, which env-init's in-place merge completes without
+# touching a line already there; some set means an older .env, which only a deliberate upgrade
+# (`just env-init`, which also moves every existing pin) may change.
+
+# Exit status of `env-images` when .env holds no image pin at all, so deploy completes it with env-init.
+ENV_IMAGES_NONE = 10
+ENV_INIT_COMMAND = "`just env-init` (or `python3 scripts/env-init.py`)"
+# The digest .env.example ships for every image, which env-init replaces with the reviewed one.
+IMAGE_PLACEHOLDER_DIGEST = "@sha256:REPLACE_WITH_64_HEX_CHARACTERS"
+
+
+def template_image_keys(template_text: str) -> list[str]:
+    """The `*_IMAGE` keys .env.example assigns (not those in comments), in its order."""
+    keys = []
+    for line in template_text.splitlines():
+        match = None if line.lstrip().startswith("#") else ASSIGNMENT.match(line)
+        if match and match["key"].endswith("_IMAGE") and match["key"] not in keys:
+            keys.append(match["key"])
+    return keys
+
+
+def unset_images(keys: Iterable[str], env_values: Mapping[str, str], environ: Mapping[str, str]) -> list[str]:
+    """The image keys Compose would see empty or still holding the template's placeholder digest."""
+    return [key for key in keys if not (value := effective(key, env_values, environ)) or value.endswith(IMAGE_PLACEHOLDER_DIGEST)]
+
+
+def env_images_finding(keys: Sequence[str], env_values: Mapping[str, str], environ: Mapping[str, str]) -> Finding | None:
+    """None when every image is pinned; a stop when only some are (an older .env); ENV_IMAGES_NONE's case is the caller's."""
+    unset = unset_images(keys, env_values, environ)
+    if not unset or len(unset) == len(keys):
+        return None
+    return Finding(
+        "stop",
+        f".env pins {len(keys) - len(unset)} of the {len(keys)} images .env.example lists; these have no reviewed digest: {', '.join(unset)}",
+        f"Run {ENV_INIT_COMMAND}, which adds them and moves every image to the reviewed digests "
+        "while keeping your other lines, then re-run. It keeps the previous file as .env.<timestamp>.bak.",
+    )
+
+
 # --- sizing (pure) ---------------------------------------------------------------------
 
 
@@ -338,6 +403,74 @@ def transaction_max_gb(heap_gb: float) -> int:
     return max(1, math.floor(heap_gb * TRANSACTION_SHARE))
 
 
+@dataclass(frozen=True)
+class PostgresSizing:
+    """PostgreSQL memory for the production overlay: shared buffers and cache hint in GB, maintenance memory in MB."""
+
+    shared_buffers: int
+    effective_cache: int
+    maintenance_mb: int
+
+    def env(self) -> dict[str, str]:
+        maintenance = f"{self.maintenance_mb // 1024}GB" if self.maintenance_mb % 1024 == 0 else f"{self.maintenance_mb}MB"
+        return {
+            "POSTGRES_SHARED_BUFFERS": f"{self.shared_buffers}GB",
+            "POSTGRES_EFFECTIVE_CACHE_SIZE": f"{self.effective_cache}GB",
+            "POSTGRES_MAINTENANCE_WORK_MEM": maintenance,
+        }
+
+
+def postgres_sizing(total_gb: int) -> PostgresSizing:
+    """Size PostgreSQL from total memory T (GB), beside the Neo4j that `neo4j_sizing(T)` gives.
+
+    - shared_buffers = an eighth of T, at least 1 GB and at most the overlay's 6 GB.
+    - maintenance_work_mem = 16 MB per GB of T (a 64th), at most the overlay's 1 GB. Each of
+      autovacuum's workers may take this much, so it scales with the host too.
+    - effective_cache_size is a planner hint, not an allocation: the memory nothing else claims,
+      that is T less Neo4j's heap and page cache, the other services and the OS reserve. It is
+      at least shared_buffers and at most the overlay's 18 GB.
+
+    At 16 GB that is 2GB / 3GB / 256MB, at 32 GB 4GB / 11GB / 512MB, and from 64 GB the
+    overlay's 6GB / 18GB / 1GB.
+    """
+    neo4j = neo4j_sizing(total_gb)
+    shared_buffers = max(1, min(PROD_PG_SHARED_BUFFERS_GB, total_gb // 8))
+    maintenance = max(64, min(PROD_PG_MAINTENANCE_MB, 16 * total_gb))
+    unclaimed = total_gb - neo4j.heap - neo4j.pagecache - OTHER_SERVICES_GB - OS_RESERVE_GB
+    effective_cache = max(shared_buffers, min(PROD_PG_CACHE_GB, unclaimed))
+    return PostgresSizing(shared_buffers, effective_cache, maintenance)
+
+
+@dataclass(frozen=True)
+class MemoryBudget:
+    """What the production stack allocates on a host of `total` GB, in GB, by the two sizing formulas."""
+
+    total: int
+    neo4j: int
+    postgres: float
+    other_services: int
+    os_reserve: int
+
+    @property
+    def allocated(self) -> float:
+        return self.neo4j + self.postgres + self.other_services + self.os_reserve
+
+    @property
+    def headroom(self) -> float:
+        """What is left for PostgreSQL's per-query memory (work_mem), Neo4j's own overhead and the OS page cache."""
+        return self.total - self.allocated
+
+
+def memory_budget(total_gb: int) -> MemoryBudget:
+    """Add up the stack's planned memory: Neo4j's heap and page cache, PostgreSQL's shared buffers
+    and maintenance memory, the other services' measured peak, and the OS reserve."""
+    neo4j = neo4j_sizing(total_gb)
+    postgres = postgres_sizing(total_gb)
+    return MemoryBudget(
+        total_gb, neo4j.heap + neo4j.pagecache, postgres.shared_buffers + postgres.maintenance_mb / 1024, OTHER_SERVICES_GB, OS_RESERVE_GB
+    )
+
+
 MEMORY_UNITS = {"": 1, "k": 1024, "m": 1024**2, "g": GIB}
 MEMORY_VALUE = re.compile(r"^(?P<amount>\d+(?:\.\d+)?)(?P<unit>[kKmMgG]?)$")
 
@@ -371,6 +504,21 @@ def plan_sizing(env_text: str, template_values: Mapping[str, str], sizing: Sizin
     if chosen_heap is not None:
         wanted["NEO4J_TRANSACTION_MEMORY_MAX"] = f"{transaction_max_gb(chosen_heap)}g"
     return {key: wanted[key] for key in unset}
+
+
+def plan_postgres_sizing(env_text: str, template_values: Mapping[str, str], sizing: PostgresSizing) -> dict[str, str]:
+    """Which PostgreSQL sizing values deploy should write: the same rule as `plan_sizing`.
+
+    A value is written only when it is absent, empty or still exactly what `.env.example` ships,
+    and never once deploy's own PostgreSQL marker is in .env. The marker is separate from
+    Neo4j's, so a deployment sized before PostgreSQL was gets its PostgreSQL values on the next
+    run without its Neo4j values being touched.
+    """
+    if PG_SIZING_MARKER in env_text:
+        return {}
+    current = parse_env(env_text)
+    wanted = sizing.env()
+    return {key: wanted[key] for key in PG_SIZING_KEYS if not current.get(key) or current[key] == template_values.get(key)}
 
 
 def merge_profiles(value: str, profile: str = PROFILE) -> str:
@@ -532,6 +680,8 @@ def configured_ports(mode: str, env_values: Mapping[str, str], environ: Mapping[
         if variable in skipped:
             continue
         bind_variable, bind_default = BIND_ADDRESSES[prod_group if mode == "prod" else dev_group]
+        if mode == "prod":
+            bind_default = PROD_BIND_DEFAULTS.get(prod_group, bind_default)
         value = effective(variable, env_values, environ, str(default))
         try:
             port = int(value)
@@ -560,7 +710,8 @@ def check_ports(ports: Iterable[Port], own: set[int], in_use: Callable[[str, int
                 Finding(
                     "stop",
                     f"Port {port.port} ({port.label}) is already in use on this host",
-                    f"Stop whatever uses it, or set {port.variable} to a free port in .env and re-run.",
+                    f"Stop whatever uses it, or set {port.variable} to a free port in .env and re-run "
+                    "(with no .env yet, a file holding just that line is enough: deploy adds the rest).",
                 )
             )
     if not findings:
@@ -1600,9 +1751,10 @@ def store_findings(
     An external store needs the production overlay, usable settings (TLS to a server off this
     machine, or its explicit ALLOW_PLAINTEXT opt-out), its credentials already in secrets/
     (written by the operator, never invented), the CA when it verifies its server, the capability
-    floor of the images, a COMPOSE_FILE that deploy owns, and, for PostgreSQL, no local
+    floor of the images, and, for PostgreSQL, no local
     postgres_data volume (or postgres19_data, after `just pg-upgrade`) in this project: that would be a dedicated-store deployment whose data
-    has not moved, and its gate would then read an empty database.
+    has not moved, and its gate would then read an empty database. In production, or with any
+    overlay, COMPOSE_FILE must be deploy's own (compose_file_findings).
     """
     try:
         configured = stores.read_stores(env_values, environ)
@@ -1622,7 +1774,7 @@ def store_findings(
             ),
         ]
     findings += _external_store_findings(configured, env_values=env_values, environ=environ, secrets_dir=secrets_dir, image_policy=image_policy)
-    findings += compose_file_findings(configured, env_values, environ)
+    findings += compose_file_findings(mode, configured, env_values, environ)
     if "postgres" in configured.external and (held := sorted({"postgres_data", "postgres19_data"} & set(local_volumes()))):
         findings.append(
             Finding(
@@ -1692,16 +1844,26 @@ def _external_store_findings(
     return findings
 
 
-def compose_file_findings(configured: Any, env_values: Mapping[str, str], environ: Mapping[str, str]) -> list[Finding]:
-    """With any overlay, deploy must own COMPOSE_FILE in .env, so a bare docker compose uses the overlays too."""
+def owns_compose_file(production: bool, configured: Any) -> bool:
+    """Whether deploy keeps COMPOSE_FILE in .env: whenever it uses more than the base file a bare docker compose reads by itself.
+
+    That is the production overlay (or a bare command starts the development stack and its fixed,
+    public credentials) and any external-store or shared-monitoring overlay (or it starts the
+    local stores or monitoring and points the services at them).
+    """
+    return production or bool(configured.overlays)
+
+
+def compose_file_findings(mode: str, configured: Any, env_values: Mapping[str, str], environ: Mapping[str, str]) -> list[Finding]:
+    """In production, or with any overlay, deploy must own COMPOSE_FILE in .env, so a bare docker compose uses its files."""
     variable = stores.COMPOSE_FILE_VARIABLE
-    if not configured.overlays:
+    if not owns_compose_file(mode == "prod", configured):
         return []
     if variable in environ:
         return [
             Finding(
                 "stop",
-                f"{variable} is set in your shell; with an external store or shared monitoring, just deploy keeps it in .env so bare docker "
+                f"{variable} is set in your shell; for the production stack (and any overlay) just deploy keeps it in .env so bare docker "
                 "compose uses its files",
                 f"Unset {variable} in the shell and re-run.",
             )
@@ -1710,8 +1872,8 @@ def compose_file_findings(configured: Any, env_values: Mapping[str, str], enviro
         return [
             Finding(
                 "stop",
-                f"{variable} in .env was not written by just deploy; with an external store or shared monitoring deploy must own it, or a "
-                "bare docker compose could start the local stores or monitoring and point the services at them",
+                f"{variable} in .env was not written by just deploy; for the production stack (and any overlay) deploy must own it, or a bare "
+                "docker compose could start the development stack with its public credentials, or the local stores or monitoring",
                 f"Remove {variable} from .env (an override belongs in docker-compose.override.yml, which deploy adds to it) and re-run.",
             )
         ]
@@ -1819,18 +1981,19 @@ def leave_ca_placeholders(env_values: Mapping[str, str], environ: Mapping[str, s
     return written
 
 
-def sync_compose_file(env_path: Path, files: Sequence[str], overlaid: bool, separator: str = os.pathsep) -> str:
-    """Keep COMPOSE_FILE in .env equal to deploy's files while an overlay is in use, and absent otherwise.
+def sync_compose_file(env_path: Path, files: Sequence[str], owned: bool, separator: str = os.pathsep) -> str:
+    """Keep COMPOSE_FILE in .env equal to deploy's files while deploy owns it, and absent otherwise.
 
-    `overlaid` is true with an external store or shared monitoring. Returns what changed ("" when
-    nothing did). With no overlay only a COMPOSE_FILE deploy wrote (its marker, either wording) is
-    removed; store_findings stops before this on one the operator set while an overlay is in use.
+    `owned` is owns_compose_file(): true for the production stack and with any overlay. Returns
+    what changed ("" when nothing did). On the development stack with no overlay only a
+    COMPOSE_FILE deploy wrote (its marker, any wording) is removed; store_findings stops before
+    this on one the operator set while deploy owns it.
     """
     text = env_path.read_text() if env_path.exists() else ""
     managed = stores.compose_file_marked(text)
     current = parse_env(text).get(stores.COMPOSE_FILE_VARIABLE)
     value = separator.join(files)
-    if (overlaid and managed and current == value and stores.COMPOSE_FILE_MARKER in text.splitlines()) or (not overlaid and not managed):
+    if (owned and managed and current == value and stores.COMPOSE_FILE_MARKER in text.splitlines()) or (not owned and not managed):
         return ""
     kept = [
         line
@@ -1838,11 +2001,11 @@ def sync_compose_file(env_path: Path, files: Sequence[str], overlaid: bool, sepa
         if line not in stores.COMPOSE_FILE_MARKERS and not ((match := ASSIGNMENT.match(line)) and match["key"] == stores.COMPOSE_FILE_VARIABLE)
     ]
     text = "\n".join(kept).rstrip("\n") + "\n" if kept else ""
-    if not overlaid:
+    if not owned:
         write_env_text(env_path, text)
-        return "Removed COMPOSE_FILE from .env: no store is external and monitoring is local again, so a bare docker compose uses its defaults."
+        return "Removed COMPOSE_FILE from .env: the development stack has no overlay, so a bare docker compose uses its defaults."
     write_env_text(env_path, set_env_values(text, {stores.COMPOSE_FILE_VARIABLE: value}, stores.COMPOSE_FILE_MARKER))
-    return f"Set COMPOSE_FILE={value} in .env, so a bare docker compose uses the same files as just deploy."
+    return f"Set COMPOSE_FILE={value} in .env, so a bare docker compose uses the same files as this deploy."
 
 
 def project_volumes(docker: Docker, project: str) -> list[str]:
@@ -1956,10 +2119,12 @@ def configure(env_path: Path, template_path: Path, mem_bytes: int, hostname: str
     """Fill the production overlay's host-specific settings in .env; return what was done."""
     text = env_path.read_text()
     messages = []
-    sizing = neo4j_sizing(nominal_gb(mem_bytes))
-    wanted = plan_sizing(text, read_env(template_path), sizing)
+    total = nominal_gb(mem_bytes)
+    template = read_env(template_path)
+    sizing = neo4j_sizing(total)
+    wanted = plan_sizing(text, template, sizing)
     if wanted:
-        comment = f"{SIZING_MARKER} for about {nominal_gb(mem_bytes)} GB of memory (docs/configuration.md). Edit freely; deploy will not rewrite it."
+        comment = f"{SIZING_MARKER} for about {total} GB of memory (docs/configuration.md). Edit freely; deploy will not rewrite it."
         text = set_env_values(text, wanted, comment)
         messages.append("Sized Neo4j for this host: " + ", ".join(f"{key}={value}" for key, value in wanted.items()))
     else:
@@ -1967,6 +2132,21 @@ def configure(env_path: Path, template_path: Path, mem_bytes: int, hostname: str
         messages.append(
             "Keeping the Neo4j sizing already in .env: " + ", ".join(f"{key}={current.get(key) or '(overlay default)'}" for key in SIZING_KEYS)
         )
+
+    if stores.read_stores(parse_env(text), environ).postgres == stores.EXTERNAL:
+        messages.append("PostgreSQL is external: its memory is that server's to size, so no PostgreSQL sizing is written")
+    else:
+        wanted = plan_postgres_sizing(text, template, postgres_sizing(total))
+        if wanted:
+            comment = f"{PG_SIZING_MARKER} for about {total} GB of memory (docs/configuration.md). Edit freely; deploy will not rewrite it."
+            text = set_env_values(text, wanted, comment)
+            messages.append("Sized PostgreSQL for this host: " + ", ".join(f"{key}={value}" for key, value in wanted.items()))
+        else:
+            current = parse_env(text)
+            messages.append(
+                "Keeping the PostgreSQL sizing already in .env: "
+                + ", ".join(f"{key}={current.get(key) or '(overlay default)'}" for key in PG_SIZING_KEYS)
+            )
 
     values = parse_env(text)
     if not effective("APP_BASE_URL", values, environ):
@@ -2156,8 +2336,15 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     data.add_argument("rendered", nargs="?", type=Path, help="`docker compose --profile '*' config --format json`; without it the check stops")
     data.add_argument("--mode", choices=("prod", "dev"), default="prod")
-    sizing = commands.add_parser("configure", help="write Neo4j sizing and APP_BASE_URL into .env where they are unset (production overlay)")
+    sizing = commands.add_parser(
+        "configure", help="write Neo4j and PostgreSQL sizing and APP_BASE_URL into .env where they are unset (production overlay)"
+    )
     sizing.add_argument("--mode", choices=("prod", "dev"), default="prod")
+    commands.add_parser(
+        "env-images",
+        help=f"check the image pins in an existing .env against .env.example; exit 0 when all are set, {ENV_IMAGES_NONE} when none are "
+        "(env-init completes the file), 3 to stop when only some are",
+    )
     commands.add_parser("profile-enabled", help=f"exit 0 if COMPOSE_PROFILES (shell or .env) includes {PROFILE}, else 1")
     commands.add_parser("enable-profile", help=f"add {PROFILE} to COMPOSE_PROFILES in .env")
     evidence = commands.add_parser(
@@ -2188,7 +2375,8 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     commands.add_parser("stack-container", help="print the container whose presence says the stack has been started")
     compose_file = commands.add_parser(
         "compose-file",
-        help="with an external store or shared monitoring, keep COMPOSE_FILE in .env equal to the given files; otherwise remove deploy's",
+        help="for the production stack (the files include docker-compose.prod.yml) or with an external store or shared monitoring, keep "
+        "COMPOSE_FILE in .env equal to the given files; otherwise remove deploy's",
     )
     compose_file.add_argument("files", nargs="+", help="the Compose files deploy uses, in order")
     name = commands.add_parser("project-name", help="print the Compose project name")
@@ -2242,15 +2430,32 @@ def main(argv: Sequence[str] | None = None, docker: Docker | None = None, enviro
         return 0
     if args.command == "configure":
         if args.mode == "dev":
-            print("    The development stack fixes its own Neo4j sizing and URLs in docker-compose.yml; nothing to write.")
+            print(
+                "    The development stack fixes its own Neo4j sizing and URLs in docker-compose.yml and runs PostgreSQL on its defaults; nothing to write."
+            )
             return 0
         info, error = docker.info()
         if info is None:
             print(f"error: Docker Engine is not reachable: {error}", file=sys.stderr)
             return 1
-        for message in configure(ENV_FILE, TEMPLATE, int(info.get("MemTotal") or 0), short_hostname(), environ):
+        try:
+            messages = configure(ENV_FILE, TEMPLATE, int(info.get("MemTotal") or 0), short_hostname(), environ)
+        except stores.StoreConfigError as invalid:
+            print(f"error: {invalid}", file=sys.stderr)
+            return 3
+        for message in messages:
             print(f"    {message}")
         return 0
+    if args.command == "env-images":
+        keys = template_image_keys(TEMPLATE.read_text())
+        if keys and len(unset_images(keys, env_values, environ)) == len(keys):
+            return ENV_IMAGES_NONE
+        partial = env_images_finding(keys, env_values, environ)
+        if partial is None:
+            return 0
+        show(partial)
+        print("\nStopping before anything changes: .env needs the reviewed image digests.")
+        return 3
     if args.command == "profile-enabled":
         return 0 if has_profile(effective("COMPOSE_PROFILES", env_values, environ)) else 1
     if args.command == "enable-profile":
@@ -2299,7 +2504,7 @@ def main(argv: Sequence[str] | None = None, docker: Docker | None = None, enviro
         except stores.StoreConfigError as error:
             print(f"error: {error}", file=sys.stderr)
             return 3
-        change = sync_compose_file(ENV_FILE, args.files, bool(configured.overlays))
+        change = sync_compose_file(ENV_FILE, args.files, owns_compose_file(stores.PROD_OVERLAY in args.files, configured))
         if change:
             print(f"    {change}")
         return 0

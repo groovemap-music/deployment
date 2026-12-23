@@ -5,7 +5,9 @@ owns Compose topology, production hardening, secret-file bootstrap, runtime
 configuration promotion, and stack-level validation. Each service's source,
 Dockerfile, release version, and image publication remain in its own source
 repository. Environment-specific operational values and secrets remain private
-and untracked.
+and untracked. The [rollout log](docs/rollout-log.md) for the maintainers' own
+host uses example values for its domain and addresses, and a test keeps the real
+ones out of tracked files.
 
 Current source is licensed under the [MIT License](LICENSE). Historical license
 states remain in retained Git history.
@@ -13,8 +15,8 @@ states remain in retained Git history.
 ## Run GrooveMap in your homelab
 
 GrooveMap is a self-hosted music knowledge graph built from the Discogs and MusicBrainz
-datasets. On a Docker host with about 16 GB of memory and 310 GB of free disk (450 GB
-recommended with MusicBrainz), you need Docker (with Compose v2), git and python3 3.10 or newer, which Debian 12
+datasets. On a Docker host with at least 16 GB of memory (32 GB recommended) and 310 GB of
+free disk (450 GB recommended with MusicBrainz), you need Docker (with Compose v2), git and python3 3.10 or newer, which Debian 12
 and Ubuntu 22.04 already ship. Nothing else to install:
 
 ```bash
@@ -24,9 +26,10 @@ bash scripts/deploy.sh
 ```
 
 The script checks the host, creates `.env` and `secrets/`, starts the stack, waits for the
-Discogs import (hours to about two days), then starts MusicBrainz and prints your URLs. It is
+Discogs import (about 22 hours on the measured host), then starts MusicBrainz and prints your URLs. It is
 safe to interrupt and re-run. The images are multi-arch (`linux/amd64` and `linux/arm64`) and run natively on either, and the operations console
-needs HTTPS in front of it to sign in.
+needs HTTPS in front of it to sign in. PostgreSQL, Neo4j and RabbitMQ (with its management UI)
+are published on `127.0.0.1` only.
 
 Prefer to have an AI agent fit GrooveMap into your reverse proxy, storage and ports? In
 Claude Code, run `/plugin marketplace add groovemap-music/deployment` and then
@@ -70,8 +73,13 @@ The [quick start](docs/quick-start.md) explains the complete local workflow.
    approved release. Tags alone are not accepted.
 3. For production, run `just secrets-bootstrap` locally. It creates untracked
    `secrets/` files with restrictive permissions and never prints values.
-4. Review `docker compose config` or `just config-prod` in full.
+4. Review `just config` (development) or `just config-prod` (production) in full.
 5. Start or change an environment only with operator approval.
+
+`just config`, `just smoke` and `just down` are bare `docker compose` commands. In a checkout
+configured by hand they address the development stack. A production `just deploy` writes
+`COMPOSE_FILE` to `.env` listing its files, so after it they, and any plain `docker compose`
+command, address the production stack.
 
 ```bash
 just config
@@ -106,6 +114,11 @@ scripts/migrate-master-year-to-int.sh
 Run them only against an approved environment after reviewing the script, current backup,
 affected-record count, and rollback procedure. `just check` and CI never invoke them.
 
+## Security and changes
+
+- Report a vulnerability privately as described in [SECURITY.md](SECURITY.md).
+- Read the [CHANGELOG](CHANGELOG.md) before you upgrade: it lists what changed and what to do.
+
 ## Boundaries
 
 - Internal service images are required, digest-pinned inputs.
@@ -122,10 +135,10 @@ affected-record count, and rollback procedure. `just check` and CI never invoke 
 - This repository is intentionally unversioned: deployable source repositories
   own artifact versions, while environments record their exact image digests.
 - CI performs source/Compose validation, and starts only disposable smoke stacks:
-  the homelab-shape smoke (`just smoke-homelab`) rebuilds lux's installation on a
-  Linux runner with its own Compose projects, pinned images and generated
-  credentials, and removes everything on exit. CI never starts a live environment
-  or reads deployment secrets. See the
+  the homelab-shape smoke (`just smoke-homelab`) rebuilds the installation on
+  lux, the maintainers' reference host, on a Linux runner with its own Compose
+  projects, pinned images and generated credentials, and removes everything on
+  exit. CI never starts a live environment or reads deployment secrets. See the
   [deployment validation guide](docs/testing-guide.md#the-homelab-shape-smoke).
 
 Primary GrooveMap images are named after their source repositories. The stack

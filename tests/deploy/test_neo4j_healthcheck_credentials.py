@@ -4,7 +4,7 @@ The base neo4j healthcheck authenticates with the literal dev password
 (``cypher-shell -u neo4j -p groovemap``), and docker-compose.prod.yml
 overrode the entrypoint, memory, and JVM settings but never the healthcheck.
 In prod the real password is random — ``scripts/create-secrets.sh`` writes
-``openssl rand -base64 24`` and ``scripts/neo4j-entrypoint.sh`` exports
+a random 36-character ``[A-Za-z0-9]`` password and ``scripts/neo4j-entrypoint.sh`` exports
 ``NEO4J_AUTH=neo4j/<secret>`` — so the inherited check failed authentication on
 every attempt. Neo4j never turned ``healthy``, schema-init (gated on
 ``neo4j: service_healthy``) never ran, and every service gated on schema-init

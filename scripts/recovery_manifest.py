@@ -150,7 +150,7 @@ def manifest(root: Path) -> list[str]:
     lines = [
         "GrooveMap recovery manifest",
         "===========================",
-        "Capture everything below into ONE bundle and encrypt it (SOPS with age, as the operator already does)",
+        "Capture everything below into ONE bundle and encrypt it (for example with SOPS and age)",
         "before it leaves this host. Secret values are never printed here, only names and fingerprints.",
         "Do not store the bundle, or any secret, in this repository.",
         "",
