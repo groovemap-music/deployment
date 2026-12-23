@@ -5,6 +5,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
 import yaml
 
 
@@ -79,6 +80,44 @@ def test_ci_uses_immutable_public_automation() -> None:
     assert references
     assert all(re.fullmatch(r"[0-9a-f]{40}", reference) for reference in references)
     assert "@main" not in text
+
+
+# Shape of an automation pin Dependabot can move: a full commit SHA, then a version comment.
+# The check is on shape only, so each release bump keeps passing without a test edit.
+AUTOMATION_PIN_SHAPE = re.compile(r"uses:\s+groovemap-music/automation/\S+@[0-9a-f]{40} # v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "uses: groovemap-music/automation/.github/workflows/reusable-ci.yml@8e00573c94eac5e4f9a5cad6b989b51f6572fde5 # v0.1.0",
+        "uses: groovemap-music/automation/.github/workflows/reusable-ci.yml@8e00573c94eac5e4f9a5cad6b989b51f6572fde5 # v10.20.30",
+    ],
+)
+def test_automation_pin_shape_accepts_sha_with_version_comment(line: str) -> None:
+    assert AUTOMATION_PIN_SHAPE.fullmatch(line)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "uses: groovemap-music/automation/.github/workflows/reusable-ci.yml@8e00573c94eac5e4f9a5cad6b989b51f6572fde5",
+        "uses: groovemap-music/automation/.github/workflows/reusable-ci.yml@8e00573c94eac5e4f9a5cad6b989b51f6572fde5 # main",
+        "uses: groovemap-music/automation/.github/workflows/reusable-ci.yml@8e00573c94eac5e4f9a5cad6b989b51f6572fde5 # v0.1",
+        "uses: groovemap-music/automation/.github/workflows/reusable-ci.yml@8E00573C94EAC5E4F9A5CAD6B989B51F6572FDE5 # v0.1.0",
+        "uses: groovemap-music/automation/.github/workflows/reusable-ci.yml@8e00573c94 # v0.1.0",
+        "uses: groovemap-music/automation/.github/workflows/reusable-ci.yml@main # v0.1.0",
+        "uses: groovemap-music/automation/.github/workflows/reusable-ci.yml@v0.1.0",
+    ],
+)
+def test_automation_pin_shape_rejects_unversioned_or_short_refs(line: str) -> None:
+    assert AUTOMATION_PIN_SHAPE.fullmatch(line) is None
+
+
+def test_ci_pins_automation_with_sha_and_version_comment() -> None:
+    lines = [line.strip() for line in CI.read_text().splitlines() if "groovemap-music/automation/" in line]
+    assert lines
+    assert all(AUTOMATION_PIN_SHAPE.fullmatch(line) for line in lines)
 
 
 def test_ci_runs_the_same_required_graph_for_every_pull_request() -> None:
