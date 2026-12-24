@@ -94,7 +94,7 @@ def main(argv: list[str]) -> int:
     if not pins:
         print("ERROR .github/workflows/*.yml has no groovemap-music/automation '@<40-hex sha> # vX.Y.Z' pin", file=sys.stderr)
         return 2
-    if argv and not {pin for pin, _ in pins} == set(argv):
+    if argv and {pin for pin, _ in pins} != set(argv):
         print(f"ERROR the SHA to be fetched ({' '.join(argv)}) is not the verified pin", file=sys.stderr)
         return 2
     for pin, tag in sorted(pins):
