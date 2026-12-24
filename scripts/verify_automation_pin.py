@@ -38,6 +38,7 @@ def balanced(line: str) -> bool:
 
     Lines mixing both quote kinds are refused outright, since one quote kind can hide the other.
     """
+    line = re.split(r"[ \t]#", line, maxsplit=1)[0]  # a comment can hide a closing bracket
     if '"' in line and "'" in line:
         return False
     if line.count('"') % 2 or line.count("'") % 2:

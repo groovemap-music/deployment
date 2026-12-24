@@ -193,3 +193,8 @@ def test_automation_reference_in_a_non_run_block_fails_closed(header: str) -> No
     text = f"steps:\n  {header}\n      groovemap-music/automation/x.yml@{COMMIT}\n"
     with pytest.raises(pin_check.PinError):
         pin_check.find_pins([text])
+
+
+def test_comment_cannot_hide_a_closing_bracket() -> None:
+    with pytest.raises(pin_check.PinError, match="unbalanced"):
+        pin_check.find_pins(["k: [ # ]\n  run: |\n    \\u0075\n"])
