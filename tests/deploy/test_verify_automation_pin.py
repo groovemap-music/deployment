@@ -180,3 +180,16 @@ def test_automation_mention_outside_a_pin_line_fails_closed() -> None:
 def test_hidden_line_breaks_and_control_characters_are_rejected(char: str) -> None:
     with pytest.raises(pin_check.PinError, match="hidden"):
         pin_check.find_pins([f"name: x{char}{PIN}\n"])
+
+
+@pytest.mark.parametrize("line", ["k: '\"' \"", "k: \"a' b", "k: ] [", "k: {a: [1}]"])
+def test_quote_and_bracket_tricks_that_balance_by_count_are_rejected(line: str) -> None:
+    with pytest.raises(pin_check.PinError, match="unbalanced"):
+        pin_check.find_pins([line + "\n  run: |\n"])
+
+
+@pytest.mark.parametrize("header", ["- |", "name: |", "uses: |", "description: >-"])
+def test_automation_reference_in_a_non_run_block_fails_closed(header: str) -> None:
+    text = f"steps:\n  {header}\n      groovemap-music/automation/x.yml@{COMMIT}\n"
+    with pytest.raises(pin_check.PinError):
+        pin_check.find_pins([text])

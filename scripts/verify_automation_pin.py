@@ -33,6 +33,24 @@ class PinError(Exception):
     """The pin cannot be shown to be a release commit."""
 
 
+def balanced(line: str) -> bool:
+    """True when the line cannot open a quote or flow collection that runs onto the next line.
+
+    Lines mixing both quote kinds are refused outright, since one quote kind can hide the other.
+    """
+    if '"' in line and "'" in line:
+        return False
+    if line.count('"') % 2 or line.count("'") % 2:
+        return False
+    stack: list[str] = []
+    for char in line:
+        if char in "{[":
+            stack.append("}" if char == "{" else "]")
+        elif char in "}]" and (not stack or stack.pop() != char):
+            return False
+    return not stack
+
+
 def find_pins(workflow_texts: list[str]) -> set[tuple[str, str]]:
     """Return every distinct (sha, tag) automation pin in the workflow files.
 
@@ -48,6 +66,7 @@ def find_pins(workflow_texts: list[str]) -> set[tuple[str, str]]:
         if HIDING_CHARACTERS.search(text):
             raise PinError("workflow contains a bare carriage return or a hidden control/line-break character")
         block_indent: int | None = None
+        block_key = ""
         for raw in text.split("\n"):
             line = raw.rstrip("\r")
             if not line.strip():
@@ -55,6 +74,8 @@ def find_pins(workflow_texts: list[str]) -> set[tuple[str, str]]:
             indent = len(line) - len(line.lstrip(" "))
             if block_indent is not None:
                 if indent >= block_indent and not line.startswith("\t"):
+                    if block_key != "run" and MENTION.search(line):
+                        raise PinError(f"automation reference inside a block scalar that is not a run body: {line.strip()}")
                     continue
                 block_indent = None
             if line.lstrip(" \t").startswith("#"):
@@ -62,7 +83,7 @@ def find_pins(workflow_texts: list[str]) -> set[tuple[str, str]]:
             where = line.strip()
             if "\\" in line:
                 raise PinError(f"workflow contains a backslash outside a block scalar: {where}")
-            if line.count('"') % 2 or line.count("'") % 2 or line.count("{") != line.count("}") or line.count("[") != line.count("]"):
+            if not balanced(line):
                 raise PinError(f"workflow line has an unbalanced quote or flow bracket: {where}")
             if USES_NONPLAIN.match(line):
                 raise PinError(f"workflow 'uses' value is not a plain scalar: {where}")
@@ -71,6 +92,7 @@ def find_pins(workflow_texts: list[str]) -> set[tuple[str, str]]:
                 lead = header["lead"]
                 keyed = line[len(lead) :].lstrip()[:1] not in ("|", ">")
                 block_indent = len(lead) + 1 if keyed else len(lead)
+                block_key = line[len(lead) :].split(":", 1)[0] if keyed else ""
                 continue
             if MENTION.search(line):
                 match = PIN_LINE.match(line)
