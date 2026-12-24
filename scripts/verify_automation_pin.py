@@ -146,15 +146,20 @@ def list_tags(tag: str) -> str:
     return result.stdout
 
 
-def main(argv: list[str]) -> int:
-    workflows = sorted(Path(".github/workflows").glob("*.yml"))
+def workflow_files(root: Path) -> list[Path]:
+    """Every workflow file GitHub runs: both `.yml` and `.yaml`, in a stable order."""
+    directory = root / ".github" / "workflows"
+    return sorted([*directory.glob("*.yml"), *directory.glob("*.yaml")])
+
+
+def main(argv: list[str], root: Path = Path()) -> int:
     try:
-        pins = find_pins([path.read_text() for path in workflows])
+        pins = find_pins([path.read_text(encoding="utf-8") for path in workflow_files(root)])
     except PinError as error:
         print(f"ERROR {error}", file=sys.stderr)
         return 2
     if not pins:
-        print("ERROR .github/workflows/*.yml has no groovemap-music/automation '@<40-hex sha> # vX.Y.Z' pin", file=sys.stderr)
+        print("ERROR .github/workflows/*.y{,a}ml has no groovemap-music/automation '@<40-hex sha> # vX.Y.Z' pin", file=sys.stderr)
         return 2
     if argv and {pin for pin, _ in pins} != set(argv):
         print(f"ERROR the SHA to be fetched ({' '.join(argv)}) is not the verified pin", file=sys.stderr)

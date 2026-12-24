@@ -198,3 +198,30 @@ def test_automation_reference_in_a_non_run_block_fails_closed(header: str) -> No
 def test_comment_cannot_hide_a_closing_bracket() -> None:
     with pytest.raises(pin_check.PinError, match="unbalanced"):
         pin_check.find_pins(["k: [ # ]\n  run: |\n    \\u0075\n"])
+
+
+def _workflow_tree(tmp_path: Path, name: str, body: str) -> Path:
+    directory = tmp_path / ".github" / "workflows"
+    directory.mkdir(parents=True)
+    (directory / "ci.yml").write_text(f"jobs:\n  a:\n    {PIN}\n", encoding="utf-8")
+    (directory / name).write_text(body, encoding="utf-8")
+    return tmp_path
+
+
+def test_workflow_files_include_yaml_and_yml_sorted(tmp_path: Path) -> None:
+    root = _workflow_tree(tmp_path, "extra.yaml", "name: x\n")
+    assert [path.name for path in pin_check.workflow_files(root)] == ["ci.yml", "extra.yaml"]
+
+
+def test_bad_pin_in_a_yaml_file_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+    bad = f"jobs:\n  b:\n    uses: groovemap-music/automation/x.yml@{OTHER} # v0.1.0\n"
+    root = _workflow_tree(tmp_path, "extra.yaml", bad)
+    listing = f"{TAG_OBJECT}\trefs/tags/v0.1.0\n{COMMIT}\trefs/tags/v0.1.0^{{}}\n"
+    monkeypatch.setattr(pin_check, "list_tags", lambda _tag: listing)
+    assert pin_check.main([], root) == 2
+    assert OTHER in capsys.readouterr().err
+
+
+def test_unparseable_reference_in_a_yaml_file_fails(tmp_path: Path) -> None:
+    root = _workflow_tree(tmp_path, "extra.yaml", 'k: "groovemap-music\\u002fautomation"\n')
+    assert pin_check.main([], root) == 2
