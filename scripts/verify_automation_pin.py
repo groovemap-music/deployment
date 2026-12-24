@@ -19,54 +19,63 @@ REPOSITORY_URL = "https://github.com/groovemap-music/automation.git"
 PIN_LINE = re.compile(
     r"^[ \t]*(?:-[ \t]+)?uses:[ \t]*groovemap-music/automation/[^ \t]+@(?P<sha>[0-9a-f]{40})[ \t]+#[ \t]+(?P<tag>v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))[ \t]*$"
 )
-# A block scalar header (`run: |`, `>-`, ...): its body is literal text, where a backslash is no escape.
-BLOCK_SCALAR_HEADER = re.compile(r"[:\-][ \t]+[|>][-+0-9]*[ \t]*(#.*)?$")
-ANY_AUTOMATION_USE = re.compile(r"^[^#]*\buses\b.*groovemap-music/automation", re.IGNORECASE)
+# A block scalar header (`run: |`, `- |`, `key: >-`, `|2`, ...). Only a plain key or a bare sequence item can
+# introduce one: anything else (quotes, flow brackets, a `#` before the indicator) is not trusted.
+BLOCK_SCALAR_HEADER = re.compile(r"^(?P<lead>[ ]*(?:-[ ]+)*)(?:[A-Za-z0-9_.-]+:[ \t]+)?[|>][-+0-9]*(?:[ \t]+#.*)?$")
+MENTION = re.compile(r"groovemap-music/automation", re.IGNORECASE)
+# A `uses` key whose value is empty or not a plain scalar could carry the reference on a later line.
+USES_NONPLAIN = re.compile(r"^[ \t-]*[\"']?uses[\"']?[ \t]*:[ \t]*(?:$|[|>&*!\"'\[{?#])")
+# Control characters and Unicode line breaks that YAML reads as line breaks or that hide text from the scan.
+HIDING_CHARACTERS = re.compile(r"\r(?!\n)|[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\x85\u2028\u2029\ufeff]")
 
 
 class PinError(Exception):
     """The pin cannot be shown to be a release commit."""
 
 
-def check_unambiguous(text: str) -> None:
-    """Reject text whose YAML meaning could differ from what the line regexes read.
-
-    A double-quoted YAML scalar may spell `groovemap-music/automation` with escapes (`\\u002f`, `\\x2f`),
-    and a bare CR is a line break to YAML but not to a `\\n` split. Either would hide a `uses:` from the
-    scan while GitHub still runs it, so both are refused. Block scalar bodies (for example `run: |`)
-    are literal in YAML, so backslashes there are allowed.
-    """
-    if re.search(r"\r(?!\n)", text):
-        raise PinError("workflow contains a bare carriage return")
-    block_indent: int | None = None
-    for line in text.split("\n"):
-        stripped = line.rstrip("\r")
-        if not stripped.strip():
-            continue
-        indent = len(stripped) - len(stripped.lstrip(" "))
-        if block_indent is not None:
-            if indent >= block_indent:
-                continue
-            block_indent = None
-        if "\\" in stripped:
-            raise PinError(f"workflow contains a backslash outside a block scalar: {stripped.strip()}")
-        if BLOCK_SCALAR_HEADER.search(stripped):
-            block_indent = indent + 1
-
-
 def find_pins(workflow_texts: list[str]) -> set[tuple[str, str]]:
-    """Return every distinct (sha, tag) automation pin in the workflow files."""
+    """Return every distinct (sha, tag) automation pin in the workflow files.
+
+    The scan is line based, so it fails closed on anything whose YAML meaning could differ from what the
+    line regexes read: backslashes (YAML escapes such as `\\u002f` in a double-quoted scalar), bare CR and
+    other hiding characters, unbalanced quotes or flow brackets, a `uses` key with a non-plain value, and
+    any mention of groovemap-music/automation that is not a canonical pin line. Block scalar bodies
+    (`run: |`) are literal text in YAML, so backslashes there are allowed; the header detection is strict and
+    the body ends at the first line indented no deeper than its key.
+    """
     pins: set[tuple[str, str]] = set()
     for text in workflow_texts:
-        check_unambiguous(text)
+        if HIDING_CHARACTERS.search(text):
+            raise PinError("workflow contains a bare carriage return or a hidden control/line-break character")
+        block_indent: int | None = None
         for raw in text.split("\n"):
             line = raw.rstrip("\r")
-            if not ANY_AUTOMATION_USE.match(line):
+            if not line.strip():
                 continue
-            match = PIN_LINE.match(line)
-            if match is None:
-                raise PinError(f"automation reference is not '@<40-hex sha> # vX.Y.Z': {line.strip()}")
-            if match:
+            indent = len(line) - len(line.lstrip(" "))
+            if block_indent is not None:
+                if indent >= block_indent and not line.startswith("\t"):
+                    continue
+                block_indent = None
+            if line.lstrip(" \t").startswith("#"):
+                continue
+            where = line.strip()
+            if "\\" in line:
+                raise PinError(f"workflow contains a backslash outside a block scalar: {where}")
+            if line.count('"') % 2 or line.count("'") % 2 or line.count("{") != line.count("}") or line.count("[") != line.count("]"):
+                raise PinError(f"workflow line has an unbalanced quote or flow bracket: {where}")
+            if USES_NONPLAIN.match(line):
+                raise PinError(f"workflow 'uses' value is not a plain scalar: {where}")
+            header = BLOCK_SCALAR_HEADER.match(line)
+            if header:
+                lead = header["lead"]
+                keyed = line[len(lead) :].lstrip()[:1] not in ("|", ">")
+                block_indent = len(lead) + 1 if keyed else len(lead)
+                continue
+            if MENTION.search(line):
+                match = PIN_LINE.match(line)
+                if match is None:
+                    raise PinError(f"automation reference is not '@<40-hex sha> # vX.Y.Z': {where}")
                 pins.add((match["sha"], match["tag"]))
     return pins
 

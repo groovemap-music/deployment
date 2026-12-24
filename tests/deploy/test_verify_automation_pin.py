@@ -108,3 +108,75 @@ def test_backslashes_inside_block_scalars_are_literal_and_allowed() -> None:
 def test_tab_before_the_comment_is_not_a_pin_line_shape_gap() -> None:
     line = f"uses: groovemap-music/automation/x.yml@{COMMIT}\t# v0.1.0"
     assert pin_check.find_pins([line]) == {(COMMIT, "v0.1.0")}
+
+
+PIN = f"uses: groovemap-music/automation/.github/workflows/reusable-ci.yml@{COMMIT} # v0.1.0"
+ESCAPED_KEY = 'uses: "groovemap-music\\u002fautomation/x.yml@' + COMMIT + '"'
+
+
+@pytest.mark.parametrize("header", ["run: |", "run: |2", "run: |-", "run: >+", "run: |2-", "run: >-2", "- |", "- run: |  # note"])
+def test_block_scalar_headers_with_indicators_hold_literal_backslashes(header: str) -> None:
+    text = f"steps:\n  {header}\n      echo a \\\n      b\n"
+    assert pin_check.find_pins([text]) == set()
+
+
+@pytest.mark.parametrize("header", ["run: |", "run: |2", "run: |-", "run: >+"])
+def test_uses_dedented_right_after_a_block_is_checked(header: str) -> None:
+    # The sibling key sits at the key's own column, so it ends the block and is scanned.
+    text = f"steps:\n  - {header}\n      echo hi\n    {ESCAPED_KEY}\n"
+    with pytest.raises(pin_check.PinError, match="backslash"):
+        pin_check.find_pins([text])
+    assert pin_check.find_pins([f"steps:\n  - {header}\n      echo hi\n    {PIN}\n"]) == {(COMMIT, "v0.1.0")}
+
+
+def test_sibling_key_at_the_dash_column_after_a_bare_item_block_is_checked() -> None:
+    with pytest.raises(pin_check.PinError, match="backslash"):
+        pin_check.find_pins([f"steps:\n  - |\n    text\n  - {ESCAPED_KEY}\n"])
+
+
+def test_tab_indented_body_line_is_not_trusted_as_block_text() -> None:
+    text = "steps:\n  - run: |\n\techo a \\\n"
+    with pytest.raises(pin_check.PinError, match="backslash"):
+        pin_check.find_pins([text])
+
+
+def test_block_whose_first_body_line_is_blank_still_holds_its_body() -> None:
+    text = "steps:\n  - run: |\n\n      echo a \\\n      b\n    name: x\n"
+    assert pin_check.find_pins([text]) == set()
+    text = f"steps:\n  - run: |\n\n      echo hi\n    {ESCAPED_KEY}\n"
+    with pytest.raises(pin_check.PinError, match="backslash"):
+        pin_check.find_pins([text])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'a: "x: |\n  \\u0075ses: y"\n',
+        "a: {b: 'x: |\n  c'}\n",
+        'jobs: # note: |\n  x: "\\u0075"\n',
+        'k: "run: |"\n  \\x2f\n',
+        "k: [run: |]\n  \\x2f\n",
+    ],
+)
+def test_block_headers_in_quoted_flow_or_comment_context_are_not_trusted(text: str) -> None:
+    with pytest.raises(pin_check.PinError):
+        pin_check.find_pins([text])
+
+
+def test_automation_reference_hidden_in_a_multiline_uses_value_fails_closed() -> None:
+    for header in ("|", ">", ""):
+        text = f"    uses: {header}\n      groovemap-music/automation/x.yml@{COMMIT}\n".replace("uses: \n", "uses:\n")
+        with pytest.raises(pin_check.PinError, match="plain scalar"):
+            pin_check.find_pins([text])
+
+
+def test_automation_mention_outside_a_pin_line_fails_closed() -> None:
+    with pytest.raises(pin_check.PinError, match="not '@<40-hex sha>"):
+        pin_check.find_pins([f"? uses\n: groovemap-music/automation/x.yml@{COMMIT}\n"])
+    assert pin_check.find_pins(["steps:\n  - run: |\n      echo groovemap-music/automation\n"]) == set()
+
+
+@pytest.mark.parametrize("char", ["\x85", "\u2028", "\u2029", "\x0b", "\x0c", "\x00"])
+def test_hidden_line_breaks_and_control_characters_are_rejected(char: str) -> None:
+    with pytest.raises(pin_check.PinError, match="hidden"):
+        pin_check.find_pins([f"name: x{char}{PIN}\n"])
