@@ -91,22 +91,19 @@ def main(argv: list[str]) -> int:
     except PinError as error:
         print(f"ERROR {error}", file=sys.stderr)
         return 2
-    if len(pins) != 1:
-        print(
-            "ERROR .github/workflows/*.yml must pin groovemap-music/automation to exactly one '@<40-hex sha> # vX.Y.Z'",
-            file=sys.stderr,
-        )
+    if not pins:
+        print("ERROR .github/workflows/*.yml has no groovemap-music/automation '@<40-hex sha> # vX.Y.Z' pin", file=sys.stderr)
         return 2
-    ((pin, tag),) = pins
-    if argv and argv != [pin]:
-        print(f"ERROR the SHA to be fetched ({' '.join(argv)}) is not the verified pin ({pin})", file=sys.stderr)
+    if argv and not {pin for pin, _ in pins} == set(argv):
+        print(f"ERROR the SHA to be fetched ({' '.join(argv)}) is not the verified pin", file=sys.stderr)
         return 2
-    try:
-        verify(pin, tag, list_tags(tag))
-    except PinError as error:
-        print(f"ERROR {error}", file=sys.stderr)
-        return 2
-    print(f"automation pin {pin} is {tag}")
+    for pin, tag in sorted(pins):
+        try:
+            verify(pin, tag, list_tags(tag))
+        except PinError as error:
+            print(f"ERROR {error}", file=sys.stderr)
+            return 2
+        print(f"automation pin {pin} is {tag}")
     return 0
 
 

@@ -239,3 +239,19 @@ def test_live_network_and_stateful_recipes_stay_outside_check() -> None:
         "docker compose down",
     }
     assert expanded_check.isdisjoint(outside_check)
+
+
+def test_ci_has_a_caller_owned_automation_pin_job() -> None:
+    workflow = yaml.safe_load(CI.read_text())
+    job = workflow["jobs"]["automation-pin"]
+    assert job["name"] == "Automation pin"
+    assert "uses" not in job
+    assert job["runs-on"]
+    assert job["permissions"] == {"contents": "read"}
+    assert "secrets" not in job and "needs" not in job
+    steps = job["steps"]
+    assert [step.get("uses", "").split("@")[0] for step in steps] == ["actions/checkout", ""]
+    assert re.fullmatch(r"actions/checkout@[0-9a-f]{40}( # .*)?", steps[0]["uses"])
+    assert steps[1]["run"] == "python3 -I -B scripts/verify_automation_pin.py"
+    # Nothing the pinned code controls may gate or feed the check.
+    assert "automation-pin" not in str(workflow["jobs"]["required"])
