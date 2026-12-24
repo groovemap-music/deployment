@@ -63,3 +63,16 @@ def test_unparseable_automation_reference_fails_closed() -> None:
     line = f"    uses: groovemap-music/automation/.github/workflows/reusable-ci.yml@{COMMIT}\n"
     with pytest.raises(pin_check.PinError, match="not '@<40-hex sha>"):
         pin_check.find_pins([line])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"    uses: GrooveMap-Music/Automation/.github/workflows/reusable-ci.yml@{COMMIT} # v0.1.0",
+        f'    uses: "groovemap-music/automation/.github/workflows/reusable-ci.yml@{COMMIT}" # v0.1.0',
+        "    uses: groovemap-music/automation/.github/workflows/reusable-ci.yml@main # v0.1.0",
+    ],
+)
+def test_non_canonical_automation_references_fail_closed(line: str) -> None:
+    with pytest.raises(pin_check.PinError):
+        pin_check.find_pins([line])

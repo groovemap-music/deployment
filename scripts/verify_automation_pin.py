@@ -19,7 +19,7 @@ REPOSITORY_URL = "https://github.com/groovemap-music/automation.git"
 PIN_LINE = re.compile(
     r"^\s*(?:-\s+)?uses:\s*groovemap-music/automation/\S+@(?P<sha>[0-9a-f]{40})\s+#\s+(?P<tag>v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\s*$"
 )
-ANY_AUTOMATION_USE = re.compile(r"^\s*(?:-\s+)?uses:\s*groovemap-music/automation[/@]")
+ANY_AUTOMATION_USE = re.compile(r"^[^#]*\buses\b.*groovemap-music/automation", re.IGNORECASE)
 
 
 class PinError(Exception):
