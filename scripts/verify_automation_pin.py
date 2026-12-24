@@ -17,8 +17,10 @@ from pathlib import Path
 
 REPOSITORY_URL = "https://github.com/groovemap-music/automation.git"
 PIN_LINE = re.compile(
-    r"^\s*(?:-\s+)?uses:\s*groovemap-music/automation/\S+@(?P<sha>[0-9a-f]{40})\s+#\s+(?P<tag>v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))\s*$"
+    r"^[ \t]*(?:-[ \t]+)?uses:[ \t]*groovemap-music/automation/[^ \t]+@(?P<sha>[0-9a-f]{40})[ \t]+#[ \t]+(?P<tag>v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))[ \t]*$"
 )
+# A block scalar header (`run: |`, `>-`, ...): its body is literal text, where a backslash is no escape.
+BLOCK_SCALAR_HEADER = re.compile(r"[:\-][ \t]+[|>][-+0-9]*[ \t]*(#.*)?$")
 ANY_AUTOMATION_USE = re.compile(r"^[^#]*\buses\b.*groovemap-music/automation", re.IGNORECASE)
 
 
@@ -26,11 +28,39 @@ class PinError(Exception):
     """The pin cannot be shown to be a release commit."""
 
 
+def check_unambiguous(text: str) -> None:
+    """Reject text whose YAML meaning could differ from what the line regexes read.
+
+    A double-quoted YAML scalar may spell `groovemap-music/automation` with escapes (`\\u002f`, `\\x2f`),
+    and a bare CR is a line break to YAML but not to a `\\n` split. Either would hide a `uses:` from the
+    scan while GitHub still runs it, so both are refused. Block scalar bodies (for example `run: |`)
+    are literal in YAML, so backslashes there are allowed.
+    """
+    if re.search(r"\r(?!\n)", text):
+        raise PinError("workflow contains a bare carriage return")
+    block_indent: int | None = None
+    for line in text.split("\n"):
+        stripped = line.rstrip("\r")
+        if not stripped.strip():
+            continue
+        indent = len(stripped) - len(stripped.lstrip(" "))
+        if block_indent is not None:
+            if indent >= block_indent:
+                continue
+            block_indent = None
+        if "\\" in stripped:
+            raise PinError(f"workflow contains a backslash outside a block scalar: {stripped.strip()}")
+        if BLOCK_SCALAR_HEADER.search(stripped):
+            block_indent = indent + 1
+
+
 def find_pins(workflow_texts: list[str]) -> set[tuple[str, str]]:
     """Return every distinct (sha, tag) automation pin in the workflow files."""
     pins: set[tuple[str, str]] = set()
     for text in workflow_texts:
-        for line in text.splitlines():
+        check_unambiguous(text)
+        for raw in text.split("\n"):
+            line = raw.rstrip("\r")
             if not ANY_AUTOMATION_USE.match(line):
                 continue
             match = PIN_LINE.match(line)

@@ -76,3 +76,35 @@ def test_unparseable_automation_reference_fails_closed() -> None:
 def test_non_canonical_automation_references_fail_closed(line: str) -> None:
     with pytest.raises(pin_check.PinError):
         pin_check.find_pins([line])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f'    uses: "groovemap-music\\u002fautomation/.github/workflows/reusable-ci.yml@{COMMIT}" # v0.1.0',
+        f'    uses: "groovemap-music\\x2fautomation/.github/workflows/reusable-ci.yml@{COMMIT}" # v0.1.0',
+        f'    "u\\u0073es": groovemap-music/automation/.github/workflows/reusable-ci.yml@{COMMIT} # v0.1.0',
+    ],
+)
+def test_yaml_escapes_are_rejected(line: str) -> None:
+    with pytest.raises(pin_check.PinError, match="backslash"):
+        pin_check.find_pins([line + "\n"])
+
+
+def test_bare_carriage_return_is_rejected_but_crlf_is_not() -> None:
+    pinned = f"uses: groovemap-music/automation/x.yml@{COMMIT} # v0.1.0"
+    with pytest.raises(pin_check.PinError, match="carriage return"):
+        pin_check.find_pins([f"name: x\ruses: y\r{pinned}\n"])
+    assert pin_check.find_pins([f"name: x\r\n    {pinned}\r\n"]) == {(COMMIT, "v0.1.0")}
+
+
+def test_backslashes_inside_block_scalars_are_literal_and_allowed() -> None:
+    text = "steps:\n  - run: |\n      curl -o x \\\n        https://example.test\n  - name: next\n"
+    assert pin_check.find_pins([text]) == set()
+    with pytest.raises(pin_check.PinError, match="backslash"):
+        pin_check.find_pins(['steps:\n  - run: |\n      echo\n  - name: "a\\x2f"\n'])
+
+
+def test_tab_before_the_comment_is_not_a_pin_line_shape_gap() -> None:
+    line = f"uses: groovemap-music/automation/x.yml@{COMMIT}\t# v0.1.0"
+    assert pin_check.find_pins([line]) == {(COMMIT, "v0.1.0")}
