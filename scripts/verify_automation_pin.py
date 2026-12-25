@@ -154,7 +154,7 @@ def workflow_files(root: Path) -> list[Path]:
 
 def main(argv: list[str], root: Path = Path()) -> int:
     try:
-        pins = find_pins([path.read_text(encoding="utf-8") for path in workflow_files(root)])
+        pins = find_pins([path.read_bytes().decode("utf-8") for path in workflow_files(root)])
     except PinError as error:
         print(f"ERROR {error}", file=sys.stderr)
         return 2
