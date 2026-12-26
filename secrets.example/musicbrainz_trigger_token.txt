@@ -1,0 +1,4 @@
+# Generate with: python3 -c 'import secrets; print(secrets.token_hex(32))'
+# Shared only by extractor-musicbrainz (TRIGGER_TOKEN_FILE) and the api
+# (EXTRACTOR_MUSICBRAINZ_TRIGGER_TOKEN_FILE).
+your-musicbrainz-trigger-token-here

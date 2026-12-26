@@ -357,6 +357,12 @@ downloading and processing it without a trigger. That is a valid run: skip step 
 
 ### 12. Force the extractor, without a re-download
 
+The extractor's `POST /trigger` needs the bearer token in `secrets/discogs_trigger_token.txt`, which
+catalog-api sends for you (`EXTRACTOR_DISCOGS_TRIGGER_TOKEN_FILE`). On a host that predates the
+token, run `just deploy` (or `just secrets-bootstrap`) first, then recreate catalog-api and the
+extractor. Without the file, `docker compose up` stops on the missing secret file and the console's
+extraction buttons answer `503` once the extractor image requires a token.
+
 Sign in to the console and press **Discogs**, or call the admin endpoint it uses:
 `POST /api/admin/extractions/trigger` with `{"source":"discogs"}`. Expect `202`, and exactly once: a
 `409` means a run is active, so stop and look.

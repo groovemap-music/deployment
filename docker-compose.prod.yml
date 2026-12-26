@@ -45,6 +45,13 @@ secrets:
   # isn't set. Production must always override it with this file-backed secret.
   insights_internal_secret:
     file: ./secrets/insights_internal_secret.txt
+  # Bearer tokens for each extractor's POST /trigger: one per extractor, shared only by that
+  # extractor and catalog-api. An existing install runs `just deploy` (or `just secrets-bootstrap`)
+  # once after the release that adds them: it writes the missing files.
+  discogs_trigger_token:
+    file: ./secrets/discogs_trigger_token.txt
+  musicbrainz_trigger_token:
+    file: ./secrets/musicbrainz_trigger_token.txt
   # Grafana admin login. Anonymous access is disabled in prod, so this is the
   # only way into the dashboards.
   grafana_admin_password:
@@ -438,6 +445,10 @@ services:
       VALKEY_PASSWORD_FILE: /run/secrets/valkey_password
       INSIGHTS_INTERNAL_SECRET: !reset null
       INSIGHTS_INTERNAL_SECRET_FILE: /run/secrets/insights_internal_secret
+      EXTRACTOR_DISCOGS_TRIGGER_TOKEN: !reset null
+      EXTRACTOR_DISCOGS_TRIGGER_TOKEN_FILE: /run/secrets/discogs_trigger_token
+      EXTRACTOR_MUSICBRAINZ_TRIGGER_TOKEN: !reset null
+      EXTRACTOR_MUSICBRAINZ_TRIGGER_TOKEN_FILE: /run/secrets/musicbrainz_trigger_token
     secrets:
       - jwt_secret_key
       - neo4j_password
@@ -450,6 +461,8 @@ services:
       - rabbitmq_password
       - valkey_password
       - insights_internal_secret
+      - discogs_trigger_token
+      - musicbrainz_trigger_token
     volumes:
       - discogs_data:/discogs-data:ro
       - musicbrainz_data:/musicbrainz-data:ro
@@ -462,9 +475,12 @@ services:
       RABBITMQ_PASSWORD_FILE: /run/secrets/rabbitmq_password
       RABBITMQ_USERNAME: !reset null
       RABBITMQ_USERNAME_FILE: /run/secrets/rabbitmq_username
+      TRIGGER_TOKEN: !reset null
+      TRIGGER_TOKEN_FILE: /run/secrets/discogs_trigger_token
     secrets:
       - rabbitmq_username
       - rabbitmq_password
+      - discogs_trigger_token
     deploy:
       replicas: 1
 
@@ -476,9 +492,12 @@ services:
       RABBITMQ_PASSWORD_FILE: /run/secrets/rabbitmq_password
       RABBITMQ_USERNAME: !reset null
       RABBITMQ_USERNAME_FILE: /run/secrets/rabbitmq_username
+      TRIGGER_TOKEN: !reset null
+      TRIGGER_TOKEN_FILE: /run/secrets/musicbrainz_trigger_token
     secrets:
       - rabbitmq_username
       - rabbitmq_password
+      - musicbrainz_trigger_token
     deploy:
       replicas: 1
 

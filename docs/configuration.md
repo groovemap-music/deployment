@@ -175,6 +175,9 @@ The following groups are interpolated by the executable stack:
 | `GRAFANA_URL`, `TRACES_URL` | Browser-facing Grafana and traces base URLs for the operations console's deep links (default `http://localhost:3000`) |
 | `RABBITMQ_DLQ_MAX_LENGTH`, `RABBITMQ_DLQ_MAX_LENGTH_BYTES`, `RABBITMQ_DLQ_OVERFLOW` | Catalog dead-letter queue size-cap policy (defaults `50000`, `536870912`, `drop-head`); see [the admin guide](admin-guide.md#dlq-size-cap-policy) |
 | `PUBLISH_MAX_RECORDS_PER_SEC` | Total publish ceiling for `extractor-discogs`, across all files (default `1500`; `0` turns pacing off). Consumers write 530 to 800 records/s, so more only deepens the RabbitMQ backlog |
+| `DISCOGS_KEEP_VERSIONS` | Complete Discogs dump versions `extractor-discogs` keeps on disk (default `2`). Older complete dumps are **deleted** after a run |
+| `MUSICBRAINZ_KEEP_VERSIONS` | The same for `extractor-musicbrainz` (default `1`). Older complete dumps are **deleted** after a run. A value that is not a whole number of 1 or more, such as a typo like `two` or `0`, silently means `1`: the extractor does not warn |
+| `DISCOGS_TRIGGER_TOKEN`, `MUSICBRAINZ_TRIGGER_TOKEN` | Development stack only (default: a published dev value, like `INSIGHTS_INTERNAL_SECRET`). Production reads the two `secrets/*_trigger_token.txt` files instead |
 | `RABBITMQ_DISK_FREE_LIMIT_BYTES` | RabbitMQ `disk_free_limit` in bytes (default `2147483648`, 2 GiB, so small self-hosted disks are not left in a permanent alarm). Publishers block below it. A host shared with other databases sets it higher; lux sets `53687091200` (50 GiB). Smoke scripts lower it for small runner disks |
 | `SOURCE_DUMP_ID`, `SOURCE_DUMP_DATE`, `EMBEDDING_PIPELINE_POSTGRES_USERNAME`, `EMBEDDING_PIPELINE_POSTGRES_PASSWORD` | One-shot `embeddings` job only; see [Embeddings job](#embeddings-job) |
 | `RESEND_SENDER_EMAIL`, `RESEND_SENDER_NAME` | Production overlay email sender (defaults `noreply@groovemap.music`, `GrooveMap`) |
@@ -1742,6 +1745,8 @@ the script (exit 1) without writing that file.
 | `valkey_password.txt` | 36 random `[A-Za-z0-9]` characters |
 | `valkey_exporter_passwords.json` | Derived from `valkey_password.txt` by `scripts/create-secrets.sh` on every run (JSON map of Redis URI to password, for `valkey-exporter`) |
 | `insights_internal_secret.txt` | 64 random hex characters (32 bytes); shared by API and insights |
+| `discogs_trigger_token.txt` | 64 random hex characters; shared only by `extractor-discogs` (`TRIGGER_TOKEN_FILE`) and the API (`EXTRACTOR_DISCOGS_TRIGGER_TOKEN_FILE`). Gates the extractor's `POST /trigger`. An existing install gets it from `just deploy` (or `just secrets-bootstrap`); nothing is rotated |
+| `musicbrainz_trigger_token.txt` | The same for `extractor-musicbrainz` and `EXTRACTOR_MUSICBRAINZ_TRIGGER_TOKEN_FILE`; a separate token, never the Discogs one |
 | `grafana_admin_password.txt` | 36 random `[A-Za-z0-9]` characters; Grafana admin login |
 | `grafana_viewer_token.txt` | Optional Grafana Viewer token for the console's alerts (`GRAFANA_VIEWER_TOKEN`); empty unless supplied |
 | `embedding_pipeline_username.txt` | `embedding_pipeline` |
