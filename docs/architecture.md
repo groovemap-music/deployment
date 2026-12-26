@@ -649,6 +649,10 @@ See [Dashboard README](https://github.com/groovemap-music/operations-console) fo
 - `API_BASE_URL`: URL of the API service for fetching raw query data over HTTP
 - `POSTGRES_HOST`, `POSTGRES_USERNAME`, `POSTGRES_PASSWORD`, `POSTGRES_DATABASE`: PostgreSQL connection
 - `INSIGHTS_SCHEDULE_HOURS`: Computation interval in hours (default: 24)
+- `INSIGHTS_SCHEDULE_START`: UTC time of day cycles start at (default: unset, first cycle ~30 s after startup)
+- `INSIGHTS_COMPUTATIONS`: Comma-separated computations the scheduler runs (default: unset or empty, all twelve)
+- `INSIGHTS_RETRY_BACKOFF_S`: Backoff before re-running a failed computation (default: 60)
+- `INSIGHTS_DATABASE_PROBE_TIMEOUT_S`: Seconds a health probe waits for PostgreSQL (default: 3)
 - `VALKEY_HOST`: Valkey hostname for result caching
 - `INSIGHTS_MILESTONE_YEARS`: Configurable anniversary years to highlight
 

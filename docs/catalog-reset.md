@@ -346,8 +346,9 @@ just catalog-reset start --state-dir "$W" --apply
 `tableinator`, `graphinator`, `api`, `dashboard` and `explore` in one `up` without `--no-deps`, so
 `depends_on` holds them behind `schema-init`, which runs again and finds nothing to do. Then
 `extractor-discogs`, once the consumers' queues are bound. **`insights` stays stopped** until the gate exits 0: it starts
-every computation 30 seconds after it starts, and its rarity transaction blocks vacuum for the
-whole database. The extractor logs `already processed, skipping`, which is expected, and waits.
+every computation 30 seconds after it starts (analytics-engine before `v0.12.0`, and `v0.12.0` with no
+`INSIGHTS_SCHEDULE_START`; with that set, `v0.12.0` runs nothing before the start time), and its rarity
+transaction blocks vacuum for the whole database. The extractor logs `already processed, skipping`, which is expected, and waits.
 
 **The ledger poll is off for the load.** While writes continue, it would rebuild the Identity Ledger
 on a partial catalog every 6 hours, in one transaction (about 6 to 7 minutes each at full size), and
@@ -442,8 +443,17 @@ just catalog-reset after-load --state-dir "$W" --apply
 It refuses until PostgreSQL's load, the graph's completion and the watcher's row are all there. It
 recreates `api` so the ledger poll is back on, confirms that, and starts `insights`.
 
-It runs every computation in turn, 30 seconds after starting, rarity near the end. Rarity alone took
-2 h 04 min on the 2026-11-06 run, so plan on about two hours, not one. Confirm with `💾 Release rarity scores stored` in its log and:
+On analytics-engine before `v0.12.0` it runs every computation in turn, 30 seconds after starting, rarity near
+the end. On `v0.12.0` and later it does the same only when `INSIGHTS_SCHEDULE_START` is unset. Rarity alone
+took 2 h 04 min on the 2026-11-06 run, so plan on about two hours, not one.
+
+On `v0.12.0` and later, set `INSIGHTS_SCHEDULE_START` (a UTC time, `HH:MM`, chosen by the operator) in `.env` before
+this step, so that cycles start at that time of day and a restart does not run rarity inside a later reload. The
+engine runs nothing before that time, so the checks below wait for the first cycle to reach it. Pick a time that
+the other computations and the two-hour rarity run both finish well before, and that no reload will reach. Without
+it, a restart in a later reload window re-runs rarity whenever its last success is older than the interval.
+
+Confirm with `💾 Release rarity scores stored` in its log and:
 
 ```sql
 SELECT status, started_at, completed_at, error_message FROM insights.computation_log
