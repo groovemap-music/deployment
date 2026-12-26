@@ -43,6 +43,10 @@ PY
 }
 monitoring="$(monitoring_mode)"
 
+# An install that already ran has its own keys; only then is a secret created below "new in this release".
+existing_install=0
+[ -e "$SECRETS_DIR/jwt_secret_key.txt" ] && existing_install=1
+
 mkdir -p "$SECRETS_DIR"
 chmod 700 "$SECRETS_DIR"
 
@@ -216,12 +220,15 @@ write_generated_secret "insights_internal_secret.txt" random_hex
 # Bearer tokens for the extractors' POST /trigger, one per extractor. Each is shared only by that
 # extractor (TRIGGER_TOKEN_FILE) and catalog-api (EXTRACTOR_<SOURCE>_TRIGGER_TOKEN_FILE). An existing
 # install gets them here, on its next `just deploy` or `just secrets-bootstrap`; nothing is rotated.
-for token in discogs_trigger_token.txt musicbrainz_trigger_token.txt; do
-  if [ ! -e "$SECRETS_DIR/$token" ] && [ ! -L "$SECRETS_DIR/$token" ] && [ -e "$SECRETS_DIR/insights_internal_secret.txt" ]; then
-    echo "[new]  $token is new in this release: recreate catalog-api and its extractor to pick it up (just deploy does)"
-  fi
-  write_generated_secret "$token" random_hex
-done
+if [ "$existing_install" = 1 ]; then
+  for token in discogs_trigger_token.txt musicbrainz_trigger_token.txt; do
+    if [ ! -e "$SECRETS_DIR/$token" ] && [ ! -L "$SECRETS_DIR/$token" ]; then
+      echo "[new]  $token is new in this release: recreate catalog-api and its extractor to pick it up"
+    fi
+  done
+fi
+write_generated_secret "discogs_trigger_token.txt" random_hex
+write_generated_secret "musicbrainz_trigger_token.txt" random_hex
 
 # Grafana admin password. docker-compose.prod.yml disables anonymous access and
 # reads this file via GF_SECURITY_ADMIN_PASSWORD__FILE, so without it the

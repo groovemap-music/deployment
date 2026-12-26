@@ -91,5 +91,5 @@ class TestExtractorTriggerTokens:
 
     def test_dump_retention_is_passed_through_with_its_defaults(self) -> None:
         services = _base_compose()["services"]
-        assert services["extractor-discogs"]["environment"]["DISCOGS_KEEP_VERSIONS"] == "2"
-        assert services["extractor-musicbrainz"]["environment"]["MUSICBRAINZ_KEEP_VERSIONS"] == "1"
+        assert services["extractor-discogs"]["environment"]["DISCOGS_KEEP_VERSIONS"] == "${DISCOGS_KEEP_VERSIONS:-2}"
+        assert services["extractor-musicbrainz"]["environment"]["MUSICBRAINZ_KEEP_VERSIONS"] == "${MUSICBRAINZ_KEEP_VERSIONS:-1}"

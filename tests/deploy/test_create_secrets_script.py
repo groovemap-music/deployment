@@ -478,3 +478,21 @@ def test_example_password_files_recommend_the_alphanumeric_generator() -> None:
         first = (examples / name).read_text().splitlines()[0]
         assert "base64" not in first, f"{name}: example recommends base64: {first}"
         assert "string.ascii_letters + string.digits" in first, f"{name}: {first}"
+
+
+def test_an_existing_install_is_told_the_trigger_tokens_are_new_and_a_fresh_one_is_not(tmp_path: Path) -> None:
+    """A host that ran before gets the two extractor trigger tokens written, with a note; nothing else is touched."""
+    fresh = _bootstrap(tmp_path / "fresh")
+    assert fresh.returncode == 0, fresh.stderr
+    assert "new in this release" not in fresh.stdout
+    existing = tmp_path / "existing"
+    assert _bootstrap(existing).returncode == 0
+    for name in ("discogs_trigger_token.txt", "musicbrainz_trigger_token.txt"):
+        (existing / "secrets" / name).unlink()
+    jwt_before = (existing / "secrets" / "jwt_secret_key.txt").read_text()
+    again = _bootstrap(existing)
+    assert again.returncode == 0, again.stderr
+    assert "discogs_trigger_token.txt is new in this release" in again.stdout
+    assert "musicbrainz_trigger_token.txt is new in this release" in again.stdout
+    assert (existing / "secrets" / "jwt_secret_key.txt").read_text() == jwt_before
+    assert len((existing / "secrets" / "discogs_trigger_token.txt").read_text()) == 64
