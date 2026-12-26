@@ -2,6 +2,7 @@
 # Discogs files
 ###
 discogs_*.txt
+!secrets.example/discogs_trigger_token.txt
 discogs_*.xml.gz
 data/
 
