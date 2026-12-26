@@ -1427,7 +1427,60 @@ CORS_ORIGINS="http://localhost:3000,http://localhost:8003"  # comma-separated or
 LOG_LEVEL=INFO
 ```
 
+Compose also passes two settings from `.env`. An unset or empty value gives the image's own default:
+
+| `.env` variable | Reaches Explore as | Default | Purpose |
+| --- | --- | --- | --- |
+| `EXPLORE_FORWARDED_ALLOW_IPS` | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Reverse proxies whose `X-Forwarded-For` Explore believes. See [Behind a reverse proxy](#explore-behind-a-reverse-proxy). |
+| `EXPLORE_PUBLIC_URL` | `PUBLIC_URL` | `https://groovemap.music` | Public origin written into the page's link-preview tags (`og:url`, `og:image`). Set it to your own `https://` address, with no trailing path, or shared links preview as groovemap.music. |
+
+The `EXPLORE_` prefix keeps the first one apart from catalog-api's own `FORWARDED_ALLOW_IPS`, which
+this compose file does not take from `.env`. These two settings need a Graph Explorer image newer
+than v0.9.2; older images ignore them.
+
 Published health endpoint: <http://localhost:8007/health>.
+
+#### Explore behind a reverse proxy
+
+Explore is the public edge. It drops every forwarding header a visitor sends and sets
+`X-Forwarded-For` and `X-Forwarded-Proto` itself, from the connection it accepted. Behind a reverse
+proxy that connection comes from the proxy, so unless `EXPLORE_FORWARDED_ALLOW_IPS` lists the proxy,
+catalog-api sees every visitor as the proxy's address and its per-address rate limits treat them as
+one client. Once the proxy is listed, Explore reads `X-Forwarded-For` from the right and takes the
+first address that is not listed as the visitor. The proxy must append the address it saw (Traefik,
+Caddy and nginx's `$proxy_add_x_forwarded_for` do) and set `X-Forwarded-Proto`.
+
+Which address Explore sees depends on where the proxy runs. Check it rather than guess: send one
+request through the proxy and read `docker compose logs explore`, or run
+`docker network inspect <network> -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}'` for the gateway.
+
+| The proxy runs | Explore sees | Set `EXPLORE_FORWARDED_ALLOW_IPS` to |
+| --- | --- | --- |
+| In Docker, on the `groovemap` network (or a network shared with Explore) | the proxy container's address on the network it shares with Explore | that container's address. Pin it with `ipv4_address` in your override, or list its network's subnet if you accept the caveat below |
+| On the host, through the published port (`WEB_BIND_ADDRESS=127.0.0.1`) | on a tested Docker Desktop engine, the `groovemap` network's gateway, `172.20.0.1`, not the proxy's own address | the gateway address |
+
+**Listing a whole network trusts everything on it.** A visitor who is a member of a listed network, or
+who reaches the published port directly when Docker presents them as the gateway, is trusted too, and
+can then choose the address catalog-api sees. Prefer a single address. With the gateway listed, restrict
+the published port so that only the proxy can reach it: set `WEB_BIND_ADDRESS=127.0.0.1` (the proxy then
+connects to `127.0.0.1:8006`). If the port stays reachable from the LAN, a visitor connecting directly
+may arrive as a listed address, so do not list the gateway unless the bind is restricted.
+
+**Never set `EXPLORE_FORWARDED_ALLOW_IPS=*`.** Uvicorn would then trust every connection and take the
+leftmost `X-Forwarded-For` entry, which the visitor writes, so a visitor could claim any address.
+
+**catalog-api must trust Explore too.** catalog-api believes `X-Forwarded-For` only from its own
+`FORWARDED_ALLOW_IPS` (default `172.20.0.0/16`). That default covers Explore because the base compose file
+pins the `groovemap` network to `172.20.0.0/16`. If you change that subnet in an override
+([override.md](../skills/groovemap-homelab/references/override.md#subnet)), set catalog-api's value to the
+new subnet in the same override, or catalog-api sees Explore's address for every visitor:
+
+```yaml
+services:
+  api:
+    environment:
+      FORWARDED_ALLOW_IPS: 172.28.0.0/16
+```
 
 ### Dashboard
 

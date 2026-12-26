@@ -25,6 +25,33 @@ WEB_BIND_ADDRESS=127.0.0.1                           # raw ports off the LAN
 DATA_BIND_ADDRESS=127.0.0.1
 ```
 
+### Explore: trust the proxy so each visitor keeps their own address
+
+Explore sets the visitor's address for catalog-api from the connection it accepts. Behind a proxy
+that is the proxy, so list it, or every visitor shares one rate limit and one address in the logs, and
+link previews point at groovemap.music. Add to `.env`:
+
+```bash
+EXPLORE_FORWARDED_ALLOW_IPS=<the address Explore sees the proxy connect from>
+EXPLORE_PUBLIC_URL=https://groovemap.example.com   # same origin as APP_BASE_URL, no trailing path
+```
+
+- **Proxy in Docker:** its container address on the network it shares with Explore. Pin it with
+  `ipv4_address` in the override so it does not change. Listing the network's whole subnet trusts every
+  container on it.
+- **Proxy on the host** (`WEB_BIND_ADDRESS=127.0.0.1`): Docker may present the connection as the
+  network's gateway (`172.20.0.1` on a tested Docker Desktop engine). Check with `docker compose logs
+  explore` after one request, and keep `WEB_BIND_ADDRESS=127.0.0.1` so nobody else reaches the port as
+  that address.
+- **Never `*`.** It lets a visitor write the address catalog-api sees.
+- If you changed the `groovemap` subnet, set catalog-api's `FORWARDED_ALLOW_IPS` to the new subnet too
+  ([override.md](override.md#subnet)).
+
+The proxy must append the address it saw to `X-Forwarded-For` and set `X-Forwarded-Proto`
+(Traefik and Caddy do; nginx needs the `proxy_set_header` lines shown below). Needs a Graph Explorer
+image newer than v0.9.2. See
+[configuration](../../../docs/configuration.md#explore-behind-a-reverse-proxy).
+
 ### The console's requirements
 
 The production console's session cookie is always `Secure`, so the console must be reached over
