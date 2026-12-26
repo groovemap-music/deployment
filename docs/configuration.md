@@ -1534,6 +1534,10 @@ INSIGHTS_INTERNAL_SECRET="change-me-in-production"
 
 # Optional - Scheduler
 INSIGHTS_SCHEDULE_HOURS=24                    # Computation interval in hours (default: 24)
+INSIGHTS_SCHEDULE_START=                      # UTC time of day (HH or HH:MM) cycles start at, then every interval (default: unset, first cycle ~30 s after startup)
+INSIGHTS_COMPUTATIONS=                        # Comma-separated computations to run, by insight_type (default: unset or empty, all twelve)
+INSIGHTS_RETRY_BACKOFF_S=60                   # Backoff before re-running a failed computation, doubling to 15 min (default: 60)
+INSIGHTS_DATABASE_PROBE_TIMEOUT_S=3           # Seconds a health probe waits for PostgreSQL (default: 3)
 
 # Optional - Milestones
 INSIGHTS_MILESTONE_YEARS="25,30,40,50,75,100" # Anniversary years to highlight (default: 25,30,40,50,75,100)
