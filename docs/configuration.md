@@ -1752,6 +1752,9 @@ the script (exit 1) without writing that file.
 | `embedding_pipeline_username.txt` | `embedding_pipeline` |
 | `embedding_pipeline_password.txt` | 36 random `[A-Za-z0-9]` characters; grant the role with `just embeddings-provision-login` |
 
+A host that does not use `just deploy` (one run by its own playbook) must run `just secrets-bootstrap` once
+before its next `up`, so the two trigger token files exist: Compose stops on a missing secret file.
+
 Generated passwords avoid `/` and `+`, which Neo4j rejected and which would need
 percent-encoding in connection URLs.
 

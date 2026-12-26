@@ -164,6 +164,11 @@ Each of these must hold, or do not start:
 - **Agents and read-only tools stay off from step 4 to step 6.** `gm-lux-sql` opens a session on
   `groovemap`, which stops the rename, so a stray audit query becomes an aborted stage. Say so in the
   channels the agents use.
+- **The extractors' trigger tokens exist.** A host that predates them (`secrets/discogs_trigger_token.txt`
+  and `secrets/musicbrainz_trigger_token.txt`) runs `just secrets-bootstrap` now, before anything is
+  stopped. It starts nothing and never replaces an existing secret. `preflight` refuses without both
+  files, because step 11's `up` recreates `api` and the extractor and Compose stops on a missing
+  secret file.
 - **The checkout and pins move by hand**, as in step 1 of the
   [Lux window](rollout-log.md#lux-upgrade-schema-init-v063-sql-loader-v044-graph-enricher-v060):
   `git fetch origin && git checkout --detach <merge commit>`, then `python3 scripts/env-init.py`.
@@ -358,10 +363,9 @@ downloading and processing it without a trigger. That is a valid run: skip step 
 ### 12. Force the extractor, without a re-download
 
 The extractor's `POST /trigger` needs the bearer token in `secrets/discogs_trigger_token.txt`, which
-catalog-api sends for you (`EXTRACTOR_DISCOGS_TRIGGER_TOKEN_FILE`). On a host that predates the
-token, run `just deploy` (or `just secrets-bootstrap`) first, then recreate catalog-api and the
-extractor. Without the file, `docker compose up` stops on the missing secret file and the console's
-extraction buttons answer `503` once the extractor image requires a token.
+catalog-api sends for you (`EXTRACTOR_DISCOGS_TRIGGER_TOKEN_FILE`). Step 3's `preflight` already
+checked that the file exists; a host that predates the token was told there to run
+`just secrets-bootstrap` (see "Before the day").
 
 Sign in to the console and press **Discogs**, or call the admin endpoint it uses:
 `POST /api/admin/extractions/trigger` with `{"source":"discogs"}`. Expect `202`, and exactly once: a

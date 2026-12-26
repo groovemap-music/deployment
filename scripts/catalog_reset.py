@@ -49,6 +49,10 @@ from typing import Any, NoReturn
 
 
 ROOT = Path(__file__).resolve().parents[1]
+SECRETS_DIR = ROOT / "secrets"
+# The extractors' POST /trigger tokens. The production overlay mounts them as Docker secrets, so Compose
+# refuses to recreate api or an extractor (stage `start`, after the stores are gone) when one is missing.
+TRIGGER_TOKEN_FILES = ("discogs_trigger_token.txt", "musicbrainz_trigger_token.txt")
 UTC = dt.timezone.utc  # noqa: UP017 - datetime.UTC needs 3.11; operators run stock python3 3.10
 
 # --- targets. Everything destructive below names these literals. ---------------------------
@@ -739,10 +743,23 @@ def require_empty_user_tables(stores: Stores) -> None:
 # --- stages ---------------------------------------------------------------------------------
 
 
+def require_trigger_tokens() -> None:
+    """Only that each token file exists and is not empty; a value is never read into output."""
+    missing = [name for name in TRIGGER_TOKEN_FILES if not (SECRETS_DIR / name).is_file() or (SECRETS_DIR / name).stat().st_size == 0]
+    if missing:
+        fail(
+            "missing or empty: " + ", ".join(f"secrets/{name}" for name in missing) + ". Run `just secrets-bootstrap` "
+            "(it starts nothing and never replaces an existing secret), then run preflight again. Without them Compose "
+            "cannot recreate api and the extractors after the stores are reset."
+        )
+    ok("the extractors' trigger token files exist")
+
+
 def stage_preflight(stores: Stores, stack: Stack, args: argparse.Namespace) -> None:
     """Read-only, with the stack still running. Its record is what lets `stop` go ahead."""
     directory = state_dir(args.state_dir)
     require_window()
+    require_trigger_tokens()
     if "store-check-postgres" not in stack.services:
         fail("Compose has no store-check-postgres: .env does not select the external-PostgreSQL file set")
     if stores.scalar(MAINTENANCE_DATABASE, SQL_IS_SUPERUSER) != "t":
