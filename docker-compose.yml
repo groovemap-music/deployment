@@ -775,6 +775,11 @@ services:
       # Shared secret gating the internal /api/internal/insights/* router. MUST match the
       # insights service. Override with a random value in production.
       INSIGHTS_INTERNAL_SECRET: "${INSIGHTS_INTERNAL_SECRET:-dev-internal-insights-secret-change-in-production}"
+      # Bearer tokens catalog-api sends to each extractor's POST /trigger. One per extractor, each
+      # shared only by that extractor (its TRIGGER_TOKEN) and catalog-api. The production overlay
+      # reads them from secrets/discogs_trigger_token.txt and secrets/musicbrainz_trigger_token.txt.
+      EXTRACTOR_DISCOGS_TRIGGER_TOKEN: "${DISCOGS_TRIGGER_TOKEN:-dev-discogs-trigger-token-change-in-production}"
+      EXTRACTOR_MUSICBRAINZ_TRIGGER_TOKEN: "${MUSICBRAINZ_TRIGGER_TOKEN:-dev-musicbrainz-trigger-token-change-in-production}"
       # Identity Ledger freshness. The poll is off in catalog-api by default; without it
       # link changes from loads reach the ledger only at the next re-attachment run, and
       # a new deployment answers 503 on the works list and density until then. The
@@ -835,12 +840,16 @@ services:
       <<: *otel-env
       OTEL_SERVICE_NAME: extractor-discogs
       DISCOGS_ROOT: /discogs-data
+      # Complete dump versions kept on disk; the extractor DELETES older complete ones after a run.
+      DISCOGS_KEEP_VERSIONS: "${DISCOGS_KEEP_VERSIONS:-2}"
       FORCE_REPROCESS: "false"
       LOG_LEVEL: info
       PERIODIC_CHECK_DAYS: "5"
       # Total publish ceiling across all files, in records/s; 0 turns pacing off.
       # Consumers write 530 to 800/s, so more only moves records into RabbitMQ.
       PUBLISH_MAX_RECORDS_PER_SEC: "${PUBLISH_MAX_RECORDS_PER_SEC:-1500}"
+      # Bearer token POST /trigger requires (catalog-api's EXTRACTOR_DISCOGS_TRIGGER_TOKEN).
+      TRIGGER_TOKEN: "${DISCOGS_TRIGGER_TOKEN:-dev-discogs-trigger-token-change-in-production}"
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PASSWORD: groovemap
       RABBITMQ_USERNAME: groovemap
@@ -891,7 +900,12 @@ services:
       OTEL_SERVICE_NAME: extractor-musicbrainz
       LOG_LEVEL: info
       MUSICBRAINZ_ROOT: /musicbrainz-data
+      # Complete dump versions kept on disk; older complete ones are deleted after a run. Anything
+      # that is not a whole number of 1 or more silently means 1, so check the spelling.
+      MUSICBRAINZ_KEEP_VERSIONS: "${MUSICBRAINZ_KEEP_VERSIONS:-1}"
       PERIODIC_CHECK_DAYS: "3"
+      # Bearer token POST /trigger requires (catalog-api's EXTRACTOR_MUSICBRAINZ_TRIGGER_TOKEN).
+      TRIGGER_TOKEN: "${MUSICBRAINZ_TRIGGER_TOKEN:-dev-musicbrainz-trigger-token-change-in-production}"
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PASSWORD: groovemap
       RABBITMQ_USERNAME: groovemap

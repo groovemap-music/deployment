@@ -43,6 +43,10 @@ PY
 }
 monitoring="$(monitoring_mode)"
 
+# An install that already ran has its own keys; only then is a secret created below "new in this release".
+existing_install=0
+[ -e "$SECRETS_DIR/jwt_secret_key.txt" ] && existing_install=1
+
 mkdir -p "$SECRETS_DIR"
 chmod 700 "$SECRETS_DIR"
 
@@ -84,7 +88,8 @@ fi
 # anything is written.
 # Grafana's admin password is only generated when this stack runs its own Grafana.
 GENERATED=(jwt_secret_key.txt encryption_master_key.txt postgres_password.txt rabbitmq_password.txt
-  neo4j_password.txt valkey_password.txt insights_internal_secret.txt embedding_pipeline_password.txt)
+  neo4j_password.txt valkey_password.txt insights_internal_secret.txt embedding_pipeline_password.txt
+  discogs_trigger_token.txt musicbrainz_trigger_token.txt)
 [ "$monitoring" = shared ] || GENERATED+=(grafana_admin_password.txt)
 empty_generated_files() {
   local name
@@ -211,6 +216,19 @@ write_derived_secret "valkey_exporter_passwords.json" \
 # Shared secret gating /api/internal/insights/* — MUST match between api and
 # insights (both read the same secrets/insights_internal_secret.txt file).
 write_generated_secret "insights_internal_secret.txt" random_hex
+
+# Bearer tokens for the extractors' POST /trigger, one per extractor. Each is shared only by that
+# extractor (TRIGGER_TOKEN_FILE) and catalog-api (EXTRACTOR_<SOURCE>_TRIGGER_TOKEN_FILE). An existing
+# install gets them here, on its next `just deploy` or `just secrets-bootstrap`; nothing is rotated.
+if [ "$existing_install" = 1 ]; then
+  for token in discogs_trigger_token.txt musicbrainz_trigger_token.txt; do
+    if [ ! -e "$SECRETS_DIR/$token" ] && [ ! -L "$SECRETS_DIR/$token" ]; then
+      echo "[new]  $token is new in this release: recreate catalog-api and its extractor to pick it up"
+    fi
+  done
+fi
+write_generated_secret "discogs_trigger_token.txt" random_hex
+write_generated_secret "musicbrainz_trigger_token.txt" random_hex
 
 # Grafana admin password. docker-compose.prod.yml disables anonymous access and
 # reads this file via GF_SECURITY_ADMIN_PASSWORD__FILE, so without it the

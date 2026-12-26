@@ -1025,6 +1025,11 @@ def flight(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(reset, "reviewed_images", lambda: (DIGESTS, GOOD_VERSIONS))
     directory = tmp_path / "flight"
     directory.mkdir(mode=0o700)
+    secrets_dir = tmp_path / "secrets"
+    secrets_dir.mkdir()
+    for name in reset.TRIGGER_TOKEN_FILES:
+        (secrets_dir / name).write_text("token-value\n")
+    monkeypatch.setattr(reset, "SECRETS_DIR", secrets_dir)
     host = PreflightHost()
     good = reset.Stack("groovemap", {"store-check-postgres", "tableinator", "api"}, "v", "d", "image", False)
 
@@ -1047,6 +1052,21 @@ def test_preflight_passes_a_good_stack_and_records_itself(flight: Any) -> None:
     go()
     assert (directory / "done-preflight").exists()
     assert not host.text().count("compose stop")
+
+
+@pytest.mark.parametrize("name", ["discogs_trigger_token.txt", "musicbrainz_trigger_token.txt"])
+@pytest.mark.parametrize("empty", [False, True])
+def test_preflight_refuses_a_missing_or_empty_trigger_token(flight: Any, name: str, empty: bool, capsys: pytest.CaptureFixture[str]) -> None:
+    _host, go, directory, _good, _patch = flight
+    path = reset.SECRETS_DIR / name
+    if empty:
+        path.write_text("")
+    else:
+        path.unlink()
+    with pytest.raises(reset.ResetError, match=rf"secrets/{name}.*just secrets-bootstrap"):
+        go()
+    assert "token-value" not in capsys.readouterr().out
+    assert not (directory / "done-preflight").exists()
 
 
 def test_preflight_needs_the_external_file_set(flight: Any) -> None:
