@@ -225,3 +225,14 @@ def test_bad_pin_in_a_yaml_file_fails(tmp_path: Path, capsys: pytest.CaptureFixt
 def test_unparseable_reference_in_a_yaml_file_fails(tmp_path: Path) -> None:
     root = _workflow_tree(tmp_path, "extra.yaml", 'k: "groovemap-music\\u002fautomation"\n')
     assert pin_check.main([], root) == 2
+
+
+def test_bare_carriage_return_in_a_workflow_file_fails_the_file_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Bytes on disk, so the CR reaches the checker only through the file-reading path in main().
+    root = _workflow_tree(tmp_path, "extra.yaml", "name: x\n")
+    (root / ".github" / "workflows" / "extra.yaml").write_bytes(f"name: x\r{PIN}\n".encode())
+    monkeypatch.setattr(pin_check, "list_tags", lambda _tag: ANNOTATED)
+    assert pin_check.main([], root) == 2
+    assert "carriage return" in capsys.readouterr().err
