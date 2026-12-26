@@ -195,6 +195,17 @@ networks:
 A subnet takes effect when the network is created. On a running stack, stop it with `down`
 (never `down -v`, which deletes the volumes) and run `just deploy` again.
 
+catalog-api only believes the visitor address Explore forwards when Explore's address is in its
+`FORWARDED_ALLOW_IPS`, which defaults to `172.20.0.0/16`. With another subnet, set it in the same
+override, or every visitor reaches catalog-api as Explore and shares one rate limit:
+
+```yaml
+services:
+  api:
+    environment:
+      FORWARDED_ALLOW_IPS: 172.28.0.0/16
+```
+
 ## Only one GrooveMap per Docker host
 
 Container names are fixed (`groovemap-postgres`, `groovemap-explore`, and so on). A second

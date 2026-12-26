@@ -1236,6 +1236,12 @@ services:
       <<: [*otel-env, *log-rotation-env]
       OTEL_SERVICE_NAME: explore
       API_BASE_URL: "http://api:8004"
+      # Reverse proxies whose X-Forwarded-For Graph Explorer believes (docs/configuration.md#behind-a-reverse-proxy).
+      # `:-` makes an empty value the image's own default, so an empty setting never widens trust.
+      # Never `*`. Named EXPLORE_* so it cannot be confused with catalog-api's own FORWARDED_ALLOW_IPS.
+      FORWARDED_ALLOW_IPS: "${EXPLORE_FORWARDED_ALLOW_IPS:-127.0.0.1}"
+      # Public origin written into the link-preview tags; the image's own default is groovemap.music.
+      PUBLIC_URL: "${EXPLORE_PUBLIC_URL:-https://groovemap.music}"
       LOG_LEVEL: INFO
       PYTHONUNBUFFERED: "1"
     depends_on:
