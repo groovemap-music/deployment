@@ -67,14 +67,15 @@ class TestCreateSecretsGeneratesInsightsInternalSecret:
         assert "insights_internal_secret.txt" in script_text
 
 
+EXTRACTOR_SERVICES = {"discogs": "extractor-discogs", "musicbrainz": "extractor-musicbrainz"}
+
+
 class TestExtractorTriggerTokens:
     """One bearer token per extractor, shared only by that extractor and catalog-api, from a Docker secret."""
 
-    SOURCES = {"discogs": "extractor-discogs", "musicbrainz": "extractor-musicbrainz"}
-
     def test_each_token_is_a_secret_file_shared_by_only_its_extractor_and_the_api(self) -> None:
         prod = _prod_compose()
-        for source, service in self.SOURCES.items():
+        for source, service in EXTRACTOR_SERVICES.items():
             name = f"{source}_trigger_token"
             assert prod["secrets"][name]["file"] == f"./secrets/{name}.txt"
             holders = {key for key, value in prod["services"].items() if name in value.get("secrets", [])}
@@ -85,7 +86,7 @@ class TestExtractorTriggerTokens:
     def test_tokens_differ_and_a_bootstrap_generates_both(self) -> None:
         script = (REPO_ROOT / "scripts" / "create-secrets.sh").read_text()
         assert "discogs_trigger_token.txt" in script and "musicbrainz_trigger_token.txt" in script
-        for source in self.SOURCES:
+        for source in EXTRACTOR_SERVICES:
             assert (REPO_ROOT / "secrets.example" / f"{source}_trigger_token.txt").exists()
 
     def test_dump_retention_is_passed_through_with_its_defaults(self) -> None:
