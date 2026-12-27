@@ -43,6 +43,7 @@ if TYPE_CHECKING:
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parent
 PROJECT = "groovemap-pg-upgrade-smoke"
+FALLBACK_READY_SECONDS = 180
 FILES = ("docker-compose.yml", "docker-compose.smoke.yml", "docker-compose.pg-upgrade-smoke.yml")
 SEED = SCRIPTS / "pg-upgrade-rehearsal-seed.sql"
 PROBE = SCRIPTS / "pg-upgrade-rehearsal-probe.sql"
@@ -161,15 +162,36 @@ class Rehearsal:
         self.run(self.compose("up", "-d", "--wait", "--no-deps", "postgres"), what="postgres up")
 
     def cleanup(self) -> None:
-        """Everything of this project, by label: containers, volumes (the upgrade's own included), networks."""
+        """Everything of this project, by label: containers, volumes (the upgrade's own included), networks, and the containers' anonymous volumes."""
+        labels = (f"com.docker.compose.project={PROJECT}", f"{upgrade.LABEL}={PROJECT}")
+        containers = sorted({i for label in labels for i in self.ids(["ps", "--all", "--quiet"], label)})
+        # The postgres image declares VOLUME /var/lib/postgresql while the stack mounts the data volume one level down, so each postgres
+        # container carries an anonymous parent volume (an empty data directory). Compose keeps it across a recreate by attaching it
+        # BY NAME, and `docker rm --volumes` and `compose down --volumes` skip a volume attached by name. Read the names from this
+        # project's own containers' mounts first, keep those Docker labels anonymous, and remove exactly those once the containers are gone.
+        anonymous: set[str] = set()
+        if containers:
+            mounts = _exec(
+                ["docker", "inspect", "--format", '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{"\\n"}}{{end}}{{end}}', *containers],
+                capture_output=True, text=True,
+            ).stdout.split()  # fmt: skip
+            labelled = set(
+                _exec(
+                    ["docker", "volume", "ls", "--quiet", "--filter", "label=com.docker.volume.anonymous"], capture_output=True, text=True
+                ).stdout.split()
+            )
+            anonymous = set(mounts) & labelled
+            _exec(["docker", "rm", "--force", "--volumes", *containers], capture_output=True)
         _exec(self.compose("down", "--volumes", "--remove-orphans"), capture_output=True, env=self.environ, cwd=ROOT)
-        for label in (f"com.docker.compose.project={PROJECT}", f"{upgrade.LABEL}={PROJECT}"):
-            for kind, listing in (("container", ["ps", "--all", "--quiet"]), ("volume", ["volume", "ls", "--quiet"])):
-                ids = _exec(["docker", *listing, "--filter", f"label={label}"], capture_output=True, text=True).stdout.split()
-                if ids:
-                    remove = ["rm", "--force", "--volumes"] if kind == "container" else ["volume", "rm", "--force"]
-                    _exec(["docker", *remove, *ids], capture_output=True)
+        named = sorted({v for label in labels for v in self.ids(["volume", "ls", "--quiet"], label)} | anonymous)
+        if named:
+            _exec(["docker", "volume", "rm", "--force", *named], capture_output=True)
         _exec(["docker", "network", "prune", "--force", "--filter", f"label=com.docker.compose.project={PROJECT}"], capture_output=True)
+
+    @staticmethod
+    def ids(listing: Sequence[str], label: str) -> list[str]:
+        found: list[str] = _exec(["docker", *listing, "--filter", f"label={label}"], capture_output=True, text=True).stdout.split()
+        return found
 
     # -- the rehearsal --
 
@@ -266,10 +288,18 @@ class Rehearsal:
             what="fresh PostgreSQL 19",
         )  # fmt: skip
         try:
-            for _ in range(180):
-                if _exec(["docker", "exec", name, "pg_isready", "-q", "-U", USER, "-d", "postgres"]).returncode == 0:
+            # Over TCP on loopback (it exists with --network none): the entrypoint first runs a temporary server on
+            # the local socket only, for initdb's init steps, and stops it. pg_isready over the socket answers during
+            # that phase, so a restore started then is cut off when the temporary server stops.
+            for _ in range(FALLBACK_READY_SECONDS):
+                if _exec(["docker", "exec", name, "pg_isready", "-q", "-h", "127.0.0.1", "-U", USER, "-d", "postgres"]).returncode == 0:
                     break
                 time.sleep(1)
+            else:
+                logs = _exec(["docker", "logs", "--tail", "40", name], capture_output=True, text=True)
+                raise RehearsalFailed(
+                    f"the fresh PostgreSQL 19 never accepted TCP connections on 127.0.0.1 within {FALLBACK_READY_SECONDS} s:\n{logs.stdout}{logs.stderr}"
+                )
             started = time.monotonic()
             # The dump recreates the bootstrap role, which initdb already made: that one error is expected.
             completed = _exec(
@@ -280,7 +310,10 @@ class Rehearsal:
             errors = [line for line in completed.stderr.splitlines() if "ERROR" in line]
             unexpected = [line for line in errors if f'role "{USER}" already exists' not in line]
             if completed.returncode != 0 or unexpected:
-                raise RehearsalFailed("the restore reported errors:\n" + "\n".join(unexpected or errors))
+                raise RehearsalFailed(
+                    f"the restore reported errors (psql exit code {completed.returncode}):\n"
+                    + "\n".join(unexpected or errors or completed.stderr.splitlines()[-20:])
+                )
             psql = ["docker", "exec", "-i", name, "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", "-U", USER, "-d", DATABASE]
             rows = [line for line in self.run(psql, stdin=upgrade.ROW_COUNTS_SQL).splitlines() if line.strip()]
             probe = [line for line in self.run(psql, stdin=PROBE.read_text()).splitlines() if line.strip()]
@@ -288,7 +321,7 @@ class Rehearsal:
             if findings:
                 raise RehearsalFailed("the restored copy differs:\n" + "\n".join(findings))
         finally:
-            _exec(["docker", "rm", "--force", name], capture_output=True)
+            _exec(["docker", "rm", "--force", "--volumes", name], capture_output=True)
         print("ok: the restored PostgreSQL 19 copy has the same row counts and probe", flush=True)
 
 

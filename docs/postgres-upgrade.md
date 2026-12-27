@@ -274,6 +274,11 @@ same rollback applies.
      docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-deps --wait postgres
    ```
 
+   `--wait` returns on the compose healthcheck, which probes over TCP (`-h localhost`), so it passes only once the
+   final server runs. Do not replace it with a probe over the local socket: on an empty volume the entrypoint first
+   starts a temporary server that listens on the socket only, runs its init and stops it, and a restore started
+   then is cut off when it stops.
+
 3. Restore into the `postgres` database: `gunzip -c <dump> | docker compose ... exec -T postgres psql -X -U <user> -d postgres`.
    The dump creates the install user and the `groovemap` database, which the entrypoint has already
    made. Those two `already exists` errors are expected; any other error is not.

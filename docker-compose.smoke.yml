@@ -3,17 +3,66 @@
 # Local, disposable infrastructure smoke overlay. Do not publish database,
 # broker, or cache ports while exercising clean startup and health checks.
 services:
+  api:
+    container_name: !reset null
+  brainzgraphinator:
+    container_name: !reset null
+  brainztableinator:
+    container_name: !reset null
+  cadvisor:
+    container_name: !reset null
+  dashboard:
+    container_name: !reset null
+  data-volume-init:
+    container_name: !reset null
+  embeddings:
+    container_name: !reset null
+  explore:
+    container_name: !reset null
+  extractor-musicbrainz:
+    container_name: !reset null
+  grafana:
+    container_name: !reset null
+  graphinator:
+    container_name: !reset null
+  insights:
+    container_name: !reset null
+  node-exporter:
+    container_name: !reset null
+  otel-collector:
+    container_name: !reset null
+  postgres-exporter:
+    container_name: !reset null
+  rabbitmq-dlq-policy-init:
+    container_name: !reset null
+  schema-init:
+    container_name: !reset null
+  similar-artists:
+    container_name: !reset null
+  tableinator:
+    container_name: !reset null
+  valkey-exporter:
+    container_name: !reset null
+  victoria-metrics:
+    container_name: !reset null
+  victoria-traces:
+    container_name: !reset null
   rabbitmq:
+    container_name: !reset null
     ports: !override []
   postgres:
+    container_name: !reset null
     ports: !override []
   neo4j:
+    container_name: !reset null
     ports: !override []
   valkey:
+    container_name: !reset null
     ports: !override []
 
   # Every image is a multi-arch index, so each service runs on the host-native architecture.
   extractor-discogs:
+    container_name: !reset null
     volumes: !override
       # Long syntax: Compose merges mounts by target, so a short entry here would drop `nocopy`.
       - type: volume
@@ -22,3 +71,11 @@ services:
         volume:
           nocopy: true
       - ${GM_EXTRACTION_RULES_FILE:-./config/extraction-rules.yaml}:/config/extraction-rules.yaml:ro
+
+# `down --volumes` removes every volume this file's project declares, and the base file gives the
+# spool a fixed name (groovemap_similar_artists_spool) so a scheduler outside the project can mount it.
+# Dropping the name here makes the smoke's spool "<project>_similar_artists_spool", so the smoke can
+# neither mount nor remove a real install's volume.
+volumes:
+  similar_artists_spool:
+    name: !reset null
