@@ -364,7 +364,11 @@ restart announcing a finished version again or on loading an older one, so no sc
 - **`DISCOGS_RELOAD_VERSION` is not passed through by compose, and no documented procedure needs it.** Reprocessing the
   same version is a forced trigger, which the guard allows. Going back to an *older* version on purpose (for example,
   Discogs withdraws the newest dump) is not a step in any runbook here; if it happens, set it for that run in the host's
-  override and remove it afterwards, as the `v0.6.1` release notes say.
+  override and remove it afterwards, as the `v0.6.1` release notes say. **Never use it to reload a dump that already
+  completed on a graph that holds it** (and never a forced trigger there either): `discogs-graph-enricher` `v0.11.0`
+  skips post-import maintenance for a version already stamped as maintained, so its statistics, stub cleanup and
+  removed-record marking would not run again. The catalog reset's forced run is safe because it wipes Neo4j first, so
+  the stamp is gone.
 
 ### Promotion of the 2026-12-08 follow-up releases
 

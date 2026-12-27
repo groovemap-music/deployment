@@ -383,6 +383,11 @@ and the published `CHECKSUM` file from `data.discogs.com`, so the host needs out
 hashes each local file and downloads nothing that matches `.discogs_metadata.json` (rehearsal: 4
 data-file requests before and 4 after).
 
+This is safe here only because step 7 removed the Neo4j volume: `graphinator` skips post-import maintenance (statistics,
+stub cleanup, removed-record marking) for a version already stamped as maintained, which on a graph that still held
+this version would make the forced run skip it. Do not use a forced run, or `DISCOGS_RELOAD_VERSION`, to reload a
+completed dump on a graph that holds it.
+
 Do not set `FORCE_REPROCESS`. It is hard-coded `false` in `docker-compose.yml` for a reason: a
 crash-restart with it set would start the whole run again, where the trigger resumes from the marker.
 Do not delete the marker or `.discogs_metadata.json` to get the same effect.
@@ -498,7 +503,7 @@ All of these, recorded on the bead with before and after numbers, before `finish
 | Everything else rebuilt | Row counts against the extractor's `record_counts` for this dump, not against `catalog_rows` in `$W/capture.json` | Equal to `record_counts`, and a new `catalog_items` id set. "Same dump, same count" is not a test: the load before the reset was short by 74,501 artists and 311,764 releases, so matching the old counts would have passed a short load |
 | Identity ran | One new `identity.reattach.auto` for this version, then `MATCH (r:Release) WHERE r.gm_id IS NULL RETURN count(r)` | The row is there with `failed` 0 in `details`, and the count is 0 (lux: 0 of 19,575,942, and 16,727 `Artist` nodes without one) |
 | Leak fix under a real backlog | The watch table's samples for `tableinator` | No OOM kill, restart count 0, memory level, peak recorded (2026-11-06: peak 702.7 MiB under the 30 GiB cap) |
-| No dead letters | `status` | `dlq=0` |
+| No dead letters | `status` | `dlq=0`. A record in a `groovemap-discogs-graphinator-<type>.dlq` never gets `last_seen_dump`, so the load's end marks it `removed_from_discogs`, and a coming `catalog-api` release hides such records from graph reads. Do not purge a non-empty one: note the counts and ask. A delivered replay clears the mark in `discogs-graph-enricher` `v0.11.0` |
 | Person merge not needed | The two queries above | 0 in both. Lux today, measured 2026-11-05: 181 in Neo4j and 294 in `graph.person` |
 | Rarity | `computation_log` and `count(*)` on `insights.release_rarity` | `completed`, row count near the release count |
 | Every insight computation | `SELECT DISTINCT ON (insight_type) insight_type, status FROM insights.computation_log ORDER BY insight_type, started_at DESC` | All `completed`, `genre_trends` included |

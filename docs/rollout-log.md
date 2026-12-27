@@ -138,7 +138,9 @@ Use the authenticated Catalog API admin endpoint `POST /api/admin/extractions/tr
 JSON body `{"source":"discogs"}`. Catalog API v0.6.0 routes this through the supported
 `discogs-ingestion` trigger with `force_reprocess=true`, records the extraction and audit entry,
 and returns `202` when accepted. The producer returns `409` if an extraction is already running;
-stop and re-check state instead of retrying concurrently. Do not call container restart commands,
+stop and re-check state instead of retrying concurrently. Do not use it on a graph that already holds the version: `graphinator` skips post-import maintenance
+for a version already stamped as maintained (`_is_extraction_maintained`, "Post-import maintenance already stamped for this
+version — skipping"), so its statistics, stub cleanup and removed-record marking would not run again for it. Do not call container restart commands,
 write latch or marker rows, replay broker messages manually, or delete volumes to manufacture a
 fresh run.
 
@@ -830,6 +832,9 @@ blank entry (`NAME=`) to the container as an empty string, and for `NLQ_MODEL` t
    digits of 1 or more. On lux, `grep -E '^(MUSICBRAINZ|DISCOGS)_KEEP_VERSIONS=' .env | grep -vE '=[1-9][0-9]*$'`
    prints nothing, or only an entry left blank (a blank one means the default). A typo such as `3x` or `0` would stop
    `extractor-musicbrainz` at startup in step 7; fix it in `groovemap_host_env` first.
+   Also record, once, the depth of every dead-letter queue, so old dead letters are not mistaken for new ones after a load:
+   `docker compose exec rabbitmq rabbitmqctl list_queues name messages | grep -E 'groovemap-discogs-graphinator-.*\.dlq'`
+   (read-only; four lines, one per type). Write the four counts in the window's notes.
 2. **Copy the dumps you want to keep.** The new extractors delete older dumps after their next complete run, and a
    deleted dump cannot be restored. List what is on disk with a throwaway container that mounts each volume read-only, so it
    works whether the extractors are running or stopped and never starts one. It reuses an image already on lux (the
@@ -952,9 +957,22 @@ All read-only. `<project>` is lux's Compose project name.
   retried by itself, which is the guard working. Until one full load with the new loaders has finished (the first dump
   Discogs publishes after the window), the guard in the extractor is the only one, because `discogs-sql-loader` `v0.7.1`
   and `discogs-graph-enricher` `v0.10.1` stored no dump version and `v0.8.0` lets any record replace a row that has none.
+  That first load rewrites every graph record, so it takes as long as a full load: `discogs-graph-enricher` `v0.10.1` never
+  wrote `projection_version`, `v0.11.0` rewrites any node whose stored value is missing or older than its own (`1`), and the
+  content-hash skip does not apply to those. Plan for it, and do the dead-letter check above when it finishes.
   A restart or recreate of the extractor no longer re-announces the finished version, so after this window the loaders
   receive nothing until Discogs publishes a newer dump; do not trigger a Discogs run before then (a forced run is a
   full reload of the same version).
+- **Discogs graph dead letters, after every Discogs load, before anything else about that load.** A record that ends in a `groovemap-discogs-graphinator-<type>.dlq` during a Discogs load never gets `last_seen_dump`, so when the load completes `discogs-graph-enricher` `v0.11.0`'s removed-record marking (`mark_removed_records`) sets `removed_from_discogs = true` on it, and a coming `catalog-api` release hides such records from graph reads.
+  Read the four depths (`docker compose exec rabbitmq rabbitmqctl list_queues name messages | grep -E
+  'groovemap-discogs-graphinator-.*\.dlq'`, read-only) and compare them with the counts noted in step 1. If any is higher,
+  **do not purge it** (a purge destroys the only copy of those records), note the four counts and the time, and ask. In
+  `v0.11.0` replaying such a message after the load does clear the mark, if the replay is delivered: every delivery runs
+  `seen_cypher` (in `graphinator/record_version.py`), which sets `last_seen_dump` to the message's dump
+  version and removes `removed_from_discogs` and `removed_in_dump`, and a copy older than what the node records changes
+  nothing, so a late replay cannot un-remove a node by moving the mark backwards. That decision is still the operator's.
+  Each DLQ is capped (50,000 messages or 512 MiB, drop-head), so a long load can lose the oldest dead letters before anyone
+  looks.
 - **schema-init** exited 0 (`docker compose ps -a schema-init`). Its log has no `refusing to start`, no
   `Schema drift` and no refused retired-table drop. In PostgreSQL, `SELECT * FROM public.database_schema_version`
   names `0.19.0`, `artists`, `labels`, `masters`, `releases` and the four `musicbrainz` entity tables have a
@@ -1030,6 +1048,10 @@ None blocks the window. Each is fixed in a later release of the owning service.
   unreachable. Lux is reachable from the LAN and Tailscale only, so who can trigger it is limited to those networks.
 - **Credits and collaborator pages still fail for names with a slash** (gm-catalog-api-ovqn). Other pages
   open them (the check above).
+- **Discogs records that end in a graphinator dead letter during a load are marked `removed_from_discogs`** when the load
+  completes, and a coming `catalog-api` release hides them from graph reads (the check above).
+- **The first Discogs load after this window rewrites every graph record** (the projection version changed), so it takes
+  as long as a full load.
 - **After this window the Discogs loaders have no stored dump version** until one full load with `tableinator` `v0.8.0`
   and `graphinator` `v0.11.0` has finished, so the extractor's `v0.6.1` guard is the only protection against an older
   dump (the first check above).
@@ -1058,10 +1080,11 @@ the newer dump has. **So after a rollback `extractor-discogs` must not start at 
 version in its first minutes. Put it in the rollback PR as a lux override, `services.extractor-discogs.deploy.replicas: 0`
 (the production overlay sets `1`). `scripts/deploy_helpers.py`'s override check accepts it (it fixes only `image`, `build`,
 `platform`, `container_name` and `profiles` on a stack service, and reports `ok` for a `replicas` change), and `up --wait`
-has nothing to wait for at zero replicas, so the redeploy should not fail on it, and it removes the container. I have not
-run a redeploy with it: `just status` may list the extractor as missing, which is expected. If the redeploy itself
-refuses, drop the override and run `docker compose stop extractor-discogs` the moment it returns, then read its log for
-the version it picked. To undo it, remove the override (or set `replicas: 1`) in the PR that deploys `discogs-ingestion`
+returns 0 with it, removes a stopped or running container and never starts it, and removing the override brings it back;
+that was tested with a throwaway Compose stack on Docker Compose 5.8.1. A full `deploy.sh` run with the override is
+untested: `just status` may list the extractor as missing, which is expected, and if the redeploy itself refuses, drop the
+override and run `docker compose stop extractor-discogs` the moment it returns, then read its log for the version it
+picked. To undo it, remove the override (or set `replicas: 1`) in the PR that deploys `discogs-ingestion`
 `v0.6.1` or later, and not before. The cost is that no new Discogs
 dump is imported meanwhile (the loaders keep serving what they hold, and the gate and MusicBrainz are unaffected). Do not
 start it to "see what happens", do not trigger a run from the console, and do not delete `.discogs_high_water.json`
