@@ -30,6 +30,7 @@ ANALYTICS = "ANALYTICS_ENGINE_IMAGE"
 DISCOGS_INGESTION = "DISCOGS_INGESTION_IMAGE"
 MB_INGESTION = "MUSICBRAINZ_INGESTION_IMAGE"
 GRAPH_ENRICHER = "DISCOGS_GRAPH_ENRICHER_IMAGE"
+CONSOLE = "OPERATIONS_CONSOLE_IMAGE"
 
 
 def test_both_loaders_are_tied_to_their_schema(policy: dict[str, Any]) -> None:
@@ -44,6 +45,7 @@ def test_both_loaders_are_tied_to_their_schema(policy: dict[str, Any]) -> None:
         (DISCOGS_INGESTION, "0.6.0", CATALOG, "0.20.0"),
         (MB_INGESTION, "0.6.0", CATALOG, "0.20.0"),
         (GRAPH_ENRICHER, "0.11.0", SCHEMA, "0.4.0"),
+        (CATALOG, "0.19.0", CONSOLE, "0.7.0"),
     ]
 
 
@@ -222,14 +224,14 @@ def test_the_token_requiring_extractors_are_refused_with_an_api_that_sends_no_to
     catalog-api v0.20.0 is the first that sends one, so the reviewed extractors are refused on v0.19.0."""
     versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{CATALOG: "0.19.0"})
     assert policy["paired_floor_problems"](versions) == [
-        f"{DISCOGS_INGESTION} 0.6.0 needs {CATALOG} 0.20.0 or newer, and the reviewed set has 0.19.0",
-        f"{MB_INGESTION} 0.6.0 needs {CATALOG} 0.20.0 or newer, and the reviewed set has 0.19.0",
+        f"{DISCOGS_INGESTION} 0.6.1 needs {CATALOG} 0.20.0 or newer, and the reviewed set has 0.19.0",
+        f"{MB_INGESTION} 0.6.1 needs {CATALOG} 0.20.0 or newer, and the reviewed set has 0.19.0",
     ]
     older_extractors = dict(versions, **{DISCOGS_INGESTION: "0.5.1", MB_INGESTION: "0.5.1"})
     assert policy["paired_floor_problems"](older_extractors) == []
     one_source = dict(versions, **{MB_INGESTION: "0.5.1"})
     assert policy["paired_floor_problems"](one_source) == [
-        f"{DISCOGS_INGESTION} 0.6.0 needs {CATALOG} 0.20.0 or newer, and the reviewed set has 0.19.0",
+        f"{DISCOGS_INGESTION} 0.6.1 needs {CATALOG} 0.20.0 or newer, and the reviewed set has 0.19.0",
     ]
 
 
@@ -249,4 +251,37 @@ def test_the_ingestion_pair_is_enforced_by_check_images_itself(tmp_path: Path) -
     assert row in source
     broken = source.replace(row, '("DISCOGS_INGESTION_IMAGE", "0.6.0", "CATALOG_API_IMAGE", "0.21.0")')
     with pytest.raises(AssertionError, match=r"needs CATALOG_API_IMAGE 0\.21\.0 or newer"):
+        _with({"__name__": "broken", "__file__": str(tmp_path / "scripts" / "check-images.py")}, broken)
+
+
+def test_the_console_that_never_asks_for_the_two_factor_code_is_refused_with_catalog_api_0_19_or_newer(policy: dict[str, Any]) -> None:
+    """The real declaration: from catalog-api 0.19.0 an admin with two-factor login on gets 401 `requires_2fa` until the
+    login carries `totp_code`; operations-console 0.6.0 never sends it and 0.7.0 is the first that does."""
+    versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{CONSOLE: "0.6.0"})
+    assert policy["paired_floor_problems"](versions) == [
+        f"{CATALOG} 0.20.0 needs {CONSOLE} 0.7.0 or newer, and the reviewed set has 0.6.0",
+    ]
+    # The first catalog-api that asks for the code is the floor, not only the reviewed one.
+    first = dict(versions, **{CATALOG: "0.19.0", DISCOGS_INGESTION: "0.5.1", MB_INGESTION: "0.5.1"})
+    assert policy["paired_floor_problems"](first) == [
+        f"{CATALOG} 0.19.0 needs {CONSOLE} 0.7.0 or newer, and the reviewed set has 0.6.0",
+    ]
+    last_before = dict(first, **{CATALOG: "0.18.0"})
+    assert policy["paired_floor_problems"](last_before) == []
+    assert policy["paired_floor_problems"](dict(versions, **{CONSOLE: "0.7.0"})) == []
+    # An API that predates the code check works with any console, so a rollback of both images is allowed.
+    assert policy["paired_floor_problems"](dict(versions, **{CATALOG: "0.18.0", DISCOGS_INGESTION: "0.5.1", MB_INGESTION: "0.5.1"})) == []
+    # A newer console against an older API is fine: it only asks for the code when the API says it is required.
+    assert (
+        policy["paired_floor_problems"](dict(versions, **{CONSOLE: "0.7.0", CATALOG: "0.18.0", DISCOGS_INGESTION: "0.5.1", MB_INGESTION: "0.5.1"}))
+        == []
+    )
+
+
+def test_the_console_pair_is_enforced_by_check_images_itself(tmp_path: Path) -> None:
+    source = (ROOT / "scripts" / "check-images.py").read_text()
+    row = '("CATALOG_API_IMAGE", "0.19.0", "OPERATIONS_CONSOLE_IMAGE", "0.7.0")'
+    assert row in source
+    broken = source.replace(row, '("CATALOG_API_IMAGE", "0.19.0", "OPERATIONS_CONSOLE_IMAGE", "0.8.0")')
+    with pytest.raises(AssertionError, match=r"needs OPERATIONS_CONSOLE_IMAGE 0\.8\.0 or newer"):
         _with({"__name__": "broken", "__file__": str(tmp_path / "scripts" / "check-images.py")}, broken)
