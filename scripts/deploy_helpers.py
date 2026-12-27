@@ -2291,7 +2291,7 @@ def rendered_app_secret_problems(rendered: Mapping[str, Any]) -> list[str]:
     return problems
 
 
-def render_api(docker: Docker, environ: Mapping[str, str]) -> dict[str, Any] | None:
+def render_api(docker: Docker) -> dict[str, Any] | None:
     """The development stack's render, or None when Compose cannot render it here (nothing to compare)."""
     # No -f: Compose picks the files the stack will really start from (COMPOSE_FILE, .env, docker-compose.override.yml).
     completed = docker.run("compose", "--profile", "*", "config", "--format", "json")
@@ -2332,7 +2332,7 @@ def app_secrets_command(env_path: Path, environ: Mapping[str, str], template_pat
         if "ENCRYPTION_MASTER_KEY" in plan.generate:
             print("    ENCRYPTION_MASTER_KEY: back it up with .env from now on. A catalog-api release after v0.21.0 encrypts any Discogs")
             print("    credentials already stored the first time it starts with this key, and they cannot be read again without it.")
-    rendered = render_api(docker or Docker(), environ)
+    rendered = render_api(docker or Docker())
     if rendered is None:
         print("    Compose could not render the stack here, so the values the api will receive were not compared.")
         return 0
