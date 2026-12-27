@@ -1303,11 +1303,12 @@ services:
       <<: [*otel-env, *log-rotation-env]
       OTEL_SERVICE_NAME: insights
       API_BASE_URL: "http://api:8004"
-      INSIGHTS_SCHEDULE_HOURS: "24"
       # analytics-engine v0.12.0 scheduler and probe settings, from .env. Unset or empty gives the
-      # engine's own default. START (no start time) and COMPUTATIONS (all twelve) treat blank as
-      # that default. The two numeric settings are read with float() and an empty value stops the
-      # engine at import, so compose supplies their defaults (60 and 3) too.
+      # engine's own default. HOURS (24) is read with int() and falls back to 24 itself on a blank,
+      # zero, negative or non-integer value. START (no start time) and COMPUTATIONS (all twelve)
+      # treat blank as that default. The two numeric settings are read with float() and an empty
+      # value stops the engine at import, so compose supplies their defaults (60 and 3) too.
+      INSIGHTS_SCHEDULE_HOURS: "${INSIGHTS_SCHEDULE_HOURS:-24}"
       INSIGHTS_SCHEDULE_START: "${INSIGHTS_SCHEDULE_START:-}"
       INSIGHTS_COMPUTATIONS: "${INSIGHTS_COMPUTATIONS:-}"
       INSIGHTS_RETRY_BACKOFF_S: "${INSIGHTS_RETRY_BACKOFF_S:-60}"

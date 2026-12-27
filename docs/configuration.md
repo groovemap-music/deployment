@@ -1635,7 +1635,7 @@ VALKEY_HOST="localhost"                        # Valkey hostname for result cach
 INSIGHTS_INTERNAL_SECRET="change-me-in-production"
 
 # Optional - Scheduler
-INSIGHTS_SCHEDULE_HOURS=24                    # Computation interval in hours (default: 24)
+INSIGHTS_SCHEDULE_HOURS=24                    # Hours between computation cycles; blank, zero, negative or non-integer means 24 (default: 24)
 INSIGHTS_SCHEDULE_START=                      # UTC time of day (HH or HH:MM) cycles start at, then every interval (default: unset, first cycle ~30 s after startup)
 INSIGHTS_COMPUTATIONS=                        # Comma-separated computations to run, by insight_type (default: unset or empty, all twelve)
 INSIGHTS_RETRY_BACKOFF_S=60                   # Backoff before re-running a failed computation, doubling to 15 min (default: 60)
@@ -1655,6 +1655,35 @@ Internal health port: 8009. It is not published to the host; use
 `docker compose ps` for status.
 
 **Notes**: The Insights service uses Valkey for caching computed results (cache-aside pattern). The cache TTL matches the `INSIGHTS_SCHEDULE_HOURS` interval and is invalidated after each computation run. If Valkey is unavailable, the service operates without caching.
+
+#### `INSIGHTS_SCHEDULE_HOURS` and `INSIGHTS_SCHEDULE_START`
+
+`INSIGHTS_SCHEDULE_HOURS` is the interval between cycles, read as a whole number of hours. Compose passes
+it through with a default of `24`, so unset or empty gives 24 here as well. The engine (analytics-engine
+`v0.12.0`, `insights/config.py`) accepts only a whole number of 1 or more:
+
+| Value in `.env` | Used |
+|---|---|
+| unset, empty, or `24` | 24 |
+| `6`, `12`, any whole number of 1 or more | that many hours |
+| `0`, or a negative number | 24 |
+| text (`daily`), a decimal (`6.0`), or anything else that is not a whole number | 24 |
+
+Unlike `INSIGHTS_SCHEDULE_START`, a bad value is not refused: the engine falls back to 24 without a
+warning, so a typo quietly gives a daily cycle. Check the value with `Scheduler started` in the `insights`
+log, where `interval_hours` shows what was used.
+
+The interval and the start time combine as follows:
+
+- **`INSIGHTS_SCHEDULE_START` unset:** the first cycle runs about 30 seconds after startup, and runs only the
+  computations with no successful run in the last interval. Later cycles follow every interval and keep the
+  time of day of that first start.
+- **`INSIGHTS_SCHEDULE_START` set** (`HH` or `HH:MM`, UTC): cycles start at that time of day, then every
+  `INSIGHTS_SCHEDULE_HOURS` after it, counted from midnight UTC on 1970-01-01. An interval that divides 24
+  (`1`, `2`, `3`, `4`, `6`, `8`, `12`, `24`) gives the same clock times every day: with `6` and a start of
+  `03:00`, cycles run at 03:00, 09:00, 15:00 and 21:00. Any other interval, such as `5` or `7`, moves the
+  clock time from one day to the next. A restart runs nothing until the next scheduled start, and a cycle that
+  overruns its interval waits for the next scheduled start rather than starting off-schedule.
 
 ### Embeddings job
 
