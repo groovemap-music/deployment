@@ -59,7 +59,7 @@ def key_problem(value: str) -> str | None:
         return "is empty, so Discogs linking answers 503 and nothing is encrypted"
     try:
         raw = base64.urlsafe_b64decode(value.strip().encode("ascii"))
-    except ValueError, binascii.Error:
+    except (ValueError, binascii.Error):
         raw = b""
     if not re.fullmatch(r"[A-Za-z0-9_-]+={0,2}", value.strip()) or len(raw) != 32:
         return "is not URL-safe base64 of exactly 32 bytes, so catalog-api refuses to start"

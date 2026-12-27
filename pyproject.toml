@@ -53,6 +53,8 @@ target-version = "py314"
 "scripts/check-images.py" = "py310"
 "scripts/stores.py" = "py310"
 "scripts/recovery_manifest.py" = "py310"
+"scripts/check_app_secrets.py" = "py310"
+"scripts/catalog_reset.py" = "py310"
 "scripts/status.py" = "py310"
 "scripts/pg_upgrade.py" = "py310"
 
