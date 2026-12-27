@@ -145,13 +145,13 @@ def test_no_sql_constant_is_built_from_a_variable() -> None:
 
 @pytest.mark.parametrize("database", ["phaze", "synapse", "template1", "groovemap_pre_reset", "groovemap; DROP DATABASE phaze", ""])
 def test_psql_refuses_every_other_database(database: str) -> None:
-    stores = reset.Stores(False, "postgres", "datum")
+    stores = reset.Stores(False, "postgres", "pgadmin")
     with pytest.raises(reset.ResetError, match="may connect only"):
         stores.psql_argv(database)
 
 
 def test_psql_connects_to_the_two_databases_it_needs() -> None:
-    stores = reset.Stores(False, "postgres", "datum")
+    stores = reset.Stores(False, "postgres", "pgadmin")
     assert stores.psql_argv("postgres")[-1] == "postgres"
     assert stores.psql_argv("groovemap")[-1] == "groovemap"
 
@@ -345,7 +345,7 @@ def test_the_floor_needs_the_new_schema_and_newer_than_the_pins_lacking_the_fixe
 
 
 def test_a_neighbours_new_database_is_a_note_and_a_changed_one_is_a_stop() -> None:
-    before = {"other_databases": "phaze|1\n", "roles": "datum|2\n", "postmaster_start": "t"}
+    before = {"other_databases": "phaze|1\n", "roles": "pgadmin|2\n", "postmaster_start": "t"}
     assert reset.compare_fingerprint(before, {**before, "other_databases": "phaze|1\nnew|3\n"}) == ([], ["other_databases: new"])
     assert reset.compare_fingerprint(before, {**before, "other_databases": "phaze|9\n"})[0] == ["other_databases: phaze"]
     assert reset.compare_fingerprint(before, {**before, "postmaster_start": "u"})[0] == ["postmaster_start"]
@@ -355,13 +355,13 @@ def test_a_neighbours_new_database_is_a_note_and_a_changed_one_is_a_stop() -> No
 
 
 def test_mutate_without_apply_runs_nothing(capsys: pytest.CaptureFixture[str]) -> None:
-    stores = reset.Stores(False, "postgres", "datum")
+    stores = reset.Stores(False, "postgres", "pgadmin")
     assert stores.mutate(["false"]) == ""
     assert "would run: false" in capsys.readouterr().out
 
 
 def test_a_timeout_is_a_failure() -> None:
-    stores = reset.Stores(True, "postgres", "datum")
+    stores = reset.Stores(True, "postgres", "pgadmin")
     with pytest.raises(reset.ResetError, match="timed out"):
         stores.run([sys.executable, "-c", "import time; time.sleep(5)"], timeout=1)
 
@@ -413,7 +413,7 @@ def test_the_newest_marker_wins() -> None:
     ],
 )
 def test_it_refuses_a_stack_that_is_not_groovemap(render: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
-    stores = reset.Stores(False, "postgres", "datum")
+    stores = reset.Stores(False, "postgres", "pgadmin")
     monkeypatch.setattr(stores, "render", lambda: render)
     with pytest.raises(reset.ResetError):
         reset.load_stack(stores)
@@ -423,14 +423,14 @@ def test_it_refuses_a_stack_that_is_not_groovemap(render: dict[str, Any], monkey
 
 
 ACL = "{groovemap=CTc/groovemap}"
-FINGERPRINT = {"other_databases": "phaze|1|datum\n", "roles": "datum|10\n", "postmaster_start": "t0"}
+FINGERPRINT = {"other_databases": "phaze|1|pgadmin\n", "roles": "pgadmin|10\n", "postmaster_start": "t0"}
 
 
 class Host(reset.Stores):  # type: ignore[name-defined]
     """Docker and psql as a table of answers. Records every command, and runs none."""
 
     def __init__(self, *, apply: bool = True) -> None:
-        super().__init__(apply, "postgres", "datum")
+        super().__init__(apply, "postgres", "pgadmin")
         self.calls: list[list[str]] = []
         self.sessions = "0"
         self.databases = {"groovemap": f"groovemap|groovemap|60|t|{ACL}"}
@@ -578,7 +578,7 @@ def test_an_empty_capture_stops_the_swap(state: Path, stack: Any) -> None:
 
 def test_a_changed_neighbour_stops_before_the_swap_not_after(state: Path, stack: Any) -> None:
     host = Host()
-    host.fingerprint["other_databases"] = "phaze|2|datum\n"
+    host.fingerprint["other_databases"] = "phaze|2|pgadmin\n"
     with pytest.raises(reset.ResetError, match="SHARED SERVER CHANGED"):
         run_stage(reset.stage_reset_postgres, host, stack, state)
     assert "RENAME" not in host.text()
@@ -834,7 +834,7 @@ def test_finish_refuses_an_unfinished_rollback(state: Path, stack: Any) -> None:
 
 def test_finish_checks_the_neighbours_before_it_drops(state: Path, stack: Any) -> None:
     host = Host()
-    host.fingerprint["roles"] = "datum|11\n"
+    host.fingerprint["roles"] = "pgadmin|11\n"
     with pytest.raises(reset.ResetError, match="SHARED SERVER CHANGED"):
         run_stage(reset.stage_finish, host, stack, state)
     assert "DROP" not in host.text()
@@ -1642,3 +1642,24 @@ def test_preflight_default_free_disk_covers_the_paced_queue_peak() -> None:
     """400 GB assumed queues of 0.3 GB; the paced extractor peaks near 80 GB (docs/catalog-reset.md)."""
     assert reset.MIN_FREE_GB == 480
     assert "at least 480 GB free" in RUNBOOK.read_text()
+
+
+def test_it_refuses_to_run_without_an_explicit_admin_user(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.delenv("CATALOG_RESET_ADMIN_USER", raising=False)
+    monkeypatch.setattr(reset.shutil, "which", lambda _name: "/usr/bin/docker")
+    monkeypatch.setattr(reset, "Stores", lambda *_args: pytest.fail("reached the server without an admin user"))
+    assert reset.main(["status"]) == 2
+    assert "pass --admin-user or set CATALOG_RESET_ADMIN_USER" in capsys.readouterr().err
+    monkeypatch.setenv("CATALOG_RESET_ADMIN_USER", "  ")
+    assert reset.main(["status"]) == 2
+
+
+def test_the_runbook_sets_the_admin_user_before_its_first_command_and_in_rollback() -> None:
+    doc = (Path(__file__).resolve().parents[2] / "docs" / "catalog-reset.md").read_text()
+    export = "export CATALOG_RESET_ADMIN_USER=<admin-user>"
+    assert export in doc
+    assert doc.index(export) < doc.index("just catalog-reset preflight")
+    rollback = doc.split("\n## Rollback\n", 1)[1].split("\n## ", 1)[0]
+    assert export in rollback
+    assert rollback.index(export) < rollback.index("just catalog-reset rollback")
+    assert "--admin-user" in doc

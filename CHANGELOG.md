@@ -8,6 +8,9 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
 
 ## 2026-12-27
 
+- **`just catalog-reset` needs an explicit admin role.** `scripts/catalog_reset.py` no longer defaults to a real account:
+  export `CATALOG_RESET_ADMIN_USER=<admin-user>` (the superuser role on the shared PostgreSQL server) or pass
+  `--admin-user`, in every new shell. Without one it exits 2. The [runbook](docs/catalog-reset.md) sets it.
 - **`catalog-api` is `v0.22.0`, `discogs-graph-enricher` `v0.11.2` and `discogs-sql-loader` `v0.8.1`.** `catalog-api`
   now refuses to start with a `JWT_SECRET_KEY` under 32 bytes, the documentation placeholder, or a malformed
   `ENCRYPTION_MASTER_KEY`; it also needs the key to link Discogs. Deploy it with the base stack that carries such values,
