@@ -8,6 +8,12 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
 
 ## 2026-12-27
 
+- **`catalog-api` is `v0.22.0`, `discogs-graph-enricher` `v0.11.2` and `discogs-sql-loader` `v0.8.1`.** `catalog-api`
+  now refuses to start with a `JWT_SECRET_KEY` under 32 bytes, the documentation placeholder, or a malformed
+  `ENCRYPTION_MASTER_KEY`; it also needs the key to link Discogs. Deploy it with the base stack that carries such values,
+  and keep the key. Read the [promotion record](docs/maintenance.md#promotion-of-catalog-api-v0220-discogs-graph-enricher-v0112-and-discogs-sql-loader-v081-2026-12-27)
+  before you upgrade. `just check` now also refuses a reviewed set that pairs `catalog-api` `0.21.0` or newer with a `discogs-graph-enricher`
+  older than `0.11.1`, and the enricher or loader with a `discogs-ingestion` older than `0.6.0`.
 - **Behind a reverse proxy, set `DASHBOARD_FORWARDED_ALLOW_IPS` too.** The operations console now takes it as its
   `FORWARDED_ALLOW_IPS`, so admin sign-ins reach catalog-api with the visitor's address instead of the proxy's. Unset
   means `127.0.0.1`, which trusts no proxy and changes nothing for a console that is not behind one. Never `*`.
