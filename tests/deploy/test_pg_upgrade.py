@@ -683,7 +683,7 @@ class _Recorder:
         self.calls: list[list[str]] = []
         self.reply = reply
 
-    def __call__(self, argv: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    def __call__(self, argv: Any, **_kwargs: Any) -> subprocess.CompletedProcess[str]:
         self.calls.append(list(argv))
         code, out, err = self.reply(list(argv))
         return subprocess.CompletedProcess(list(argv), code, out, err)
@@ -718,3 +718,29 @@ def test_fallback_restore_failure_reports_the_exit_code_and_stderr(tmp_path: Pat
     monkeypatch.setattr(instance, "run", lambda *_a, **_k: "")
     with pytest.raises(rehearsal.RehearsalFailed, match=r"psql exit code 2[\s\S]*connection to server was lost"):
         instance.fallback([], {})
+
+
+def test_cleanup_removes_the_containers_anonymous_volumes_by_name_and_nothing_else(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A recreated container has its anonymous /var/lib/postgresql volume attached by name, which `rm --volumes` and `down --volumes` skip."""
+
+    def reply(argv: list[str]) -> tuple[int, str, str]:
+        if argv[:3] == ["docker", "ps", "--all"]:
+            return 0, "abc123\n", ""
+        if argv[:2] == ["docker", "inspect"]:
+            return 0, "anon-carried\nnamed-data\n", ""
+        if "label=com.docker.volume.anonymous" in argv:
+            return 0, "anon-carried\nanon-of-another-project\n", ""
+        return 0, "", ""
+
+    recorder = _Recorder(reply)
+    monkeypatch.setattr(rehearsal, "_exec", recorder)
+    _rehearsal(tmp_path).cleanup()
+    calls = recorder.calls
+    first = lambda pred: next(i for i, argv in enumerate(calls) if pred(argv))  # noqa: E731
+    inspected = first(lambda a: a[:2] == ["docker", "inspect"])
+    removed = first(lambda a: a[:5] == ["docker", "rm", "--force", "--volumes", "abc123"])
+    down = first(lambda a: "down" in a)
+    volume_removals = [i for i, a in enumerate(calls) if a[:3] == ["docker", "volume", "rm"]]
+    assert inspected < removed < down < min(volume_removals)
+    assert calls[volume_removals[0]] == ["docker", "volume", "rm", "--force", "anon-carried"]
+    assert not any(a[:3] == ["docker", "volume", "prune"] for a in calls)

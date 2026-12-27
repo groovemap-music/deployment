@@ -162,15 +162,36 @@ class Rehearsal:
         self.run(self.compose("up", "-d", "--wait", "--no-deps", "postgres"), what="postgres up")
 
     def cleanup(self) -> None:
-        """Everything of this project, by label: containers, volumes (the upgrade's own included), networks."""
+        """Everything of this project, by label: containers, volumes (the upgrade's own included), networks, and the containers' anonymous volumes."""
+        labels = (f"com.docker.compose.project={PROJECT}", f"{upgrade.LABEL}={PROJECT}")
+        containers = sorted({i for label in labels for i in self.ids(["ps", "--all", "--quiet"], label)})
+        # The postgres image declares VOLUME /var/lib/postgresql while the stack mounts the data volume one level down, so each postgres
+        # container carries an anonymous parent volume (an empty data directory). Compose keeps it across a recreate by attaching it
+        # BY NAME, and `docker rm --volumes` and `compose down --volumes` skip a volume attached by name. Read the names from this
+        # project's own containers' mounts first, keep those Docker labels anonymous, and remove exactly those once the containers are gone.
+        anonymous: set[str] = set()
+        if containers:
+            mounts = _exec(
+                ["docker", "inspect", "--format", '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{"\\n"}}{{end}}{{end}}', *containers],
+                capture_output=True, text=True,
+            ).stdout.split()  # fmt: skip
+            labelled = set(
+                _exec(
+                    ["docker", "volume", "ls", "--quiet", "--filter", "label=com.docker.volume.anonymous"], capture_output=True, text=True
+                ).stdout.split()
+            )
+            anonymous = set(mounts) & labelled
+            _exec(["docker", "rm", "--force", "--volumes", *containers], capture_output=True)
         _exec(self.compose("down", "--volumes", "--remove-orphans"), capture_output=True, env=self.environ, cwd=ROOT)
-        for label in (f"com.docker.compose.project={PROJECT}", f"{upgrade.LABEL}={PROJECT}"):
-            for kind, listing in (("container", ["ps", "--all", "--quiet"]), ("volume", ["volume", "ls", "--quiet"])):
-                ids = _exec(["docker", *listing, "--filter", f"label={label}"], capture_output=True, text=True).stdout.split()
-                if ids:
-                    remove = ["rm", "--force", "--volumes"] if kind == "container" else ["volume", "rm", "--force"]
-                    _exec(["docker", *remove, *ids], capture_output=True)
+        named = sorted({v for label in labels for v in self.ids(["volume", "ls", "--quiet"], label)} | anonymous)
+        if named:
+            _exec(["docker", "volume", "rm", "--force", *named], capture_output=True)
         _exec(["docker", "network", "prune", "--force", "--filter", f"label=com.docker.compose.project={PROJECT}"], capture_output=True)
+
+    @staticmethod
+    def ids(listing: Sequence[str], label: str) -> list[str]:
+        found: list[str] = _exec(["docker", *listing, "--filter", f"label={label}"], capture_output=True, text=True).stdout.split()
+        return found
 
     # -- the rehearsal --
 
