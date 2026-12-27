@@ -204,3 +204,79 @@ def test_the_documented_literals_count_as_unset(tmp_path: Path, literal: str) ->
     env.write_text(f"ENCRYPTION_MASTER_KEY={literal}\n")
     plan = helpers.ensure_app_secrets(env, {}, tmp_path / "absent.env")
     assert not plan.problems and "ENCRYPTION_MASTER_KEY" in plan.generate
+
+
+def test_a_bad_value_exported_in_the_shell_stops_and_writes_nothing(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    env = tmp_path / ".env"
+    env.write_text("OTHER=1\n")
+    for exported in (PUBLISHED, "", "short"):
+        assert helpers.app_secrets_command(env, {"JWT_SECRET_KEY": exported}, tmp_path / "absent.env") == 3
+        shown = capsys.readouterr()
+        assert "JWT_SECRET_KEY is exported in your shell" in shown.err and "unset it" in shown.err
+        assert PUBLISHED not in shown.out + shown.err
+        assert env.read_text() == "OTHER=1\n"
+    assert helpers.app_secrets_command(env, {"ENCRYPTION_MASTER_KEY": "nope"}, tmp_path / "absent.env") == 3
+    assert "ENCRYPTION_MASTER_KEY is exported" in capsys.readouterr().err
+
+
+def test_every_live_assignment_of_a_duplicated_key_is_rewritten(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text(f"JWT_SECRET_KEY={PUBLISHED}\nOTHER=1\nJWT_SECRET_KEY={PUBLISHED}\n# JWT_SECRET_KEY=keep\n")
+    helpers.ensure_app_secrets(env, {}, tmp_path / "absent.env")
+    lines = env.read_text().splitlines()
+    assert lines[0] == lines[2] and lines[0] != f"JWT_SECRET_KEY={PUBLISHED}" and lines[1] == "OTHER=1" and "# JWT_SECRET_KEY=keep" in lines
+    assert PUBLISHED not in env.read_text()
+
+
+def test_set_env_values_rewrites_duplicates_for_every_caller() -> None:
+    text = "A=1\nB=2\nA=3\n"
+    assert helpers.set_env_values(text, {"A": "9"}, "# c") == "A=9\nB=2\nA=9\n"
+    assert helpers.set_env_values(text, {"C": "9"}, "# c") == "A=1\nB=2\nA=3\n\n# c\nC=9\n"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ('"abc" # note', "abc"),
+        ("'abc'   # note", "abc"),
+        ('"a # b"', "a # b"),
+        ("abc # note", "abc"),
+        ('"abc', '"abc'),
+        ("", ""),
+    ],
+)
+def test_values_are_read_the_way_compose_reads_them(raw: str, expected: str) -> None:
+    assert helpers.parse_env(f"K={raw}\n")["K"] == expected
+
+
+def test_a_quoted_published_secret_with_a_comment_is_still_published(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text(f'JWT_SECRET_KEY="{PUBLISHED}" # my secret\nENCRYPTION_MASTER_KEY="{GOOD_KEY}"  # keep\n')
+    plan = helpers.ensure_app_secrets(env, {}, tmp_path / "absent.env")
+    assert plan.generate == ("JWT_SECRET_KEY",) and plan.replaced_published
+    assert PUBLISHED not in env.read_text() and f'ENCRYPTION_MASTER_KEY="{GOOD_KEY}"  # keep' in env.read_text()
+
+
+class _FakeCompose:
+    """Stands in for Docker: returns the api environment a render would hold."""
+
+    def __init__(self, environment: dict[str, str | None]) -> None:
+        self.environment = environment
+
+    def run(self, *args: str, timeout: int = 60) -> subprocess.CompletedProcess[str]:
+        rendered = json.dumps({"services": {"api": {"environment": self.environment}}})
+        return subprocess.CompletedProcess(args, 0, rendered, "")
+
+
+def test_the_final_check_judges_what_compose_renders_not_what_was_written(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    env = tmp_path / ".env"
+    template = tmp_path / "absent.env"
+    good = _FakeCompose({"JWT_SECRET_KEY": GOOD_JWT, "ENCRYPTION_MASTER_KEY": GOOD_KEY})
+    assert helpers.app_secrets_command(env, {}, template, good) == 0
+    assert "Compose renders a usable" in capsys.readouterr().out
+    stale = _FakeCompose({"JWT_SECRET_KEY": PUBLISHED, "ENCRYPTION_MASTER_KEY": GOOD_KEY})
+    assert helpers.app_secrets_command(env, {}, template, stale) == 3
+    shown = capsys.readouterr()
+    assert "JWT_SECRET_KEY: Compose would give" in shown.err and PUBLISHED not in shown.out + shown.err
+    production = _FakeCompose({"JWT_SECRET_KEY_FILE": "/run/secrets/jwt_secret_key"})
+    assert helpers.app_secrets_command(env, {}, template, production) == 0

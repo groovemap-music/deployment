@@ -169,8 +169,9 @@ ASSIGNMENT = re.compile(r"^\s*(?:export\s+)?(?P<key>[A-Za-z_][A-Za-z0-9_]*)\s*=(
 
 def _unquote(raw: str) -> str:
     value = raw.strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-        return value[1:-1]
+    if value[:1] in ("'", '"') and value[0] in value[1:]:
+        # Quoted: the text up to the matching closing quote; anything after it (a comment) is ignored, as in Compose.
+        return value[1 : value.index(value[0], 1)]
     # Compose's dotenv reader drops an unquoted inline comment that follows whitespace.
     return re.split(r"\s+#", value, maxsplit=1)[0].strip()
 

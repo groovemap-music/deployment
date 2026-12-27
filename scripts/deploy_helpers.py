@@ -257,13 +257,15 @@ def effective(key: str, env_values: Mapping[str, str], environ: Mapping[str, str
 
 
 def set_env_values(text: str, values: Mapping[str, str], comment: str) -> str:
-    """Replace each key's live assignment in place, appending the rest under `comment`."""
+    """Replace every live assignment of each key in place, appending the keys that have none under `comment`."""
     remaining = dict(values)
     lines = text.splitlines()
     for index, line in enumerate(lines):
         match = None if line.lstrip().startswith("#") else ASSIGNMENT.match(line)
-        if match and match["key"] in remaining:
-            lines[index] = f"{match['key']}={remaining.pop(match['key'])}"
+        if match and match["key"] in values:
+            # Every live assignment, not just the first: Compose uses the last one of a duplicated key.
+            lines[index] = f"{match['key']}={values[match['key']]}"
+            remaining.pop(match["key"], None)
     if remaining:
         if lines and lines[-1].strip():
             lines.append("")
@@ -2207,38 +2209,44 @@ def plan_app_secrets(env_values: Mapping[str, str], environ: Mapping[str, str], 
     """Generate only what is missing or empty; replace only a published or unedited-placeholder value; stop on anything else.
 
     A value equal to the template's own (non-empty) value for the same setting is an unedited copy of the
-    placeholder, so it counts as unset. Neither value is ever printed.
+    placeholder, so it counts as unset. A value exported in the shell outranks .env in Compose, so a bad
+    one there is never "fixed" by writing .env: it stops and says to unset it. Neither value is ever printed.
     """
     template_values = template_values or {}
-
-    def unedited(name: str, value: str) -> bool:
-        return bool(value) and value == template_values.get(name, "")
-
     generate: list[str] = []
     problems: list[str] = []
-    replaced = False
     placeholders: list[str] = []
-    jwt = effective("JWT_SECRET_KEY", env_values, environ)
-    if not jwt:
-        generate.append("JWT_SECRET_KEY")
-    elif jwt in PUBLISHED_JWT_SECRETS or unedited("JWT_SECRET_KEY", jwt):
-        generate.append("JWT_SECRET_KEY")
-        replaced = True
-        placeholders.append("JWT_SECRET_KEY")
-    elif len(jwt.encode()) < 32:
-        problems.append(
-            "JWT_SECRET_KEY is shorter than 32 bytes, which catalog-api refuses. Set a random 64-character value yourself, or empty it to have one generated"
+    replaced = False
+
+    for name in ("JWT_SECRET_KEY", "ENCRYPTION_MASTER_KEY"):
+        shell = name in environ
+        value = environ[name] if shell else env_values.get(name, "")
+        placeholder = bool(value) and (
+            value in (PUBLISHED_JWT_SECRETS if name == "JWT_SECRET_KEY" else PLACEHOLDER_ENCRYPTION_KEYS) or value == template_values.get(name, "")
         )
-    key = effective("ENCRYPTION_MASTER_KEY", env_values, environ)
-    if not key or key in PLACEHOLDER_ENCRYPTION_KEYS or unedited("ENCRYPTION_MASTER_KEY", key):
-        generate.append("ENCRYPTION_MASTER_KEY")
-        if key:
-            placeholders.append("ENCRYPTION_MASTER_KEY")
-    elif not encryption_key_valid(key):
-        problems.append(
-            "ENCRYPTION_MASTER_KEY is set but is not URL-safe base64 of 32 bytes, so catalog-api will not start. It was not changed: "
-            "stored Discogs tokens and two-factor secrets may depend on it. Correct it yourself (docs/configuration.md)"
-        )
+        if name == "JWT_SECRET_KEY":
+            usable = len(value.encode()) >= 32 and not placeholder
+            invalid = "is shorter than 32 bytes, which catalog-api refuses"
+            hint = "Set a random 64-character value yourself, or empty it to have one generated"
+        else:
+            usable = encryption_key_valid(value) and not placeholder
+            invalid = "is set but is not URL-safe base64 of 32 bytes, so catalog-api will not start"
+            hint = "It was not changed: stored Discogs tokens and two-factor secrets may depend on it. Correct it yourself (docs/configuration.md)"
+        if usable:
+            continue
+        if shell:
+            problems.append(
+                f"{name} is exported in your shell and {'is empty or a published value or placeholder' if not value or placeholder else invalid}. "
+                "The shell outranks .env, so writing .env would change nothing: unset it (or export a good value) and run this again"
+            )
+        elif not value:
+            generate.append(name)
+        elif placeholder:
+            generate.append(name)
+            placeholders.append(name)
+            replaced = replaced or name == "JWT_SECRET_KEY"
+        else:
+            problems.append(f"{name} {invalid}. {hint}")
     return AppSecretsPlan(tuple(generate), replaced, tuple(placeholders), tuple(problems))
 
 
@@ -2246,8 +2254,9 @@ def ensure_app_secrets(env_path: Path, environ: Mapping[str, str], template_path
     """Give the base stack its own JWT_SECRET_KEY and ENCRYPTION_MASTER_KEY in .env, per plan_app_secrets.
 
     Nothing is written when a problem stops it. A value that is already usable is never touched, so a
-    re-run changes nothing. Every other line, the file's mode and its atomic replacement come from
-    set_env_values and write_env_text; a new file is 0600. Values are never printed or put in arguments.
+    re-run changes nothing. Every live assignment of a key is rewritten (Compose uses the last), the other
+    lines and the file's mode are kept, the replacement is atomic, and a new file is 0600. Values are never
+    printed or put in arguments. The written text is read back the way Compose reads it before it is saved.
     """
     text = env_path.read_text() if env_path.exists() else ""
     template = template_path if template_path is not None else TEMPLATE
@@ -2258,13 +2267,51 @@ def ensure_app_secrets(env_path: Path, environ: Mapping[str, str], template_path
         name: secrets.token_hex(32) if name == "JWT_SECRET_KEY" else base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
         for name in plan.generate
     }
-    write_env_text(env_path, set_env_values(text, wanted, APP_SECRETS_MARKER))
+    updated = set_env_values(text, wanted, APP_SECRETS_MARKER)
+    if any(parse_env(updated).get(name) != value for name, value in wanted.items()):
+        raise RuntimeError("the generated values did not read back from .env as written; .env was not changed")
+    write_env_text(env_path, updated)
     return plan
 
 
-def app_secrets_command(env_path: Path, environ: Mapping[str, str], template_path: Path | None = None) -> int:
-    """`deploy_helpers.py app-secrets`: exit 0 when .env holds usable values, 3 when it stops on a bad one."""
-    plan = ensure_app_secrets(env_path, environ, template_path)
+def rendered_app_secret_problems(rendered: Mapping[str, Any]) -> list[str]:
+    """Judge the api's environment from `docker compose config --format json`: what Compose will really hand it.
+
+    Names only, never values. A production render (secret files) has nothing to judge here.
+    """
+    environment = (rendered.get("services", {}).get("api") or {}).get("environment") or {}
+    if "JWT_SECRET_KEY_FILE" in environment:
+        return []
+    problems = []
+    jwt = environment.get("JWT_SECRET_KEY") or ""
+    if len(jwt.encode()) < 32 or jwt in PUBLISHED_JWT_SECRETS:
+        problems.append("JWT_SECRET_KEY: Compose would give the api an empty, short or published signing secret")
+    if not encryption_key_valid(environment.get("ENCRYPTION_MASTER_KEY") or ""):
+        problems.append("ENCRYPTION_MASTER_KEY: Compose would give the api no valid encryption key")
+    return problems
+
+
+def render_api(docker: Docker, environ: Mapping[str, str]) -> dict[str, Any] | None:
+    """The development stack's render, or None when Compose cannot render it here (nothing to compare)."""
+    if environ.get("COMPOSE_FILE"):
+        return None
+    completed = docker.run("compose", "-f", "docker-compose.yml", "--profile", "*", "config", "--format", "json")
+    if completed is None or completed.returncode != 0:
+        return None
+    try:
+        rendered = json.loads(completed.stdout)
+    except json.JSONDecodeError:
+        return None
+    return rendered if isinstance(rendered, dict) else None
+
+
+def app_secrets_command(env_path: Path, environ: Mapping[str, str], template_path: Path | None = None, docker: Docker | None = None) -> int:
+    """`deploy_helpers.py app-secrets`: exit 0 when the api will get usable values, 3 when it stops on a bad one."""
+    try:
+        plan = ensure_app_secrets(env_path, environ, template_path)
+    except RuntimeError as failure:
+        print(f"error: {failure}", file=sys.stderr)
+        return 1
     for problem in plan.problems:
         print(f"error: {problem}", file=sys.stderr)
     if plan.problems:
@@ -2272,18 +2319,32 @@ def app_secrets_command(env_path: Path, environ: Mapping[str, str], template_pat
         return 3
     if not plan.generate:
         print("    JWT_SECRET_KEY and ENCRYPTION_MASTER_KEY are already set in .env; keeping them.")
+    else:
+        print(f"    Wrote {' and '.join(plan.generate)} to .env (new random values, not shown).")
+        for name in plan.replaced_placeholders:
+            if name != "JWT_SECRET_KEY":
+                print(f"    {name} held a placeholder from the documentation, not a key; it was replaced.")
+        if plan.replaced_published:
+            print(
+                "    The old JWT_SECRET_KEY was a value published in this repository. Everyone, administrators included, is signed out and must sign in again."
+            )
+        if "ENCRYPTION_MASTER_KEY" in plan.generate:
+            print("    ENCRYPTION_MASTER_KEY: back it up with .env from now on. A catalog-api release after v0.21.0 encrypts any Discogs")
+            print("    credentials already stored the first time it starts with this key, and they cannot be read again without it.")
+    rendered = render_api(docker or Docker(), environ)
+    if rendered is None:
+        print("    Compose could not render the stack here, so the values the api will receive were not compared.")
         return 0
-    print(f"    Wrote {' and '.join(plan.generate)} to .env (new random values, not shown).")
-    for name in plan.replaced_placeholders:
-        if name != "JWT_SECRET_KEY":
-            print(f"    {name} held a placeholder from the documentation, not a key; it was replaced.")
-    if plan.replaced_published:
+    stale = rendered_app_secret_problems(rendered)
+    for problem in stale:
+        print(f"error: {problem}", file=sys.stderr)
+    if stale:
         print(
-            "    The old JWT_SECRET_KEY was a value published in this repository. Everyone, administrators included, is signed out and must sign in again."
+            "\nStopping before anything starts: .env says one thing and Compose renders another (a duplicate, an override file or the shell).",
+            file=sys.stderr,
         )
-    if "ENCRYPTION_MASTER_KEY" in plan.generate:
-        print("    ENCRYPTION_MASTER_KEY: back it up with .env from now on. The first start with it encrypts any Discogs credentials already stored,")
-        print("    and they cannot be read again without this key.")
+        return 3
+    print("    Compose renders a usable JWT_SECRET_KEY and ENCRYPTION_MASTER_KEY for the api.")
     return 0
 
 
@@ -2589,7 +2650,7 @@ def main(argv: Sequence[str] | None = None, docker: Docker | None = None, enviro
         print("\nStopping before anything changes: .env needs the reviewed image digests.")
         return 3
     if args.command == "app-secrets":
-        return app_secrets_command(ENV_FILE, environ)
+        return app_secrets_command(ENV_FILE, environ, docker=docker)
     if args.command == "profile-enabled":
         return 0 if has_profile(effective("COMPOSE_PROFILES", env_values, environ)) else 1
     if args.command == "enable-profile":

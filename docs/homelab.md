@@ -336,13 +336,18 @@ the directory on an existing deployment: the stack would come up on new, empty v
 
 > **The development stack (`docker-compose.yml` alone) now has its own API signing secret and encryption key.** It used
 > to sign logins with a value published in this repository and had no encryption key, so anyone who could reach the API
-> could forge a login and linking a Discogs account failed. `just deploy` (or `just app-secrets`) now writes
-> `JWT_SECRET_KEY` and `ENCRYPTION_MASTER_KEY` to `.env` when they are missing or empty, and never replaces a usable one.
-> Replacing the old published signing secret signs everyone out. The first start with an encryption key encrypts any
-> Discogs credentials already stored in clear, so back the key up with `.env` from then on: without it they cannot be read.
-> If you once added the placeholder `your-master-key-here` by hand, catalog-api before v0.21.0 accepted it and may have
-> stored data under it: re-encrypt first with `scripts/migrate-encryption-key.sh`, or unlink and relink Discogs and set
-> up two-factor sign-in again. Production (`docker-compose.prod.yml`) is unchanged: it reads both from `secrets/`.
+> could forge a login. `just deploy` (or `just app-secrets`) now writes `JWT_SECRET_KEY` and `ENCRYPTION_MASTER_KEY` to
+> `.env` when they are missing or empty, and never replaces a usable value. Replacing the old published signing secret
+> signs everyone out. This change ships together with the catalog-api release after v0.21.0, so upgrade in one step
+> (`just env-init`, then `just deploy`): catalog-api v0.21.0 and earlier fail on a Discogs token stored in clear as soon as
+> a key is set (`decrypt_oauth_token` raises), so an install that already linked Discogs must not get the key on the old
+> API. The release after v0.21.0 encrypts the stored Discogs credentials the first time it starts with the key and
+> keeps working with them; from then on they cannot be read without that key, so **back the key up with `.env`**.
+> If you once added the placeholder `your-master-key-here` by hand, catalog-api v0.21.0 and earlier accepted it and may
+> have stored data under it: re-encrypt first with `scripts/migrate-encryption-key.sh`, or unlink and relink Discogs and
+> set up two-factor sign-in again. A bad value exported in your shell, or an `ENCRYPTION_MASTER_KEY` that is set but is
+> not a key, stops `just deploy` with a message naming the setting; it is never overwritten. Production
+> (`docker-compose.prod.yml`) is unchanged: it reads both from `secrets/`.
 
 To move to newly reviewed image digests, pull this repository, refresh `.env` and redeploy:
 
