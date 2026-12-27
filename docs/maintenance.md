@@ -1566,7 +1566,7 @@ never cover entity tables. Delete-reconciliation then removed exactly 2,585 + 95
 
 **Change.** The change was made at deployment `ae584ec`, with the musicbrainz-sql-loader image
 `sha256:aadae1176b8137ad638cb9e5fc97a99919b46df5c6bfe5c9112fe7904bf08bd1` and no MusicBrainz reload running. In
-`/opt/groovemap/.env`, `RELOAD_MODE` was unset beforehand, so the loader ran in its default, shadow. Two lines were
+`<install-dir>/.env`, `RELOAD_MODE` was unset beforehand, so the loader ran in its default, shadow. Two lines were
 appended:
 
 ```text

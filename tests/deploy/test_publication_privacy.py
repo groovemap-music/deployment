@@ -26,6 +26,9 @@ GIT = shutil.which("git") or "git"
 # the publication-hygiene script follows). Add any other real domain or address of an environment here.
 OWNER_DOMAINS = ("w8k" + "." + "us",)
 OWNER_ADDRESSES = (".".join(("192", "168", "20", "20")),)
+# The operator's account name and install path, likewise. Docs say `<admin-user>` and `<install-dir>`.
+OWNER_ACCOUNTS = ("dat" + "um",)
+OWNER_PATHS = ("/opt/" + "groove" + "map",)
 
 # RFC 1918. Loopback, 0.0.0.0 and the RFC 5737 documentation ranges are fine anywhere.
 PRIVATE_NETWORKS = tuple(ipaddress.IPv4Network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
@@ -59,12 +62,18 @@ def _text(path: Path) -> str | None:
 
 
 def owner_value_findings(name: str, text: str) -> list[str]:
-    """Where a file names an owner domain (or a host under it), an owner address, or a private address outside the examples."""
+    """Where a file names an owner domain (or a host under it), an owner address, the operator account or install path, or a private address outside the examples."""
     findings: list[str] = []
     lowered = text.casefold()
     for domain in OWNER_DOMAINS:
         if re.search(rf"(?<![\w-]){re.escape(domain)}(?![\w-])", lowered):
             findings.append(f"{name}: names an owner domain")
+    for account in OWNER_ACCOUNTS:
+        if re.search(rf"(?<![\w-]){re.escape(account)}(?![\w-])", lowered):
+            findings.append(f"{name}: names the operator account")
+    for owner_path in OWNER_PATHS:
+        if re.search(rf"{re.escape(owner_path)}(?![\w-])", lowered):
+            findings.append(f"{name}: names the operator install path")
     for match in IPV4.finditer(text):
         try:
             network = ipaddress.IPv4Network(match.group(0), strict=False)
@@ -85,7 +94,7 @@ def test_no_tracked_file_names_the_owners_domain_or_lan_address() -> None:
         text = _text(path)
         if text is not None:
             findings += owner_value_findings(str(path.relative_to(ROOT)), text)
-    assert not findings, "\n".join(["use example values (example.net and 192.168.1.0/24) for these:", *findings])
+    assert not findings, "\n".join(["use example values (example.net, 192.168.1.0/24, <admin-user>, <install-dir>) for these:", *findings])
 
 
 @pytest.mark.parametrize(
@@ -98,8 +107,24 @@ def test_no_tracked_file_names_the_owners_domain_or_lan_address() -> None:
         "the NAS at " + _ip(192, 168, 7, 4),
         "host " + _ip(10, 20, 30, 40) + " on the LAN",
         "LAN " + _ip(192, 168, 7, 0) + "/24",
+        "Run everything as `" + OWNER_ACCOUNTS[0] + "` in the checkout",
+        "psql -U " + OWNER_ACCOUNTS[0].upper(),
+        "Not touched: `" + OWNER_PATHS[0] + "`",
+        OWNER_PATHS[0] + "/.env",
     ],
-    ids=["hostname", "env-uppercase", "apex-url", "owner-address", "other-lan", "other-ten", "other-subnet"],
+    ids=[
+        "hostname",
+        "env-uppercase",
+        "apex-url",
+        "owner-address",
+        "other-lan",
+        "other-ten",
+        "other-subnet",
+        "account",
+        "account-upper",
+        "path",
+        "path-env",
+    ],
 )
 def test_the_check_catches_what_the_review_found(text: str) -> None:
     assert owner_value_findings("doc.md", text)
@@ -113,8 +138,9 @@ def test_the_check_catches_what_the_review_found(text: str) -> None:
         "DATA_BIND_ADDRESS=10.0.0.5 and 127.0.0.1 and 0.0.0.0",
         "image 1.2.3.4-alpine, version 0.166.0, 8.8.8.8, docs 192.0.2.7, build 10.20.30.40.1",
         "not-w8k.usable.example",
+        "Run as `<admin-user>` in `<install-dir>`, or in " + OWNER_PATHS[0] + "-notes",
     ],
-    ids=["example-values", "docker-subnet", "example-ten-loopback-any", "versions-and-public", "lookalike"],
+    ids=["example-values", "docker-subnet", "example-ten-loopback-any", "versions-and-public", "lookalike", "placeholders"],
 )
 def test_the_check_accepts_example_values(text: str) -> None:
     assert owner_value_findings("doc.md", text) == []

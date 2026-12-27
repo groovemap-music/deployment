@@ -9,7 +9,7 @@ merge, and it gives a clean baseline on final code.
 commands below need a person on lux: no agent deletes on a host. It has been rehearsed on a
 disposable stack ([Rehearsal](#rehearsal)).
 
-Run everything as `datum` in `/opt/groovemap`, **inside `tmux`**: a dropped session must not take a
+Run everything as the operator account in the install directory (`<install-dir>`), **inside `tmux`**: a dropped session must not take a
 stage with it. Lux sets `COMPOSE_FILE` in `.env`, so write no `-f` list. Each stage below is `just catalog-reset <stage>` (`scripts/catalog_reset.py`). Without
 `--apply` a stage prints what it would do and changes nothing, so read that output first.
 
@@ -33,7 +33,7 @@ neighbour's own legitimate change or a server restart stops the run until you ha
 | Valkey | Every key but session revocations | `UNLINK` by key name in the dedicated instance. Never `FLUSHALL` or `FLUSHDB` | Keys under `revoked:jti:`, `password_changed:` and `legacy-keys:` |
 | Extraction state | Nothing is deleted | The forced run replaces `.extraction_status_<version>.json` in `groovemap_discogs_data` | The dumps and `.discogs_metadata.json`, which is what prevents a re-download |
 
-Not touched: `/opt/groovemap`, `.env`, the override, `secrets/`, the `groovemap-ops` project and its
+Not touched: `<install-dir>`, `.env`, the override, `secrets/`, the `groovemap-ops` project and its
 volumes, every backup, the shared monitoring and `groovemap_musicbrainz_data`. The Compose volumes
 are named by exact name only. Never select by a `groovemap_` prefix:
 `groovemap_grafana_provision_state` belongs to `groovemap-ops`.
@@ -242,8 +242,13 @@ the only copy that survives `finish`.
 
 ```bash
 umask 077; W="$HOME/gm-catalog-reset-$(date -u +%Y%m%d)"; mkdir -m 0700 "$W"
+export CATALOG_RESET_ADMIN_USER=<admin-user>
 just catalog-reset preflight --state-dir "$W" --rehearsal-report <path to REPORT.json>
 ```
+
+`CATALOG_RESET_ADMIN_USER` is the superuser role on the shared PostgreSQL server (the `psql -U` role). The tool has no
+default and exits 2 without it, so export it again in every new shell or `tmux` window, or pass `--admin-user <admin-user>`
+to each command instead.
 
 Write `$W` down: the run takes days, and later stages and rollback need it in a new shell. `stop`
 refuses without a pre-flight from the last 6 hours in that directory, and the pre-flight also records
@@ -251,7 +256,7 @@ what each service is running, which is rollback's record of the old pins.
 
 
 Read-only, with the stack still up. It checks the window, the admin session (`docker exec postgres
-psql -U datum`), that the running stack really is connected to that server, that `groovemap` is owned
+psql -U <admin-user>`), that the running stack really is connected to that server, that `groovemap` is owned
 by `groovemap` and no retained copy exists, no dump is running, the reviewed digests, the
 [release floor](#before-the-day), the tableinator cap, a rehearsal report for this commit and these
 images, the [empty tables](#what-is-kept), the
@@ -542,9 +547,11 @@ It changes nothing in the stores until it has checked the old pins and the retai
    ```
 
 2. Run it. It refuses if the pins are not what the stack ran at pre-flight, since a new image on the
-   old schema is what the release order forbids:
+   old schema is what the release order forbids. From a fresh shell, set the admin role again first
+   (or pass `--admin-user <admin-user>`):
 
    ```bash
+   export CATALOG_RESET_ADMIN_USER=<admin-user>
    just catalog-reset rollback --state-dir "$W" --apply
    ```
 

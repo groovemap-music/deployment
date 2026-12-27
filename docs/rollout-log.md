@@ -213,7 +213,7 @@ has been run on lux by this repository.
   (step 5a). That is the only change to a service outside this repository's four image pins, and it
   is applied by hand: do not run the homelab playbook.
 
-**Commands.** Run them as `datum` in `/opt/groovemap`. Lux sets `COMPOSE_FILE` in `.env` to
+**Commands.** Run them as the operator account in the install directory (`<install-dir>`). Lux sets `COMPOSE_FILE` in `.env` to
 `docker-compose.yml:docker-compose.prod.yml:docker-compose.external-postgres.yml:docker-compose.override.yml`
 (no shared-monitoring overlay), so use plain `docker compose` and write no `-f` list.
 `just discogs-import-status --prod -f docker-compose.override.yml` resolves to the same four files.
@@ -234,7 +234,7 @@ has been run on lux by this repository.
    Then move the checkout and `.env` without starting anything:
    `git fetch origin && git checkout --detach <merge commit>`, then `python3 scripts/env-init.py`.
    `env-init` rewrites only the `*_IMAGE` lines and starts nothing. It keeps the previous file as
-   `.env.<timestamp>.bak` in `/opt/groovemap`, with the same mode as `.env` (0600 on lux). Treat that
+   `.env.<timestamp>.bak` in `<install-dir>`, with the same mode as `.env` (0600 on lux). Treat that
    backup as a secret-bearing file: leave it in place at 0600 until the window is verified (it holds
    the old pins, which are your rollback record), never copy or paste it, and then have the operator
    decide whether to keep or delete it. Confirm with `ls -l .env .env.*.bak`.
