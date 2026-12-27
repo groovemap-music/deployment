@@ -197,6 +197,25 @@ The following groups are interpolated by the executable stack:
 | `SMOKE_ERASURE_API_PORT`, `SMOKE_ERASURE_SUBNET` | Isolated erasure-smoke settings only |
 | `SMOKE_RELEASED_FIXTURE_RABBITMQ_PORT`, `SMOKE_RELEASED_FIXTURE_SUBNET` | Isolated released-fixture-smoke settings only |
 
+
+**Unset, never blank.** `NLQ_MODEL`, `REGISTRATION_ENABLED`, `DISCOGS_MAX_MALFORMED_RECORDS` and the three
+`MUSICBRAINZ_*` settings above are passed through as written, with no Compose default. A line such as
+`NLQ_MODEL=` in `.env`, or an empty shell variable, therefore reaches the container as an empty string, not as
+"unset". To use the image default, delete the line or comment it out. In the released images a blank value does
+this:
+
+| Setting | A blank value in the released image | Effect |
+| --- | --- | --- |
+| `NLQ_MODEL` | catalog-api v0.20.0 reads `getenv("NLQ_MODEL", default)`, so the model is `""`. With NLQ on, the startup model check calls the Anthropic SDK with an empty id, which raises before any request is sent | **The API does not start** (NLQ on). With NLQ off, nothing reads it |
+| `REGISTRATION_ENABLED` | Only `1`, `true`, `yes` or `on` enable it; blank is off | Sign-up stays closed, the same as unset |
+| `DISCOGS_MAX_MALFORMED_RECORDS` | discogs-ingestion v0.6.0 trims and parses a whole number; blank does not parse and falls back to `0` | The default, the strictest limit |
+| `MUSICBRAINZ_MAX_SKIPPED_LINES` | musicbrainz-ingestion v0.6.0 falls back to `0` for anything that does not parse | The default, the strictest limit |
+| `MUSICBRAINZ_MAX_RECORD_DROP_PERCENT` | Falls back to the default `10` for anything that does not parse (and caps a number at `100`) | The default |
+| `MUSICBRAINZ_ACCEPT_RECORD_COUNTS` | A blank (after trimming) is treated as unset | No version is accepted, the same as unset |
+
+So a blank never loosens a check; only `NLQ_MODEL` behaves differently from unset, and it fails loudly. A
+malformed number (`ten`, `-1`) falls back to the default the same way, so a typo does not raise a limit either.
+
 ### Loader seen-list modes
 
 The two SQL loaders decide whether a reload proves a row is still upstream with a mode variable. Compose

@@ -263,9 +263,12 @@ only a "proxy" container's address and catalog-api trusting only Explore's:
   until the proxy is listed, then the visitor's ([configuration](configuration.md#explore-behind-a-reverse-proxy)).
 
 **Rollout.** One whole-stack window on lux:
-[Lux upgrade: the 2026-12-26 release set](rollout-log.md#lux-upgrade-the-2026-12-26-release-set). Its rollback restores
-images and settings; the dumps the extractors delete, the schema's added columns and lists, password hashes upgraded
-at sign-in and the graph enrichers' one-time rewrites do not roll back.
+[Lux upgrade: the 2026-12-26 release set](rollout-log.md#lux-upgrade-the-2026-12-26-release-set). Its rollback moves
+only these twelve images back, to the `main` commit just before this promotion, which pins them with the same
+third-party images. It never goes back to a commit that pins `neo4j` `2026.10.2`: Neo4j does not support
+downgrades ([Upgrade and Migration Guide](https://neo4j.com/docs/upgrade-migration-guide/current/), *Downgrades*).
+The third-party images, the dumps the extractors delete, the schema's added columns and lists, password hashes
+upgraded at sign-in and the graph enrichers' one-time rewrites do not roll back.
 
 ### Promotion of the 2026-12-08 follow-up releases
 

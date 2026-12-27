@@ -383,7 +383,13 @@ Every GrooveMap image moves in this set; the full list of breaking changes and h
 - **With `RELOAD_MODE=seen`,** switch it to `shadow` for one full MusicBrainz reload after the upgrade and check
   the shadow lines before you go back to `seen` ([Loader seen-list modes](configuration.md#loader-seen-list-modes)).
 - **A rollback to the previous images** brings back neither deleted dumps nor the old password hashes: anyone
-  who signed in on the new API needs a password reset on the old one.
+  who signed in on the new API needs a password reset on the old one. Roll back only to a commit that pins the
+  same Neo4j, RabbitMQ and Valkey images you are running: `git diff <that commit> HEAD -- docker-compose.yml`
+  must show no changed `image:` line. Neo4j does not support downgrades
+  ([Upgrade and Migration Guide](https://neo4j.com/docs/upgrade-migration-guide/current/)), so a commit that pins
+  an older Neo4j needs a Neo4j backup taken before the upgrade, restored.
+- **Leave a setting you don't use out of `.env`, never blank.** An empty `NLQ_MODEL=` line stops the API when
+  NLQ is on ([Unset, never blank](configuration.md#effective-compose-inputs)).
 
 ### Grafana now runs as your user
 
