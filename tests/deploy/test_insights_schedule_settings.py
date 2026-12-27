@@ -1,10 +1,13 @@
 """Deploy-config tests for the analytics-engine v0.12.0 scheduler and probe settings.
 
-docker-compose.yml's insights service must pass INSIGHTS_SCHEDULE_START, INSIGHTS_COMPUTATIONS,
-INSIGHTS_RETRY_BACKOFF_S and INSIGHTS_DATABASE_PROBE_TIMEOUT_S from the operator's .env, and an
-unset or empty value must give exactly the engine's own default. The defaults below are copied
-from analytics-engine v0.12.0 (insights/config.py: parse_schedule_start, parse_computations;
-insights/insights.py: RETRY_BACKOFF_BASE_S, DATABASE_PROBE_TIMEOUT_S), not from this repo.
+docker-compose.yml's insights service must pass INSIGHTS_SCHEDULE_HOURS, INSIGHTS_SCHEDULE_START,
+INSIGHTS_COMPUTATIONS, INSIGHTS_RETRY_BACKOFF_S and INSIGHTS_DATABASE_PROBE_TIMEOUT_S from the
+operator's .env, and an unset or empty value must give exactly the engine's own default. The
+defaults below are copied from analytics-engine v0.12.0 (insights/config.py: parse_schedule_start,
+parse_computations; insights/insights.py: RETRY_BACKOFF_BASE_S, DATABASE_PROBE_TIMEOUT_S), not from
+this repo.
+SCHEDULE_HOURS is read with int() and the engine itself falls back to 24 on blank, zero, negative
+or non-integer input (config.py from_env).
 
 The engine reads the two numeric settings with float() and no blank guard, so an empty compose
 value would stop it at import: each one must keep its default in compose as well.
@@ -21,6 +24,8 @@ from tests.deploy.test_docker_compose_prod import _base_compose
 
 # (compose variable, the engine's default when unset or empty)
 ENGINE_DEFAULTS = {
+    # Hours between cycles; the engine's own fallback for a blank or invalid value is 24 too.
+    "INSIGHTS_SCHEDULE_HOURS": "24",
     # No start time: the first cycle runs shortly after startup.
     "INSIGHTS_SCHEDULE_START": "",
     # Blank means every computation (the engine's twelve), so an empty value is the default.
@@ -63,6 +68,7 @@ def test_unset_or_empty_gives_the_engine_default(name: str, supplied: str | None
 @pytest.mark.parametrize(
     ("name", "value"),
     [
+        ("INSIGHTS_SCHEDULE_HOURS", "6"),
         ("INSIGHTS_SCHEDULE_START", "03:00"),
         ("INSIGHTS_COMPUTATIONS", "release_rarity,genre_trends"),
         ("INSIGHTS_RETRY_BACKOFF_S", "120"),
@@ -73,5 +79,7 @@ def test_a_set_value_reaches_the_container_unchanged(name: str, value: str) -> N
     assert _interpolate(_insights_environment()[name], {name: value}) == value
 
 
-def test_the_existing_schedule_hours_setting_is_unchanged() -> None:
-    assert _insights_environment()["INSIGHTS_SCHEDULE_HOURS"] == "24"
+def test_schedule_hours_is_not_a_literal() -> None:
+    value = _insights_environment()["INSIGHTS_SCHEDULE_HOURS"]
+    assert value != "24", "INSIGHTS_SCHEDULE_HOURS must read from .env, not be hard-coded to 24"
+    assert _interpolate(value, {}) == "24"
