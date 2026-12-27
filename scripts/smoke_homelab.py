@@ -435,9 +435,11 @@ def check_secrets(directory: Path, uid: int) -> list[Finding]:
 # --- the Discogs fixture's completion events -------------------------------------------
 
 # The extractor writes one JSON object per log line, so its messages are JSON-escaped in the raw
-# text (`Finished files: {\"discogs_....xml.gz\"}`). The checks decode each line and match the
-# decoded `event` text instead; non-JSON lines (the banner, Compose's progress) are not events.
-FINISHED_FILES = re.compile(r"Finished files: \{([^{}]*)\}\s*$")
+# text. The checks decode each line and match the decoded `event` text instead; non-JSON lines
+# (the banner, Compose's progress) are not events. discogs-ingestion v0.6.0 (src/discogs/mod.rs,
+# describe_files) logs the finished files sorted and joined by ", ", or `none` for no file:
+# `All processing complete! Finished files: discogs_20000101_releases.xml.gz`.
+FINISHED_FILES = re.compile(r"All processing complete! Finished files: (.*?)\s*$")
 EXCHANGES_SENT = re.compile(r"Extraction complete message sent to all (\d+) exchanges \(version: ([^)]*)\)")
 
 
@@ -460,7 +462,7 @@ def fixture_completion(text: str, fixture_type: str, version: str = "20000101") 
     finished = [match for event in events if (match := FINISHED_FILES.search(event))]
     sent = [match for event in events if (match := EXCHANGES_SENT.search(event))]
     own_file = f"discogs_{version}_{fixture_type}.xml.gz"
-    files = re.findall(r'"([^"]*)"', finished[0].group(1)) if len(finished) == 1 else []
+    files = finished[0].group(1).split(", ") if len(finished) == 1 else []
     return [
         Finding(
             len(processing) == 1,
