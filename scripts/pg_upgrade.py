@@ -509,7 +509,7 @@ class Server:
 
     def stop(self) -> None:
         self.docker.out("stop", "--timeout", str(STOP_TIMEOUT_SECONDS), self.name, what=f"stopping {self.image.version}")
-        self.docker.run("rm", "--force", self.name)
+        self.docker.run("rm", "--force", "--volumes", self.name)
 
 
 # --- the stack -----------------------------------------------------------------------------
@@ -826,7 +826,7 @@ def cleanup(docker: Docker, current: Plan) -> None:
     """This run's throwaway containers and the scratch volume of 18 binaries; never a data volume."""
     for name in docker.lines("ps", "--all", "--filter", f"label={docker.label}", "--format", "{{.Names}}"):
         if name.startswith(f"{current.project}-pg-upgrade-"):
-            docker.run("rm", "--force", name)
+            docker.run("rm", "--force", "--volumes", name)
     docker.run("volume", "rm", "--force", bin_volume(current))
 
 

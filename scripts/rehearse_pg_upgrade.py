@@ -288,7 +288,7 @@ class Rehearsal:
             if findings:
                 raise RehearsalFailed("the restored copy differs:\n" + "\n".join(findings))
         finally:
-            _exec(["docker", "rm", "--force", name], capture_output=True)
+            _exec(["docker", "rm", "--force", "--volumes", name], capture_output=True)
         print("ok: the restored PostgreSQL 19 copy has the same row counts and probe", flush=True)
 
 
