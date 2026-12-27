@@ -27,7 +27,7 @@ GrooveMap is built as a microservices platform that processes large-scale music 
 | [`graph-explorer`](https://github.com/groovemap-music/graph-explorer) | `explore` | Browser graph exploration application | 8006 and 8007 (published) |
 | [`operations-console`](https://github.com/groovemap-music/operations-console) | `dashboard` | Runtime monitoring and administration | 8003 (published) |
 | [`analytics-engine`](https://github.com/groovemap-music/analytics-engine) | `insights` | Precomputed analytics and music trends | 8008 and 8009 (internal) |
-| [`mcp-server`](https://github.com/groovemap-music/mcp-server) | Not in this Compose stack | Expose catalog tools to AI assistants | stdio / streamable HTTP |
+| [`mcp-server`](https://github.com/groovemap-music/mcp-server) | Not in this Compose stack | Expose catalog tools to AI assistants | stdio / streamable HTTP (from v0.4.0, HTTP off loopback refuses to start without `MCP_HTTP_TOKEN` or `MCP_HTTP_TOKEN_FILE`, and clients send it as a bearer token) |
 
 ### MusicBrainz Enrichment Services
 

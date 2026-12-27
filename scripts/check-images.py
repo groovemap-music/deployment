@@ -75,36 +75,36 @@ IMAGE_OWNERS = {
 # anything else. `.env.example` and `config/validation.env` deliberately stay on
 # placeholder and syntax-only digests, so these are the only real digests in the tree.
 RELEASED_IMAGE_DIGESTS = {
-    "DATABASE_SCHEMA_IMAGE": "9d045eb387ad4e1cd93b161e50516196d05cb6192c0096ff207b00d237010d4a",  # database-schema v0.17.0  gitleaks:allow
-    "CATALOG_API_IMAGE": "5b743a0dfa1cec57176969d59bb8127b8649891b6d7c095a7ade45f13c58b13d",  # catalog-api v0.18.0  gitleaks:allow
-    "DISCOGS_INGESTION_IMAGE": "e3cbf5e017c33b66d78af1177a0d88235295f790875e0e0a4408f2c433baf8ba",  # discogs-ingestion v0.5.1  gitleaks:allow
-    "MUSICBRAINZ_INGESTION_IMAGE": "0ca9d5d5bae4bd7310c42098457c6f7200236794163e898cbe1fbfcd4315d87f",  # musicbrainz-ingestion v0.5.1  gitleaks:allow
-    "DISCOGS_GRAPH_ENRICHER_IMAGE": "93a875288c626d3dc5a528d324a17890b6fdd031c4014e8128a6d05ec78d8717",  # discogs-graph-enricher v0.10.1  gitleaks:allow
-    "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "2536e3c6e6f6dee6089935e0e243900b30c04de476626eb77777d0266a538c48",  # musicbrainz-graph-enricher v0.6.1  gitleaks:allow
-    "DISCOGS_SQL_LOADER_IMAGE": "9c43261e0741af2746187c8bf0c8da2f063d908f7ae56ac7ed3e357187bd9e35",  # discogs-sql-loader v0.7.1  gitleaks:allow
-    "MUSICBRAINZ_SQL_LOADER_IMAGE": "1cea6aa2d7745c7606bf97f638af52bc6e169b5a101300fa0132b6bdc4e49912",  # musicbrainz-sql-loader v0.9.1  gitleaks:allow
-    "OPERATIONS_CONSOLE_IMAGE": "05815a2a8b3aae2c27cb2080654c2e2a14472ce0546b387481d848ce082170d8",  # operations-console v0.5.1  gitleaks:allow
-    "GRAPH_EXPLORER_IMAGE": "8b2b7af7a0adbd2128750c9f99f9c8aecafffb4c449e1b3b134ba8dceb1ad55e",  # graph-explorer v0.9.2  gitleaks:allow
-    "ANALYTICS_ENGINE_IMAGE": "6fcc2fba77b20d9aaf55e318de6b14ec4940a380ec1bbd3638a6e42467b057fe",  # analytics-engine v0.11.1  gitleaks:allow
-    "POSTGRES_IMAGE": "254193c0b0eff66cce5c0327b8afd7427d7a20034c23238d581ba3009756bf72",  # postgres v19.0.2  gitleaks:allow
+    "DATABASE_SCHEMA_IMAGE": "0bb516c1f9f59982cde50588a33c51171f1c9044d70e8381b8582eb29d796b09",  # database-schema v0.19.0  gitleaks:allow
+    "CATALOG_API_IMAGE": "0e0d361f68dbb83bd8760278c6862a021e2e4e068138446d1da83a390ce177b5",  # catalog-api v0.20.0  gitleaks:allow
+    "DISCOGS_INGESTION_IMAGE": "3347dd33a6df67ebdaa62b99290196601edaf3be5c7864399bc6bfebbb2d58bb",  # discogs-ingestion v0.6.0  gitleaks:allow
+    "MUSICBRAINZ_INGESTION_IMAGE": "be2a1b5dd769a4b33d05edf919ad17c960f60b15c5d75009f5d82551ff5ac020",  # musicbrainz-ingestion v0.6.0  gitleaks:allow
+    "DISCOGS_GRAPH_ENRICHER_IMAGE": "070ef0637486d2d7a66dda5d85384236821bf24d46050a7cb0bdb5f15ddf43b7",  # discogs-graph-enricher v0.11.0  gitleaks:allow
+    "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "d1aee0854b99d6824ff96031e78767014d9eee0f6d0806c3cc8ce582513648ff",  # musicbrainz-graph-enricher v0.7.0  gitleaks:allow
+    "DISCOGS_SQL_LOADER_IMAGE": "ce873d2da212a7541b9c3a8227da2dfb01d94a41571812fa81727627610d5fa6",  # discogs-sql-loader v0.8.0  gitleaks:allow
+    "MUSICBRAINZ_SQL_LOADER_IMAGE": "4db26861897d7361d5e3d1476fe47198429069dcb0cceeea0a28ea725ee2e0fd",  # musicbrainz-sql-loader v0.10.0  gitleaks:allow
+    "OPERATIONS_CONSOLE_IMAGE": "ab0f03bf7ddee59fe7a3cd99a992e045f4c84c2efc403b9d3f67c84f6b397955",  # operations-console v0.6.0  gitleaks:allow
+    "GRAPH_EXPLORER_IMAGE": "b8be90004f3d4297ab16c72a0d52fd28694b98ee633fe508d980fecdea623800",  # graph-explorer v0.10.0  gitleaks:allow
+    "ANALYTICS_ENGINE_IMAGE": "2aef7552ed1f3cdf51016d4e03c3031f9e022cb7ff3ae0ea9ca53f3180b78ecf",  # analytics-engine v0.12.0  gitleaks:allow
+    "POSTGRES_IMAGE": "58daa94571f78c5a787a5bf5be7f1e54f50b64637265ddfa5ee887d2236ab5d4",  # postgres v19.0.3  gitleaks:allow
 }
 
 # Image variable -> the release RELEASED_IMAGE_DIGESTS pins, as written in the comment beside each
 # digest (tests keep the two in step). The capability floors below are judged against these.
 RELEASED_IMAGE_VERSIONS = {
-    "DATABASE_SCHEMA_IMAGE": "0.17.0",
-    "CATALOG_API_IMAGE": "0.18.0",
-    "DISCOGS_INGESTION_IMAGE": "0.5.1",
-    "MUSICBRAINZ_INGESTION_IMAGE": "0.5.1",
-    "DISCOGS_GRAPH_ENRICHER_IMAGE": "0.10.1",
-    "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "0.6.1",
-    "DISCOGS_SQL_LOADER_IMAGE": "0.7.1",
-    "MUSICBRAINZ_SQL_LOADER_IMAGE": "0.9.1",
-    "OPERATIONS_CONSOLE_IMAGE": "0.5.1",
-    "GRAPH_EXPLORER_IMAGE": "0.9.2",
-    "ANALYTICS_ENGINE_IMAGE": "0.11.1",
+    "DATABASE_SCHEMA_IMAGE": "0.19.0",
+    "CATALOG_API_IMAGE": "0.20.0",
+    "DISCOGS_INGESTION_IMAGE": "0.6.0",
+    "MUSICBRAINZ_INGESTION_IMAGE": "0.6.0",
+    "DISCOGS_GRAPH_ENRICHER_IMAGE": "0.11.0",
+    "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "0.7.0",
+    "DISCOGS_SQL_LOADER_IMAGE": "0.8.0",
+    "MUSICBRAINZ_SQL_LOADER_IMAGE": "0.10.0",
+    "OPERATIONS_CONSOLE_IMAGE": "0.6.0",
+    "GRAPH_EXPLORER_IMAGE": "0.10.0",
+    "ANALYTICS_ENGINE_IMAGE": "0.12.0",
     # MAJOR.MINOR is the PostgreSQL release; the last number is groovemap-music/postgres's own revision.
-    "POSTGRES_IMAGE": "19.0.2",
+    "POSTGRES_IMAGE": "19.0.3",
 }
 
 # The platforms a release's index lists, as read from the index at promotion (see
@@ -176,6 +176,20 @@ PAIRED_IMAGE_FLOORS = (
     # catalog-api before v0.15.2 reads it for a works-list window of full days; v0.15.2
     # (gm-catalog-api-l7ek.3) reads identity_ledger_work_events instead. An older API would fail that route.
     ("DATABASE_SCHEMA_IMAGE", "0.16.0", "CATALOG_API_IMAGE", "0.15.2"),
+    # discogs-ingestion v0.6.0 and musicbrainz-ingestion v0.6.0 answer POST /trigger 401 without
+    # `Authorization: Bearer <TRIGGER_TOKEN>` (503 while none is set). catalog-api v0.20.0 is the first that
+    # sends EXTRACTOR_<SOURCE>_TRIGGER_TOKEN, so with an older API the console's extraction buttons fail.
+    ("DISCOGS_INGESTION_IMAGE", "0.6.0", "CATALOG_API_IMAGE", "0.20.0"),
+    ("MUSICBRAINZ_INGESTION_IMAGE", "0.6.0", "CATALOG_API_IMAGE", "0.20.0"),
+    # discogs-graph-enricher v0.11.0 exits at startup ("Neo4j schema incomplete") unless the ten uniqueness
+    # constraints its MERGEs rely on exist (contracts/neo4j-schema/v1/constraints.json). database-schema
+    # v0.4.0 is the first initializer that creates all ten (v0.2.0 and v0.3.0 create nine).
+    ("DISCOGS_GRAPH_ENRICHER_IMAGE", "0.11.0", "DATABASE_SCHEMA_IMAGE", "0.4.0"),
+    # No row for the 2026-12-25 dump_version guards: discogs-sql-loader v0.8.0 needs database-schema v0.18.0's
+    # dump_version columns and musicbrainz-sql-loader v0.10.0 needs v0.19.0's columns and MusicBrainz seen lists,
+    # but each probes at startup and, without them, logs that the guard (or the entity purge) is off and loads
+    # as before. analytics-engine v0.12.0 refuses to start without the insights tables (database-schema v0.5.0),
+    # which the 0.9.0/0.15.1 row above already requires.
 )
 
 # Overlay service -> the base service whose pinned image it must run, byte for byte: the external

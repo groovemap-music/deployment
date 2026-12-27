@@ -170,7 +170,11 @@ The following groups are interpolated by the executable stack:
 | --- | --- |
 | `DATABASE_SCHEMA_IMAGE`, `CATALOG_API_IMAGE`, `DISCOGS_INGESTION_IMAGE`, `MUSICBRAINZ_INGESTION_IMAGE`, `DISCOGS_GRAPH_ENRICHER_IMAGE`, `MUSICBRAINZ_GRAPH_ENRICHER_IMAGE`, `DISCOGS_SQL_LOADER_IMAGE`, `MUSICBRAINZ_SQL_LOADER_IMAGE`, `OPERATIONS_CONSOLE_IMAGE`, `GRAPH_EXPLORER_IMAGE`, `ANALYTICS_ENGINE_IMAGE` | Required immutable source-owned images |
 | `UID`, `GID` | Host identity stamped on internal-image containers |
-| `APP_BASE_URL`, `DB_PROFILING`, `INSIGHTS_INTERNAL_SECRET`, `NLQ_ENABLED`, `NLQ_API_KEY`, `NLQ_MODEL` | Optional base-stack application settings (`APP_BASE_URL` is required by the production overlay) |
+| `APP_BASE_URL`, `DB_PROFILING`, `INSIGHTS_INTERNAL_SECRET`, `NLQ_ENABLED`, `NLQ_API_KEY` | Optional base-stack application settings (`APP_BASE_URL` is required by the production overlay) |
+| `NLQ_MODEL` | The model catalog-api's natural-language queries use. Passed through from `.env` when set; unset leaves it unset, so catalog-api keeps its own default (`claude-sonnet-5-5` in v0.20.0). With NLQ on, catalog-api v0.19.0 and later refuse to start when the Anthropic API does not serve the model, so only set it to a current model id |
+| `REGISTRATION_ENABLED` | `true` opens self-service sign-up (`POST /api/auth/register`). Passed through from `.env` when set; unset leaves it unset, and catalog-api v0.19.0 and later then answer `403`. Create the first account with `catalog-admin-setup` ([admin guide](admin-guide.md)); since v0.19.0 every new password needs 12 characters and must not be a common one |
+| `DISCOGS_MAX_MALFORMED_RECORDS` | Malformed records a Discogs dump file may hold before `extractor-discogs` fails it (discogs-ingestion v0.6.0 and later). Unset keeps the image default, `0`. A raised limit accepts that many lost records per file, and each one becomes a deleted row downstream once the extraction completes. A value that is not a whole number silently means `0` |
+| `MUSICBRAINZ_MAX_SKIPPED_LINES`, `MUSICBRAINZ_MAX_RECORD_DROP_PERCENT`, `MUSICBRAINZ_ACCEPT_RECORD_COUNTS` | `extractor-musicbrainz` (musicbrainz-ingestion v0.6.0 and later) fails a dump file with more unparsable lines than the first (default `0`), and refuses to announce a version with an empty entity type or an entity count more than the second (default `10`) percent below the last announced one. If such a drop is genuine, set `MUSICBRAINZ_ACCEPT_RECORD_COUNTS` to the dump version the refusal names (for example `20260101-000001`), run the extraction, and remove the setting once that version is announced. All three are unset unless `.env` sets them, so the image defaults apply |
 | `DISCOGS_OAUTH_CALLBACK_URL`, `DISCOGS_USER_AGENT` | Optional Discogs OAuth settings for the API (see [JWT Configuration](#jwt-configuration)). Passed through from `.env` when set; unset leaves them unset, so catalog-api keeps its out-of-band flow and default User-Agent |
 | `GRAFANA_URL`, `TRACES_URL` | Browser-facing Grafana and traces base URLs for the operations console's deep links (default `http://localhost:3000`) |
 | `RABBITMQ_DLQ_MAX_LENGTH`, `RABBITMQ_DLQ_MAX_LENGTH_BYTES`, `RABBITMQ_DLQ_OVERFLOW` | Catalog dead-letter queue size-cap policy (defaults `50000`, `536870912`, `drop-head`); see [the admin guide](admin-guide.md#dlq-size-cap-policy) |
@@ -218,6 +222,12 @@ purge after switching back.
 
 This repository only passes the settings through. Switching a loader to `seen` is a reviewed change to that
 host's `.env`, made per loader.
+
+**musicbrainz-sql-loader v0.10.0 and later** also purge whole entities (artists, labels, release groups and
+releases) that a new dump no longer carries, using four new seen lists that `database-schema` v0.19.0 creates
+empty. A host that runs `RELOAD_MODE=seen` sets `shadow` for one full MusicBrainz reload after upgrading, checks
+that each `Seen-list shadow for musicbrainz.<kind>` line has `matches = true` and a `seen_purge` it expects, and
+only then sets `seen` again.
 
 ### Host ports and bind addresses
 
@@ -1308,7 +1318,13 @@ POSTGRES_DATABASE="groovemap"
 LOG_LEVEL=INFO
 ```
 
-**Notes**: Schema-init is a one-shot initializer — it exits 0 on success and 1 on failure. It has no health check port. In Docker Compose, all dependent services use `condition: service_completed_successfully`. Re-running on an already-initialized database is a no-op (all DDL uses `IF NOT EXISTS`).
+**Notes**: database-schema v0.18.0 and later refuse to start (exit 2) without `POSTGRES_HOST` and `NEO4J_HOST`, or
+with the built-in `groovemap` password for either store unless `GROOVEMAP_ALLOW_DEFAULT_PASSWORDS=1`. The
+development compose file sets that flag, because its stores use the built-in passwords; the production overlay
+removes it, so production always reads the passwords from `secrets/`. Since v0.18.0 an exit 0 also means every
+declared column matches the catalog: a column changed by hand is logged as `Schema drift` and the init exits 1.
+
+Schema-init is a one-shot initializer — it exits 0 on success and 1 on failure. It has no health check port. In Docker Compose, all dependent services use `condition: service_completed_successfully`. Re-running on an already-initialized database is a no-op (all DDL uses `IF NOT EXISTS`).
 
 ### Extractor
 
@@ -1435,8 +1451,13 @@ Compose also passes two settings from `.env`. An unset or empty value gives the 
 | `EXPLORE_PUBLIC_URL` | `PUBLIC_URL` | `https://groovemap.music` | Public origin written into the page's link-preview tags (`og:url`, `og:image`). Set it to your own `https://` address, with no trailing path, or shared links preview as groovemap.music. |
 
 The `EXPLORE_` prefix keeps the first one apart from catalog-api's own `FORWARDED_ALLOW_IPS`, which
-this compose file does not take from `.env`. These two settings need a Graph Explorer image newer
-than v0.9.2; older images ignore them.
+this compose file does not take from `.env`. These two settings need Graph Explorer v0.10.0 or later;
+older images ignore them.
+
+Graph Explorer v0.10.0 also no longer serves `/docs`, `/redoc` or `/openapi.json`; its `/api` proxy forwards
+only the operations in its promoted catalog-api contract (anything else is `404`, so call catalog-api directly
+for other routes) and answers `413` to a body over 1 MiB; and every response carries a
+`Content-Security-Policy` with `X-Frame-Options: DENY`, so it cannot be framed by another site.
 
 Published health endpoint: <http://localhost:8007/health>.
 
@@ -1450,8 +1471,11 @@ one client. Once the proxy is listed, Explore reads `X-Forwarded-For` from the r
 first address that is not listed as the visitor. The proxy must append the address it saw (Traefik,
 Caddy and nginx's `$proxy_add_x_forwarded_for` do) and set `X-Forwarded-Proto`.
 
-Which address Explore sees depends on where the proxy runs. Check it rather than guess: send one
-request through the proxy and read `docker compose logs explore`, or run
+Which address Explore sees depends on where the proxy runs. Check it rather than guess: before you list
+the proxy, send one request through it and read `docker compose logs explore`, whose access line starts
+with the peer address (for example `INFO:     172.20.0.30:56972 - "GET /api/auth/me HTTP/1.1" 401`).
+Once the proxy is listed, the same line shows the visitor's address instead, which is how to confirm the
+setting took. Or run
 `docker network inspect <network> -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}'` for the gateway.
 
 | The proxy runs | Explore sees | Set `EXPLORE_FORWARDED_ALLOW_IPS` to |
@@ -1556,7 +1580,13 @@ The TLS endpoint in front of the production console must:
 
 - pass `Cookie` and `Set-Cookie` unchanged (no `SESSION_COOKIE_SECURE` is needed behind it);
 - pass `X-GrooveMap-Console`, `Sec-Fetch-Site`, `Origin` and `Authorization`;
-- keep the browser's `Host` header;
+- keep the browser's `Host` header, unchanged. From operations-console v0.6.0 the live feed (`/ws`) refuses
+  a handshake whose `Origin` host and port differ from `Host` (close code 1008, logged as a refused origin);
+  it does not read `X-Forwarded-Host`. In nginx set `proxy_set_header Host $http_host;` (nginx's default sends
+  the upstream name); in Traefik and Caddy leave Host rewriting off;
+- not frame the console, inject scripts into its pages, or replace its security headers with weaker ones:
+  v0.6.0 sends a strict `Content-Security-Policy` (`default-src 'self'`, `frame-ancestors 'none'`) and
+  `X-Frame-Options: DENY` on every response;
 - serve the console at the root of its own host name (no path prefix);
 - forward `/ws` with `Upgrade` (WebSocket);
 - not log `/ws` query strings or `Cookie`/`Set-Cookie` headers.

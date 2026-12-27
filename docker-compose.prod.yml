@@ -399,6 +399,8 @@ services:
   schema-init:
     environment:
       <<: *otel-prod-env
+      # Production passwords come from secrets/; never accept database-schema's built-in default here.
+      GROOVEMAP_ALLOW_DEFAULT_PASSWORDS: !reset null
       NEO4J_PASSWORD: !reset null
       NEO4J_PASSWORD_FILE: /run/secrets/neo4j_password
       POSTGRES_PASSWORD: !reset null

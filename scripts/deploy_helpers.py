@@ -1385,7 +1385,7 @@ def _mismatch(data_major: str, image_major: str, where: str, mode: str) -> Findi
         )
     else:
         way_out = (
-            f"Follow {POSTGRES_UPGRADE_DOCS}: `just pg-upgrade cutover{dev}` selects the PostgreSQL 19 copy with the v19.0.2 image, "
+            f"Follow {POSTGRES_UPGRADE_DOCS}: `just pg-upgrade cutover{dev}` selects the PostgreSQL 19 copy with the v19.0.3 image, "
             f"`just pg-upgrade rollback{dev}` the PostgreSQL 18 volume with v18.6.1. Both set POSTGRES_DATA_VOLUME and POSTGRES_IMAGE."
         )
     return Finding(

@@ -48,8 +48,8 @@ EXPLORE_PUBLIC_URL=https://groovemap.example.com   # same origin as APP_BASE_URL
   ([override.md](override.md#subnet)).
 
 The proxy must append the address it saw to `X-Forwarded-For` and set `X-Forwarded-Proto`
-(Traefik and Caddy do; nginx needs the `proxy_set_header` lines shown below). Needs a Graph Explorer
-image newer than v0.9.2. See
+(Traefik and Caddy do; nginx needs the `proxy_set_header` lines shown below). Needs Graph Explorer
+v0.10.0 or later. See
 [configuration](../../../docs/configuration.md#explore-behind-a-reverse-proxy).
 
 ### The console's requirements
@@ -62,7 +62,11 @@ with no proxy (see [configuration](../../../docs/configuration.md#console-sessio
 
 - pass `Cookie` and `Set-Cookie` unchanged;
 - pass `X-GrooveMap-Console`, `Sec-Fetch-Site`, `Origin` and `Authorization`;
-- keep the browser's `Host` header;
+- keep the browser's `Host` header, port included. operations-console v0.6.0 and later refuse the live
+  feed (`/ws`, close code 1008) when the `Origin` host and port differ from `Host`, and never read
+  `X-Forwarded-Host`. In nginx that is `$http_host`, not `$host`, which drops a non-default port;
+- not frame the console, inject scripts into it, or replace its `Content-Security-Policy` and
+  `X-Frame-Options: DENY` with weaker headers;
 - serve the console at the root of its own host name, with no path prefix;
 - forward `/ws` with `Upgrade` (WebSocket);
 - not log `/ws` query strings or the `Cookie` and `Set-Cookie` headers.
@@ -149,7 +153,7 @@ server {
 
     location / {
         proxy_pass http://127.0.0.1:8003;
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }
@@ -159,7 +163,7 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
+        proxy_set_header Host $http_host;
         proxy_read_timeout 1h;
         access_log off;            # the default log format records query strings
     }
@@ -190,7 +194,7 @@ NPM runs in Docker. Join GrooveMap's web services to NPM's network with
       proxy_http_version 1.1;
       proxy_set_header Upgrade $http_upgrade;
       proxy_set_header Connection "upgrade";
-      proxy_set_header Host $host;
+      proxy_set_header Host $http_host;
       access_log off;
   }
   ```

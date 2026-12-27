@@ -108,7 +108,7 @@ MusicBrainz, or vice versa, unless an independent incident calls for both.
 
 The tables in this section are the per-source cutover records and keep the versions they were written for.
 The current reviewed index digests are in `scripts/check-images.py`, and the latest promotion record is
-[the 2026-12-07 release set](#promotion-of-the-2026-12-07-release-set).
+[the 2026-12-26 release set](#promotion-of-the-2026-12-26-release-set).
 
 Reviewed per-source producer images (Discogs `v0.4.0`, MusicBrainz `v0.3.0`):
 
@@ -160,15 +160,123 @@ These are records of what was published, not an instruction to deploy. Verify a
 digest against the registry before promoting it, and re-resolve it for any
 platform other than the one the release workflow published.
 
+### Promotion of the 2026-12-26 release set
+
+Twelve releases, tagged 2026-12-25 and 2026-12-26, so every pin moves. Each digest is the index digest of
+the released tag on GHCR, re-verified on 2026-12-26 as the sha256 of the raw index (`docker buildx imagetools inspect
+--raw ghcr.io/groovemap-music/<image>:<tag> | shasum -a 256`). Every index lists `linux/amd64` and `linux/arm64`
+(`scripts/check-images.py --index-platforms`), and on both platforms `org.opencontainers.image.version` equals the tag
+and `org.opencontainers.image.revision` equals the source revision below, which is the commit the tag points to in
+each source repository. Every image runs as `1000:1000` except `postgres`, which sets no image user (the official entrypoint
+switches to `postgres`), as `v19.0.2` did. **Not deployed yet**: the lux plan is
+[Lux upgrade: the 2026-12-26 release set](rollout-log.md#lux-upgrade-the-2026-12-26-release-set). Recording a digest
+is not an instruction to deploy it.
+
+| Image | Reviewed digest | Source revision | Rollback tag and digest |
+| --- | --- | --- | --- |
+| `database-schema:v0.19.0` | `sha256:0bb516c1f9f59982cde50588a33c51171f1c9044d70e8381b8582eb29d796b09` | `149f5d42e3bc554655f68c2ffc81f22742331d71` | `v0.17.0` — `sha256:9d045eb387ad4e1cd93b161e50516196d05cb6192c0096ff207b00d237010d4a` |
+| `catalog-api:v0.20.0` | `sha256:0e0d361f68dbb83bd8760278c6862a021e2e4e068138446d1da83a390ce177b5` | `d6b67e30613fa42ed1460c9670b27924e9f9b536` | `v0.18.0` — `sha256:5b743a0dfa1cec57176969d59bb8127b8649891b6d7c095a7ade45f13c58b13d` |
+| `discogs-ingestion:v0.6.0` | `sha256:3347dd33a6df67ebdaa62b99290196601edaf3be5c7864399bc6bfebbb2d58bb` | `0cb6cf261a2a8d999edc75d4b23cbf6a079aeae7` | `v0.5.1` — `sha256:e3cbf5e017c33b66d78af1177a0d88235295f790875e0e0a4408f2c433baf8ba` |
+| `musicbrainz-ingestion:v0.6.0` | `sha256:be2a1b5dd769a4b33d05edf919ad17c960f60b15c5d75009f5d82551ff5ac020` | `a6478194bf33420e49513b32ec6e610ff976f372` | `v0.5.1` — `sha256:0ca9d5d5bae4bd7310c42098457c6f7200236794163e898cbe1fbfcd4315d87f` |
+| `discogs-graph-enricher:v0.11.0` | `sha256:070ef0637486d2d7a66dda5d85384236821bf24d46050a7cb0bdb5f15ddf43b7` | `8eb16f4be349318007f1449ffb607a4146383afc` | `v0.10.1` — `sha256:93a875288c626d3dc5a528d324a17890b6fdd031c4014e8128a6d05ec78d8717` |
+| `musicbrainz-graph-enricher:v0.7.0` | `sha256:d1aee0854b99d6824ff96031e78767014d9eee0f6d0806c3cc8ce582513648ff` | `6389a75b9fc14c64116fc51b55f0ca4aa7b7bc40` | `v0.6.1` — `sha256:2536e3c6e6f6dee6089935e0e243900b30c04de476626eb77777d0266a538c48` |
+| `discogs-sql-loader:v0.8.0` | `sha256:ce873d2da212a7541b9c3a8227da2dfb01d94a41571812fa81727627610d5fa6` | `c3b4a39e10d02240e9af3d60a05c6cc2ba46eaae` | `v0.7.1` — `sha256:9c43261e0741af2746187c8bf0c8da2f063d908f7ae56ac7ed3e357187bd9e35` |
+| `musicbrainz-sql-loader:v0.10.0` | `sha256:4db26861897d7361d5e3d1476fe47198429069dcb0cceeea0a28ea725ee2e0fd` | `b64d7e34950fd7a65a0599a238fdc40d9300ca54` | `v0.9.1` — `sha256:1cea6aa2d7745c7606bf97f638af52bc6e169b5a101300fa0132b6bdc4e49912` |
+| `operations-console:v0.6.0` | `sha256:ab0f03bf7ddee59fe7a3cd99a992e045f4c84c2efc403b9d3f67c84f6b397955` | `86fe3038708b517ff6e8433934af5cab124da9b6` | `v0.5.1` — `sha256:05815a2a8b3aae2c27cb2080654c2e2a14472ce0546b387481d848ce082170d8` |
+| `graph-explorer:v0.10.0` | `sha256:b8be90004f3d4297ab16c72a0d52fd28694b98ee633fe508d980fecdea623800` | `f984ac6e3d8eb305f0b17bd8f8fcadfaf4e66526` | `v0.9.2` — `sha256:8b2b7af7a0adbd2128750c9f99f9c8aecafffb4c449e1b3b134ba8dceb1ad55e` |
+| `analytics-engine:v0.12.0` | `sha256:2aef7552ed1f3cdf51016d4e03c3031f9e022cb7ff3ae0ea9ca53f3180b78ecf` | `d0f3bfcdfe5809016d63fd344a0ed869f1cd72e0` | `v0.11.1` — `sha256:6fcc2fba77b20d9aaf55e318de6b14ec4940a380ec1bbd3638a6e42467b057fe` |
+| `postgres:v19.0.3` | `sha256:58daa94571f78c5a787a5bf5be7f1e54f50b64637265ddfa5ee887d2236ab5d4` | `e193b8f5be071f06c1788238f258567cbb28ba30` | `v19.0.2` — `sha256:254193c0b0eff66cce5c0327b8afd7427d7a20034c23238d581ba3009756bf72` |
+
+**Supersedes** every previous pin; the rollback targets above are the pins from
+[the 2026-12-07 release set](#promotion-of-the-2026-12-07-release-set),
+[the 2026-12-08 follow-up releases](#promotion-of-the-2026-12-08-follow-up-releases) and the earlier records they
+name. `mcp-server` `v0.4.0` (`sha256:d67c6e4a6002898cd03294df5b46e814d4659288de44d3e7e6a784ae02b93e02`, source
+`548ec61d7e7291eba6f40ba6f8c0750b08d9be7f`, verified the same way) is not pinned: this repository does not run it.
+
+**Every release in between was read.** Its CHANGELOG entry and release notes from the pinned version to the new
+one: `database-schema` `v0.18.0` and `v0.19.0`, `catalog-api` `v0.19.0` and `v0.20.0`, and the single new release of
+every other image. The breaking changes and how this deployment handles each:
+
+| Release | Breaking change | Handled |
+| --- | --- | --- |
+| `database-schema` `v0.18.0` | The initializer exits 2 without `POSTGRES_HOST` and `NEO4J_HOST`, and with the built-in `groovemap` passwords unless `GROOVEMAP_ALLOW_DEFAULT_PASSWORDS=1`. | **Compose.** The development `schema-init` sets the flag (its stores use the built-in passwords); the production overlay resets it, so production reads `secrets/` and never accepts a default. Both hosts are set. Refusal (exit 2) and success were reproduced with the released image. |
+| `database-schema` `v0.18.0` | Exit 0 now also means no declared column drifted; a column changed by hand is logged as `Schema drift` and the init exits 1, which holds every dependent service back. A clean apply records `public.database_schema_version`. | **Docs** ([configuration](configuration.md#schema-init), the lux plan's checks). Nothing in this repository alters columns. |
+| `database-schema` `v0.18.0` | A retired table (`queue_metrics`, `service_health_metrics`) that still holds rows is no longer dropped; the init exits 1 until `POSTGRES_ALLOW_RETIRED_DROP=true`. | **Not applicable.** `v0.16.1` and `v0.17.0` already dropped both tables, so an install on the previous pin has none. |
+| `database-schema` `v0.18.0`, `v0.19.0` | Nullable `dump_version` columns on the four Discogs and four MusicBrainz entity tables (a brief `ACCESS EXCLUSIVE` lock each, no rewrite) and four MusicBrainz `loader_seen` lists. Apply before the loaders that use them, with the loaders stopped. | **Compose and docs.** Every loader already waits for `schema-init` to complete; the lux plan stops the loaders first. |
+| `catalog-api` `v0.19.0` | `NLQ_MODEL` must be a model the Anthropic API serves, or the API refuses to start (with NLQ on). The old default model was retired. | **Compose.** `NLQ_MODEL` is now a bare key: unset keeps catalog-api's default, `claude-sonnet-5-5`. It used to default to the retired id. |
+| `catalog-api` `v0.19.0` | Self-service registration answers `403` unless `REGISTRATION_ENABLED=true`. | **Compose and docs.** Passed through as a bare key, so unset stays closed; an operator decision in the lux plan. Reproduced: `POST /api/auth/register` through Graph Explorer answered `403`. |
+| `catalog-api` `v0.19.0` | Anonymous uncached NLQ queries answer `401`; passwords need 12 characters; login throttling (Valkey); admin login and 2FA need the TOTP code, each accepted once; `POST /api/sync` needs a linked Discogs account; request size limits (`413`/`414`/`422`); per-user and global NLQ budgets; `503` on dependency outages. | **Docs only** (users and callers). The limits keep catalog-api's defaults; this repository sets none of `MAX_REQUEST_BODY_BYTES`, `MAX_REQUEST_TARGET_BYTES` or the NLQ budgets. The container health check treats `503` as unhealthy, which is correct. |
+| `catalog-api` `v0.20.0` | Sends the extractors' trigger tokens; deploy it with or before the ingestion `v0.6.0` releases. | **Compose** (gm-deployment-6gg0, already on `main`) and the new paired floors below. |
+| `discogs-ingestion` `v0.6.0`, `musicbrainz-ingestion` `v0.6.0` | `POST /trigger` needs `Authorization: Bearer <TRIGGER_TOKEN>`. | **Compose** (6gg0: `TRIGGER_TOKEN_FILE` from `secrets/*_trigger_token.txt`); `just secrets-bootstrap` creates the two files on an existing install. |
+| `discogs-ingestion` `v0.6.0` | Dumps older than the newest `DISCOGS_KEEP_VERSIONS` (default `2`) complete versions are deleted. | **Compose** (6gg0) and docs: copy any dump to keep before upgrading. |
+| `musicbrainz-ingestion` `v0.6.0` | Every version directory but the newest `MUSICBRAINZ_KEEP_VERSIONS` (default `1`) is deleted once a version is processed; a value below 1 or not a whole number silently means `1`. The volume needs room for `KEEP_VERSIONS + 1` dumps. | **Compose** (6gg0) and docs. |
+| both ingestion `v0.6.0` | One malformed record (Discogs) or unparsable line (MusicBrainz) now fails its file; MusicBrainz also refuses an empty entity type or a drop of more than 10 % until `MUSICBRAINZ_ACCEPT_RECORD_COUNTS` names that version. | **Compose and docs.** `DISCOGS_MAX_MALFORMED_RECORDS`, `MUSICBRAINZ_MAX_SKIPPED_LINES`, `MUSICBRAINZ_MAX_RECORD_DROP_PERCENT` and `MUSICBRAINZ_ACCEPT_RECORD_COUNTS` are passed through as bare keys, so the safe image defaults apply until an operator decides otherwise. |
+| both ingestion `v0.6.0` | The control server binds `HEALTH_BIND` (loopback by default) and CORS is gone. | **Not applicable.** Each image sets `HEALTH_BIND=0.0.0.0`, the health checks run inside the container, and this repository publishes neither port. |
+| `discogs-ingestion` `v0.6.0` | A published `CHECKSUM` is required; truncated or short dumps fail the run; the library crate is renamed. | **Not applicable** (nothing to configure; no code here links the crate). |
+| `musicbrainz-ingestion` `v0.6.0` | `GET /health` answers `503` after a failed run, so the container reads unhealthy until the next attempt. `MAX_WORKERS` is removed. | **Docs.** No service depends on the extractor's health; the lux plan says to alert, not restart. Compose never set `MAX_WORKERS`. |
+| `discogs-graph-enricher` `v0.11.0` | Exits at startup without the ten Neo4j key constraints. | **Compose and paired floor.** `graphinator` waits for `schema-init`, and `database-schema` `v0.4.0` and later create all ten. |
+| `discogs-graph-enricher` `v0.11.0` | `NEO4J_BATCH_MODE` takes only boolean tokens; a malformed or out-of-range numeric setting stops startup. | **Not applicable.** Compose sets `NEO4J_BATCH_MODE: "true"` and whole numbers above each minimum. |
+| `discogs-graph-enricher` `v0.11.0` | Removed Discogs records are marked `removed_from_discogs`, never deleted; readers must filter them. Artist and label edges a re-import no longer lists are deleted. | **Not applicable** here (no query in this repository reads the graph). The first start runs one full stats sweep with the new label-longevity rank (about 420 MB of transaction memory, within the overlay's `8G`). |
+| `musicbrainz-graph-enricher` `v0.7.0` | `/health` answers `503` until startup completes. On its first start it also splits every membership both catalogs hold, once, before it reports ready. | **Docs.** Nothing depends on `brainzgraphinator`'s health; the lux plan waits for its ready line. |
+| `musicbrainz-graph-enricher` `v0.7.0` | Default `service.name` becomes `musicbrainz-graph-enricher`. | **Not applicable.** Compose sets `OTEL_SERVICE_NAME: brainzgraphinator`, so dashboards keep matching. |
+| `musicbrainz-graph-enricher` `v0.7.0` | Zero refused for some numeric settings; unknown arguments exit 2; withdrawal removes MusicBrainz data a newer dump no longer asserts; ambiguous Discogs ids link neither entity; a shared membership is two edges; wheels no longer attached. | **Not applicable** (compose passes no arguments and no zero values) or reader-side. |
+| `musicbrainz-sql-loader` `v0.10.0` | Entity purges and the out-of-order guard need `database-schema` `v0.19.0`; without it the loader starts and runs as before. | **Not a paired floor** (it degrades instead of failing); the reviewed set pins `v0.19.0` anyway. |
+| `musicbrainz-sql-loader` `v0.10.0` | With `RELOAD_MODE=seen`, run one full reload in `shadow` first and check each `Seen-list shadow for musicbrainz.<kind>` line. | **Docs** ([Loader seen-list modes](configuration.md#loader-seen-list-modes)) and the lux plan, which runs `seen`. Compose's default is already `shadow`. |
+| `musicbrainz-sql-loader` `v0.10.0` | Unwritable messages and non-outage errors are dead-lettered at once; `/health` gains `retrying_messages`; unknown arguments exit 2. | **Not applicable** (compose passes no arguments) or monitoring-side. |
+| `discogs-sql-loader` `v0.8.0` | Hashless or wrongly typed records are dead-lettered; `/health` reports retry loops; shutdown is bounded by `SHUTDOWN_GRACE_S` (default 8 s). | **Not applicable.** Compose keeps Docker's 10 s stop grace, which the loader says is enough at the default. |
+| `operations-console` `v0.6.0` | The live feed refuses a WebSocket whose `Origin` differs from `Host`, so a proxy must forward `Host` unchanged; strict CSP and `X-Frame-Options: DENY`. | **Docs** ([configuration](configuration.md#console-session-cookie-and-https), the skill's proxy recipes, which now use nginx's `$http_host`). |
+| `operations-console` `v0.6.0` | `/api/services` and `/api/queues` change shape; unmeasured values are `null`; the service name becomes `operations-console`. | **Not applicable.** Nothing here reads those routes, and compose sets `OTEL_SERVICE_NAME: dashboard`. |
+| `graph-explorer` `v0.10.0` | Trusted proxies (`FORWARDED_ALLOW_IPS`) and `PUBLIC_URL`; `/docs`, `/redoc`, `/openapi.json` removed; the `/api` proxy forwards only contract routes; bodies over 1 MiB get `413`; CSP and frame headers. | **Compose** (gm-deployment-auyn) and docs. The visitor address was proven with the released images (below); `/docs` `404` and the `413` were reproduced. |
+| `analytics-engine` `v0.12.0` | Loopback bind outside the image; refuses to start without the insights schema; restarts no longer re-run every computation, so a rarity deployment sets `INSIGHTS_SCHEDULE_START`. | **Compose** (gm-deployment-97gt) and docs ([catalog reset](catalog-reset.md), corrected against the v0.12.0 scheduler). The image binds `0.0.0.0`, and `insights` waits for `schema-init`. |
+| `postgres` `v19.0.3` | None: the same PostgreSQL 19.0 on a new base build, so no `pg_upgrade`. | `just pg-upgrade` now targets `v19.0.3`. |
+| `mcp-server` `v0.4.0` | Streamable HTTP off loopback needs `MCP_HTTP_TOKEN`. | **Docs** ([architecture](architecture.md)); this repository does not run it. |
+
+**Paired floors.** Three rows are added to `PAIRED_IMAGE_FLOORS`, none relaxed:
+
+- `discogs-ingestion` `0.6.0` and `musicbrainz-ingestion` `0.6.0` each need `catalog-api` `0.20.0`: the extractors refuse
+  `POST /trigger` without the bearer token, and `v0.20.0` is the first catalog-api that sends it.
+- `discogs-graph-enricher` `0.11.0` needs `database-schema` `0.4.0`: the first initializer that creates all ten key
+  constraints the enricher checks at startup (`v0.2.0` and `v0.3.0` create nine).
+
+No row for `discogs-sql-loader` `v0.8.0` (`dump_version`, `database-schema` `v0.18.0`) or `musicbrainz-sql-loader`
+`v0.10.0` (`v0.19.0`): each probes at startup and runs as before without the schema, as the 2026-11-09 loaders did. No
+row for `analytics-engine` `v0.12.0`'s schema check either: the insights tables arrived in `database-schema` `v0.5.0`,
+which the existing `0.9.0`/`0.15.1` row already exceeds. Every existing row and the external-store and console-targets
+floors still hold. The paired-floor tests follow the new versions and gain tests for the new rows; the three tests
+that plant a broken row now plant `0.20.0`, still above the reviewed schema.
+
+**Compose changes in this promotion.** `schema-init`'s `GROOVEMAP_ALLOW_DEFAULT_PASSWORDS` (development only),
+`NLQ_MODEL` and `REGISTRATION_ENABLED` as bare keys on `api`, and the four extractor strictness settings above as bare
+keys. `scripts/check-compose.sh` renders each unset and set, and checks the production render drops the
+password flag.
+
+**Visitor address proven with the released images.** In a throwaway Compose project on its own network (no published
+ports, removed afterwards), `graph-explorer` `v0.10.0` in front of `catalog-api` `v0.20.0`, with Explore trusting
+only a "proxy" container's address and catalog-api trusting only Explore's:
+
+- the proxy sent `X-Forwarded-For: 198.51.100.66, 203.0.113.7` (a forged first entry, then the address it saw):
+  catalog-api logged `203.0.113.7`, and so did Explore;
+- a container Explore does not trust sent `X-Forwarded-For: 198.51.100.66` straight to Explore: both logged that
+  container's own address, so the forged header was ignored;
+- with Explore back on the compose default (`127.0.0.1`), the same proxy request was logged by Explore with the
+  proxy's own address, and catalog-api saw the proxy too. So `docker compose logs explore` shows the peer address
+  until the proxy is listed, then the visitor's ([configuration](configuration.md#explore-behind-a-reverse-proxy)).
+
+**Rollout.** One whole-stack window on lux:
+[Lux upgrade: the 2026-12-26 release set](rollout-log.md#lux-upgrade-the-2026-12-26-release-set). Its rollback restores
+images and settings; the dumps the extractors delete, the schema's added columns and lists, password hashes upgraded
+at sign-in and the graph enrichers' one-time rewrites do not roll back.
+
 ### Promotion of the 2026-12-08 follow-up releases
 
 Two releases, both tagged 2026-12-08. Each digest is the index digest of the released tag on GHCR, re-verified as the
 sha256 of the raw index (`docker buildx imagetools inspect --raw ghcr.io/groovemap-music/<image>:<tag> | shasum -a
 256`). Every index lists `linux/amd64` and `linux/arm64` (`scripts/check-images.py --index-platforms`), and on both
 platforms the image user is `1000:1000` and `org.opencontainers.image.version` equals the tag. Each release has a SLSA
-provenance v1 attestation on GitHub. **Not deployed yet**: the lux rollout is in
+provenance v1 attestation on GitHub. **Deployed to lux on 2026-12-09**; the rollout is recorded in
 [Lux upgrade: the 2026-12-08 follow-up releases](rollout-log.md#lux-upgrade-the-2026-12-08-follow-up-releases). Recording a
-digest is not an instruction to deploy it.
+digest is not an instruction to deploy it. Superseded by
+[the 2026-12-26 release set](#promotion-of-the-2026-12-26-release-set).
 
 | Image | Reviewed digest | Source revision | Rollback tag and digest |
 | --- | --- | --- | --- |

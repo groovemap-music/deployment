@@ -375,13 +375,16 @@ Upgrades bring new reviewed digests and Compose changes. The untracked override,
 
 1. Skim what changed (`git fetch && git log --oneline HEAD..@{u} -- docs/maintenance.md`) and
    follow any manual step that `docs/maintenance.md` names for the new release.
+   Moving to the 2026-12-26 release set, ask the user which old dumps to copy off the extractor
+   volumes first (the new extractors delete them), and walk them through
+   `docs/homelab.md#the-2026-12-26-release-set` before step 4.
 2. `git pull --ff-only`
 3. `just env-init` (no flag) upgrades the existing `.env` in place: only the `*_IMAGE` lines move
    to the new reviewed digests, template keys the file lacks are appended as new, and every
    other line (`APP_BASE_URL`, bind addresses, port remaps, `COMPOSE_PROFILES`, the Neo4j
    sizing) is kept byte for byte. It keeps `.env.<timestamp>.bak` and reports what changed.
    Don't pass `--force` on an upgrade: it regenerates from the template and drops those values.
-   The reviewed PostgreSQL image is v19.0.2. A bundled PostgreSQL that holds 18 data needs the
+   The reviewed PostgreSQL image is v19.0.3. A bundled PostgreSQL that holds 18 data needs the
    checkout's `docs/postgres-upgrade.md` first, with the user's approval: `just deploy` stops with
    exit 3 until then. Don't run `docker compose up` in that state, which has no such check.
 4. `just deploy --no-wait`. On a loaded deployment it only brings the stack up to date, and it
