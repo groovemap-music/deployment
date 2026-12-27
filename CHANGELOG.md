@@ -6,6 +6,13 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
 `git pull`, `just env-init`, `just deploy`. Report vulnerabilities as described in
 [SECURITY.md](SECURITY.md).
 
+## 2026-12-27
+
+- **Behind a reverse proxy, set `DASHBOARD_FORWARDED_ALLOW_IPS` too.** The operations console now takes it as its
+  `FORWARDED_ALLOW_IPS`, so admin sign-ins reach catalog-api with the visitor's address instead of the proxy's. Unset
+  means `127.0.0.1`, which trusts no proxy and changes nothing for a console that is not behind one. Never `*`.
+  See [Console behind a reverse proxy](docs/configuration.md#console-behind-a-reverse-proxy).
+
 ## 2026-12-26
 
 - **Every GrooveMap image moves to the 2026-12-26 release set.** Read

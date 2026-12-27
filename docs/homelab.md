@@ -384,7 +384,9 @@ Every GrooveMap image moves in this set; the full list of breaking changes and h
   `NLQ_MODEL` must not name the retired `claude-sonnet-4-20250514` (with NLQ on the API would not start; leave it
   unset); `REGISTRATION_ENABLED=true` only if strangers may sign up (it is closed otherwise); behind a reverse
   proxy, `EXPLORE_FORWARDED_ALLOW_IPS` and `EXPLORE_PUBLIC_URL`
-  ([Explore behind a reverse proxy](configuration.md#explore-behind-a-reverse-proxy)); and
+  ([Explore behind a reverse proxy](configuration.md#explore-behind-a-reverse-proxy)), and
+  `DASHBOARD_FORWARDED_ALLOW_IPS` for the console
+  ([Console behind a reverse proxy](configuration.md#console-behind-a-reverse-proxy)); and
   `INSIGHTS_SCHEDULE_START` if you run the rarity computation.
 - **Your proxy must keep the console's `Host` header unchanged**, or its live feed is refused
   ([the console's proxy requirements](configuration.md#console-session-cookie-and-https)).
