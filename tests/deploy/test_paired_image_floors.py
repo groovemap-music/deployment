@@ -29,6 +29,7 @@ CATALOG = "CATALOG_API_IMAGE"
 ANALYTICS = "ANALYTICS_ENGINE_IMAGE"
 DISCOGS_INGESTION = "DISCOGS_INGESTION_IMAGE"
 MB_INGESTION = "MUSICBRAINZ_INGESTION_IMAGE"
+MB_GRAPH_ENRICHER = "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE"
 GRAPH_ENRICHER = "DISCOGS_GRAPH_ENRICHER_IMAGE"
 CONSOLE = "OPERATIONS_CONSOLE_IMAGE"
 # Releases that predate the dump_version stamp, so a test that sets an old extractor does not also trip the
@@ -52,6 +53,7 @@ def test_both_loaders_are_tied_to_their_schema(policy: dict[str, Any]) -> None:
         (CATALOG, "0.21.0", GRAPH_ENRICHER, "0.11.1"),
         (GRAPH_ENRICHER, "0.11.2", DISCOGS_INGESTION, "0.6.0"),
         (LOADER, "0.8.1", DISCOGS_INGESTION, "0.6.0"),
+        (MB_GRAPH_ENRICHER, "0.8.0", MB_INGESTION, "0.4.0"),
     ]
 
 
@@ -251,6 +253,27 @@ def test_the_graph_enricher_is_refused_on_a_schema_without_its_key_constraints(p
     assert not [p for p in policy["paired_floor_problems"](on_0_4) if p.startswith(GRAPH_ENRICHER)]
     older_enricher = dict(versions, **{GRAPH_ENRICHER: "0.10.1"})
     assert not [p for p in policy["paired_floor_problems"](older_enricher) if p.startswith(GRAPH_ENRICHER)]
+
+
+def test_the_musicbrainz_enricher_is_refused_with_an_extractor_that_stamps_no_dump_version(policy: dict[str, Any]) -> None:
+    """The real declaration: musicbrainz-graph-enricher 0.8.0 dead-letters a record without `dump_version`, which
+    musicbrainz-ingestion stamps from 0.4.0, so the reviewed enricher is refused with 0.3.0 and accepted with 0.4.0."""
+    # An extractor this old also predates the trigger token, so move it with the API that sends none.
+    versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{MB_INGESTION: "0.3.0"})
+    assert policy["paired_floor_problems"](versions) == [
+        f"{MB_GRAPH_ENRICHER} 0.8.0 needs {MB_INGESTION} 0.4.0 or newer, and the reviewed set has 0.3.0",
+    ]
+    assert policy["paired_floor_problems"](dict(versions, **{MB_INGESTION: "0.4.0"})) == []
+    assert policy["paired_floor_problems"](dict(versions, **{MB_GRAPH_ENRICHER: "0.7.0"})) == []
+
+
+def test_the_musicbrainz_enricher_pair_is_enforced_by_check_images_itself(tmp_path: Path) -> None:
+    source = (ROOT / "scripts" / "check-images.py").read_text()
+    row = '("MUSICBRAINZ_GRAPH_ENRICHER_IMAGE", "0.8.0", "MUSICBRAINZ_INGESTION_IMAGE", "0.4.0")'
+    assert row in source
+    broken = source.replace(row, '("MUSICBRAINZ_GRAPH_ENRICHER_IMAGE", "0.8.0", "MUSICBRAINZ_INGESTION_IMAGE", "0.9.0")')
+    with pytest.raises(AssertionError, match=r"needs MUSICBRAINZ_INGESTION_IMAGE 0\.9\.0 or newer"):
+        _with({"__name__": "broken", "__file__": str(tmp_path / "scripts" / "check-images.py")}, broken)
 
 
 def test_the_ingestion_pair_is_enforced_by_check_images_itself(tmp_path: Path) -> None:

@@ -8,6 +8,15 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
 
 ## 2026-12-27
 
+- **`musicbrainz-graph-enricher` is `v0.8.0`: it no longer withdraws MusicBrainz data a dump still had.** `v0.7.0` swept at
+  the end of a dump even when a record had been dead-lettered for a reason other than a missing match key, and the record
+  lost its MusicBrainz properties and relationships. `v0.8.0` sweeps only a dump it applied in full. Upgrade between dumps with
+  the queues drained, and **never replay a dead letter that has no `dump_version`** (those that have one are safe). It needs
+  `musicbrainz-ingestion` `0.4.0` or newer, which `just check` now enforces, about 3 GB more free space in Neo4j (an estimate),
+  and passes three new settings: `MB_WITHDRAWAL`, `MB_WITHDRAWAL_MAX_SHARE` and `MB_WITHDRAWAL_SHARE_FLOOR`. Empty or unset
+  gives the defaults. `unhealthy` with `withdrawal_blocked` is a refused sweep, not a fault: restarting does not clear it and it is
+  no reason to roll back. While it lasts `just deploy` stops at `docker compose up --wait`. Read the
+  [promotion record](docs/maintenance.md#promotion-of-musicbrainz-graph-enricher-v080-2026-12-27) before you upgrade.
 - **`just catalog-reset` needs an explicit admin role.** `scripts/catalog_reset.py` no longer defaults to a real account:
   export `CATALOG_RESET_ADMIN_USER=<admin-user>` (the superuser role on the shared PostgreSQL server) or pass
   `--admin-user`, in every new shell. Without one it exits 2. The [runbook](docs/catalog-reset.md) sets it.
