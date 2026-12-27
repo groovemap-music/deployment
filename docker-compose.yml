@@ -1030,6 +1030,11 @@ services:
       NEO4J_HOST: neo4j
       NEO4J_PASSWORD: groovemap
       NEO4J_USERNAME: neo4j
+      # musicbrainz-graph-enricher v0.8.0 withdrawal settings, from .env. An invalid value stops
+      # startup (exit 2), so an empty one must not reach the image: compose supplies its defaults.
+      MB_WITHDRAWAL: "${MB_WITHDRAWAL:-true}"
+      MB_WITHDRAWAL_MAX_SHARE: "${MB_WITHDRAWAL_MAX_SHARE:-0.05}"
+      MB_WITHDRAWAL_SHARE_FLOOR: "${MB_WITHDRAWAL_SHARE_FLOOR:-100}"
       PYTHONUNBUFFERED: "1"
       QUEUE_CHECK_INTERVAL: "3600"
       RABBITMQ_HOST: rabbitmq

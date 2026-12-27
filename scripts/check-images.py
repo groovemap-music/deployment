@@ -80,7 +80,7 @@ RELEASED_IMAGE_DIGESTS = {
     "DISCOGS_INGESTION_IMAGE": "da7ff3d80e43064af20441bf597d7af88fd26aff46b9ec701fdf7c6a2412a19a",  # discogs-ingestion v0.6.1  gitleaks:allow
     "MUSICBRAINZ_INGESTION_IMAGE": "c8c4c3cdd09812174a4267f84315aa25a63dca7f209e1a4e8e5d54c76383a967",  # musicbrainz-ingestion v0.6.1  gitleaks:allow
     "DISCOGS_GRAPH_ENRICHER_IMAGE": "c04b27ff948d8a6c79fb740dc011286d054eb2c26c9a2c9a2ac279e5723e0e96",  # discogs-graph-enricher v0.11.2  gitleaks:allow
-    "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "d1aee0854b99d6824ff96031e78767014d9eee0f6d0806c3cc8ce582513648ff",  # musicbrainz-graph-enricher v0.7.0  gitleaks:allow
+    "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "1604e1a6d51debfb7b8b12745aa87dccb6c1ef246e6f0a9b5e4a9e868ab9c8d7",  # musicbrainz-graph-enricher v0.8.0  gitleaks:allow
     "DISCOGS_SQL_LOADER_IMAGE": "6e3c70874b3035b126ba38c5c1ce88bedeab9d680f7f2161fb172c4140aa76c4",  # discogs-sql-loader v0.8.1  gitleaks:allow
     "MUSICBRAINZ_SQL_LOADER_IMAGE": "4db26861897d7361d5e3d1476fe47198429069dcb0cceeea0a28ea725ee2e0fd",  # musicbrainz-sql-loader v0.10.0  gitleaks:allow
     "OPERATIONS_CONSOLE_IMAGE": "6267a23635da40fc6758108c13a573419f3c528aba4a9e82f135a3d67b10494b",  # operations-console v0.7.0  gitleaks:allow
@@ -97,7 +97,7 @@ RELEASED_IMAGE_VERSIONS = {
     "DISCOGS_INGESTION_IMAGE": "0.6.1",
     "MUSICBRAINZ_INGESTION_IMAGE": "0.6.1",
     "DISCOGS_GRAPH_ENRICHER_IMAGE": "0.11.2",
-    "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "0.7.0",
+    "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "0.8.0",
     "DISCOGS_SQL_LOADER_IMAGE": "0.8.1",
     "MUSICBRAINZ_SQL_LOADER_IMAGE": "0.10.0",
     "OPERATIONS_CONSOLE_IMAGE": "0.7.0",
@@ -201,6 +201,11 @@ PAIRED_IMAGE_FLOORS = (
     # discogs-sql-loader v0.8.1 dead-letters a record with no `dump_version` as `unversioned`, which vetoes that type's
     # purge until someone discards it. discogs-ingestion stamps one from v0.6.0; an older extractor fills the DLQ.
     ("DISCOGS_SQL_LOADER_IMAGE", "0.8.1", "DISCOGS_INGESTION_IMAGE", "0.6.0"),
+    # musicbrainz-graph-enricher v0.8.0 dead-letters a record without a usable `dump_version` as a ContractViolation and
+    # refuses that stream's withdrawal sweep (record_count_shortfall), and it needs `record_counts` on extraction_complete
+    # for all four streams. musicbrainz-ingestion stamps both from v0.4.0; an older extractor would leave the graph
+    # unswept and the service unhealthy.
+    ("MUSICBRAINZ_GRAPH_ENRICHER_IMAGE", "0.8.0", "MUSICBRAINZ_INGESTION_IMAGE", "0.4.0"),
     # No row for the 2026-12-25 dump_version guards: discogs-sql-loader v0.8.0 needs database-schema v0.18.0's
     # dump_version columns and musicbrainz-sql-loader v0.10.0 needs v0.19.0's columns and MusicBrainz seen lists,
     # but each probes at startup and, without them, logs that the guard (or the entity purge) is off and loads

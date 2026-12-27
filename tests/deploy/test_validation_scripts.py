@@ -130,27 +130,31 @@ def test_compose_checker_only_expands_supported_configurations(tmp_path: Path) -
     # `config --services` answers like Compose: the MusicBrainz path only appears with its profile.
     # `config --format json` renders an empty stack, which passes the override check.
     docker.write_text(
-        "#!/usr/bin/env bash\n"
-        'printf \'%s\\n\' "$*" >>"$DOCKER_LOG"\n'
-        'if [[ "$*" == *"--profile musicbrainz"* && "$*" == *"config --services"* ]]; then\n'
-        "  printf '%s\\n' extractor-musicbrainz brainzgraphinator brainztableinator\n"
-        "fi\n"
-        # check_discogs_oauth and check_release_passthrough render JSON with and without their variables in
-        # the environment: unset leaves each key null, set passes it through. The development render (no
-        # production overlay) carries schema-init's default-password flag, which the production one drops.
-        'if [[ "$*" == *"config --format json"* ]]; then\n'
-        '  if [[ -n "${DISCOGS_USER_AGENT:-}" ]]; then\n'
-        '    printf \'%s\\n\' \'{"services": {"api": {"environment": {"DISCOGS_OAUTH_CALLBACK_URL": "http://validation.invalid:8006/oauth-discogs-callback.html", "DISCOGS_USER_AGENT": "GrooveMap-validation/1.0"}}}}\'\n'
-        '  elif [[ -n "${NLQ_MODEL:-}" ]]; then\n'
-        '    printf \'{"services": {"api": {"environment": {\'\n'
-        '    for name in NLQ_MODEL REGISTRATION_ENABLED DISCOGS_MAX_MALFORMED_RECORDS MUSICBRAINZ_MAX_SKIPPED_LINES MUSICBRAINZ_MAX_RECORD_DROP_PERCENT; do printf \'"%s": "validation-%s", \' "$name" "$name"; done\n'
-        '    printf \'"MUSICBRAINZ_ACCEPT_RECORD_COUNTS": "validation-MUSICBRAINZ_ACCEPT_RECORD_COUNTS"}}}}\\n\'\n'
-        '  elif [[ "$*" != *"docker-compose.prod.yml"* ]]; then\n'
-        '    printf \'%s\\n\' \'{"services": {"schema-init": {"environment": {"GROOVEMAP_ALLOW_DEFAULT_PASSWORDS": "1"}}}}\'\n'
-        "  else\n"
-        '    printf \'%s\\n\' \'{"services": {"api": {"environment": {"DISCOGS_OAUTH_CALLBACK_URL": null, "DISCOGS_USER_AGENT": null, "NLQ_MODEL": null, "REGISTRATION_ENABLED": null, "DISCOGS_MAX_MALFORMED_RECORDS": null, "MUSICBRAINZ_MAX_SKIPPED_LINES": null, "MUSICBRAINZ_MAX_RECORD_DROP_PERCENT": null, "MUSICBRAINZ_ACCEPT_RECORD_COUNTS": null}}}}\'\n'
-        "  fi\n"
-        "fi\n"
+        r"""#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$DOCKER_LOG"
+if [[ "$*" == *"--profile musicbrainz"* && "$*" == *"config --services"* ]]; then
+  printf '%s\n' extractor-musicbrainz brainzgraphinator brainztableinator
+fi
+# check_discogs_oauth and check_release_passthrough render JSON with and without their variables in
+# the environment: unset leaves each key null, set passes it through. The development render (no
+# production overlay) carries schema-init's default-password flag, which the production one drops.
+# check_withdrawal_settings reads brainzgraphinator's three settings, which every render carries with
+# Compose's own ${NAME:-default} rule: the default when the variable is unset or empty.
+if [[ "$*" == *"config --format json"* ]]; then
+  bg="\"brainzgraphinator\": {\"environment\": {\"MB_WITHDRAWAL\": \"${MB_WITHDRAWAL:-true}\", \"MB_WITHDRAWAL_MAX_SHARE\": \"${MB_WITHDRAWAL_MAX_SHARE:-0.05}\", \"MB_WITHDRAWAL_SHARE_FLOOR\": \"${MB_WITHDRAWAL_SHARE_FLOOR:-100}\"}}, "
+  if [[ -n "${DISCOGS_USER_AGENT:-}" ]]; then
+    printf '{"services": {%s"api": {"environment": {"DISCOGS_OAUTH_CALLBACK_URL": "http://validation.invalid:8006/oauth-discogs-callback.html", "DISCOGS_USER_AGENT": "GrooveMap-validation/1.0"}}}}\n' "$bg"
+  elif [[ -n "${NLQ_MODEL:-}" ]]; then
+    printf '{"services": {%s"api": {"environment": {' "$bg"
+    for name in NLQ_MODEL REGISTRATION_ENABLED DISCOGS_MAX_MALFORMED_RECORDS MUSICBRAINZ_MAX_SKIPPED_LINES MUSICBRAINZ_MAX_RECORD_DROP_PERCENT; do printf '"%s": "validation-%s", ' "$name" "$name"; done
+    printf '"MUSICBRAINZ_ACCEPT_RECORD_COUNTS": "validation-MUSICBRAINZ_ACCEPT_RECORD_COUNTS"}}}}\n'
+  elif [[ "$*" != *"docker-compose.prod.yml"* ]]; then
+    printf '{"services": {%s"schema-init": {"environment": {"GROOVEMAP_ALLOW_DEFAULT_PASSWORDS": "1"}}}}\n' "$bg"
+  else
+    printf '{"services": {%s"api": {"environment": {"DISCOGS_OAUTH_CALLBACK_URL": null, "DISCOGS_USER_AGENT": null, "NLQ_MODEL": null, "REGISTRATION_ENABLED": null, "DISCOGS_MAX_MALFORMED_RECORDS": null, "MUSICBRAINZ_MAX_SKIPPED_LINES": null, "MUSICBRAINZ_MAX_RECORD_DROP_PERCENT": null, "MUSICBRAINZ_ACCEPT_RECORD_COUNTS": null}}}}\n' "$bg"
+  fi
+fi
+"""
     )
     docker.chmod(0o755)
 
@@ -173,6 +177,9 @@ def test_compose_checker_only_expands_supported_configurations(tmp_path: Path) -
         f"{validation} -f docker-compose.yml -f docker-compose.prod.yml config --format json",
         f"{validation} -f docker-compose.yml -f docker-compose.prod.yml config --format json",
         f"{validation} -f docker-compose.yml config --format json",
+        # check_withdrawal_settings: unset, empty, set on the development stack, then the same on production.
+        *[f"{validation} -f docker-compose.yml config --format json"] * 3,
+        *[f"{validation} -f docker-compose.yml -f docker-compose.prod.yml config --format json"] * 3,
         f"{validation} -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.cache-isolation.yml config --quiet",
         f"{validation} -f docker-compose.yml -f docker-compose.smoke.yml config --quiet",
         f"{validation} -f docker-compose.yml -f docker-compose.smoke.yml -f docker-compose.pg-upgrade-smoke.yml config --quiet",

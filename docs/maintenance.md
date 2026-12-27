@@ -160,6 +160,126 @@ These are records of what was published, not an instruction to deploy. Verify a
 digest against the registry before promoting it, and re-resolve it for any
 platform other than the one the release workflow published.
 
+### Promotion of musicbrainz-graph-enricher v0.8.0 (2026-12-27)
+
+`musicbrainz-graph-enricher` moves from `v0.7.0` to `v0.8.0` (`brainzgraphinator`) on top of
+[the 2026-12-26 release set](#promotion-of-the-2026-12-26-release-set). It fixes a data-loss bug in `v0.7.0`: see
+[Known issue fixed](#known-issue-fixed-by-v080-the-withdrawal-sweep-removed-data-the-dump-still-had). The digest is the
+multi-arch index, re-read from GHCR on 2026-12-27 as the sha256 of the raw index (`docker buildx imagetools inspect --raw
+ghcr.io/groovemap-music/musicbrainz-graph-enricher:v0.8.0 | shasum -a 256`), without pulling the image. The index lists
+`linux/amd64` and `linux/arm64`, and on both `org.opencontainers.image.version` is `v0.8.0` and
+`org.opencontainers.image.revision` is the source revision below, which is the commit the tag points to. The image runs as `1000:1000`.
+
+| Image | Reviewed digest | Source revision | Previous pin and rollback |
+| --- | --- | --- | --- |
+| `musicbrainz-graph-enricher:v0.8.0` | `sha256:1604e1a6d51debfb7b8b12745aa87dccb6c1ef246e6f0a9b5e4a9e868ab9c8d7` | `2b648a5c26e02ace08d956be0733ac6acf945391` | `v0.7.0` — `sha256:d1aee0854b99d6824ff96031e78767014d9eee0f6d0806c3cc8ce582513648ff` |
+
+**Every release in between was read** (`v0.8.0`; its notes cover the upgrade from `v0.7.0`). The breaking changes and how this
+deployment handles each:
+
+| Release | Breaking change | Handled |
+| --- | --- | --- |
+| `v0.8.0` | **The withdrawal sweep runs only for a dump the service applied in full.** Every dead letter is persisted per stream and refuses that stream's sweep until a clean newer dump; the signal's `record_counts` must match what was applied (a shortfall requeues up to 3 times, then refuses; none at all is refused); a sweep that would withdraw more than `MB_WITHDRAWAL_MAX_SHARE` of a stream's nodes or relationships, and more than `MB_WITHDRAWAL_SHARE_FLOOR` of them, is refused. A refusal withdraws nothing and reports `unhealthy` with the stream under `withdrawal_blocked`. | **Compose, docs and a paired floor.** The three settings are passed through (below). What `unhealthy` means and what to do is in [Reading `withdrawal_blocked`](#reading-withdrawal_blocked). |
+| `v0.8.0` | **Records without a usable `dump_version` are dead-lettered** (`ContractViolation`, absent, null or not `YYYYMMDD` or `YYYYMMDD-HHMMSS`) and block the stream's sweep. | **Paired floor** (new): needs `musicbrainz-ingestion` `0.4.0`, the first that stamps it on every builder. The reviewed `v0.6.1` does. |
+| `v0.8.0` | **No MusicBrainz relationship touches an ambiguous artist** (one Discogs id given to two MusicBrainz entities); new health counter `relationships_skipped_ambiguous`. | **Docs only** (reader-side). The edges return once a newer dump links the node. |
+| `v0.8.0` | **The startup split marks what it cannot attribute:** the plain `MEMBER_OF` edge it leaves carries `mb_created: true` until the Discogs enricher next writes either artist. | **Docs, and nothing to do for lux.** A graph `v0.7.0` already split has no marks. See [Order against `discogs-graph-enricher`](#order-against-discogs-graph-enricher). |
+| `v0.8.0` | **Neo4j schema rights and more store:** four uniqueness constraints created at startup (`CREATE CONSTRAINT ... IF NOT EXISTS`, database `neo4j`) and one ledger node per applied record; about 2.5 GB for a 10 million record dump, and the batched path writes about 9 % fewer records per second. | **Not applicable for rights:** the stack runs `neo4j:2026.11.0-community`, whose one user can create constraints (Enterprise needs the `architect` role; not tested on Enterprise). **Docs for the disk** ([below](#disk-and-speed)). |
+| `v0.8.0` | **New settings `MB_WITHDRAWAL`, `MB_WITHDRAWAL_MAX_SHARE`, `MB_WITHDRAWAL_SHARE_FLOOR`;** an invalid value of any stops startup with exit status 2. | **Compose.** `docker-compose.yml` passes `${MB_WITHDRAWAL:-true}`, `${MB_WITHDRAWAL_MAX_SHARE:-0.05}` and `${MB_WITHDRAWAL_SHARE_FLOOR:-100}`, the image's own defaults, so an unset **or empty** `.env` value gives the default and never reaches the image blank. `scripts/check-compose.sh` renders each unset, empty and set, on the development and production stacks. [Configuration](configuration.md#brainzgraphinator) documents them. |
+
+**Paired floor.** One row is added to `PAIRED_IMAGE_FLOORS`, none relaxed: `musicbrainz-graph-enricher` `0.8.0` needs
+`musicbrainz-ingestion` `0.4.0`. From `v0.4.0` every record builder stamps `dump_version` and `extraction_complete` carries
+`record_counts` for all four streams, also when a run resumed; `v0.3.0` and older stamp none, so every record would be
+dead-lettered and no sweep would ever run. No row for `database-schema` or Neo4j: the constraints are created by the service itself.
+
+#### Before the upgrade
+
+Do these in order; the release notes checked each step against the code of `v0.8.0`, `v0.7.0` and `musicbrainz-ingestion`.
+
+1. **Producer.** `musicbrainz-ingestion` `0.4.0` or newer (the reviewed `v0.6.1` is). Older: upgrade it and let one full dump run first.
+2. **Between dumps, with the queues drained.** Wait until `v0.7.0` has handled the `extraction_complete` of the dump in flight, so
+   one release applies each dump from start to end, then stop `brainzgraphinator` and start `v0.8.0`. A dump that `v0.7.0`
+   partly applied is counted short by `v0.8.0` and its sweep is refused (`record_count_shortfall`): see below.
+3. **Check the dead-letter queues first** (`groovemap-musicbrainz-brainzgraphinator-<stream>` and its `.dlq`; RabbitMQ management
+   UI, Get messages with "Nack message requeue true", and look for `dump_version` in the payloads):
+   - **Never replay a dead letter that has no `dump_version`.** It fails again as a `ContractViolation` and blocks the next sweep.
+     Only a producer older than `0.4.0` sends them, so none are left once a dump from `0.4.0` or newer has been applied and the queues are empty.
+   - **Dead letters that carry a `dump_version` are safe to replay:** a record older than its node's stamp is skipped and counted in `records_skipped_older`.
+   - Discarding a dead-letter queue loses those records' updates from that dump. If that is the dump in flight, its sweep is refused
+     (`record_count_shortfall`) and the next dump, which resends every record, repairs it.
+4. **Disk and speed.** Check free space for 3 GB or more on the Neo4j volume. The 2.5 GB for the ledger is an extrapolation: it was measured
+   at 2 million markers (about 183 to 250 bytes each) and scaled to 10 million, and the 9 % slowdown was measured once on one machine
+   (200,000 artist records, a 6-CPU Mac, Neo4j Community in Docker). Treat both as estimates, not measurements of this host.
+5. **The first complete dump: consider `MB_WITHDRAWAL=log-only`.** This sweep checks things `v0.7.0` never did and no one has seen them run
+   against this graph. `log-only` runs every check and logs, at error level, the refusal the sweep would make with its counts or, at
+   warning level, what it would withdraw. Read that log, then set `MB_WITHDRAWAL=true` (or remove the line) and restart before the next dump
+   completes. A log-only dump is **not swept**: it changes neither the graph nor the state nodes, so stale MusicBrainz data stays one dump
+   longer, and the next dump sweeps what both would have. Dead letters and ledger markers are recorded in every mode. `false` skips the sweep
+   altogether. This is the operator's decision: compose's default stays `true`, the image's.
+
+#### Disk and speed
+
+See step 4 above; the figures come from the release notes and "Ledger cost" under
+[when the sweep is refused](https://github.com/groovemap-music/musicbrainz-graph-enricher/blob/v0.8.0/docs/graph-enrichment.md#when-the-sweep-is-refused)
+in the source repository. Nothing here measured them.
+
+#### Reading `withdrawal_blocked`
+
+`brainzgraphinator`'s `/health` answers `503` with `unhealthy` and the stream under `withdrawal_blocked` when a sweep was refused. That is
+the service saying it **withdrew nothing** for that stream; it keeps consuming and writing. It is **no reason to roll back**, and
+**restarting does not clear it:** the refusal is persisted on the stream's `(:MusicBrainzEnricherState)` node and a redelivered signal
+repeats the decision. What ends it, by the `reason` in the error log line "Refusing the withdrawal sweep" (it also carries `data_type`, `version` and the counts):
+
+| Reason | Ends when |
+| --- | --- |
+| `dead_lettered`, `no_record_count`, `record_count_shortfall` | the next dump of that stream that is applied in full sweeps (withdrawing what the refused dump would have, too) and lifts the block. Replay only dead letters that carry a `dump_version`. |
+| `withdrawal_share` | **not by itself** when the removal is genuine: raise `MB_WITHDRAWAL_MAX_SHARE` above the logged share in `.env` and restart before the next dump completes. |
+
+The first dump after the upgrade can be refused once (`record_count_shortfall`) if `v0.7.0` applied any of its records (step 2 avoids it). The container healthcheck follows `/health`, which answers `503` for `unhealthy`, so Docker marks the container `unhealthy` after three failed probes (about 90 seconds).
+
+**What in this repository reacts to `unhealthy`** (checked, not assumed):
+
+- **Nothing restarts it.** Docker never restarts a container for failing its healthcheck, and `brainzgraphinator` has `restart: on-failure`
+  (`always` in the production overlay), which acts on an exit only. There is no autoheal service. The service does not exit on a refusal.
+  (A bad setting does exit it, with status 2, and a restart policy then loops: that is why the settings above never pass an empty value.)
+- **`just status` reports it and does not fail:** the row reads `installed, unhealthy`, a finding, and the exit status is 0.
+- **`just deploy` and `just up` fail while it lasts.** Both run `docker compose up -d --wait`, which exits 1 with
+  `container groovemap-brainzgraphinator is unhealthy` for an unchanged unhealthy container (reproduced with a disposable container that
+  always fails its healthcheck, `Running` then `unhealthy`, exit status 1). Nothing else in the stack is affected; bring the other services up
+  with `docker compose up -d --wait --no-deps <services>` if a deploy cannot wait for the next dump.
+
+#### Order against `discogs-graph-enricher`
+
+- **Upgrading from `v0.7.0`** (lux): the order does not matter for the split. `v0.7.0` already split the graph, so there is nothing left
+  to split and no marks appear. Its existing plain edges stay unmarked and nothing tells them from Discogs' own; a Discogs re-projection after
+  the upgrade still deletes the ones Discogs does not list.
+- **Upgrading that skips `v0.7.0`** (from `v0.6.1`): start this service first, so it splits and marks before `discogs-graph-enricher`
+  (from a release before `v0.11.0`) runs the one load that re-projects every artist.
+
+#### Dead letters, and ending the extractor hold
+
+The `extractor-musicbrainz` hold ends only after the dead-letter check in step 3. Compose starts a stopped, unchanged
+`extractor-musicbrainz` on the next deploy but leaves its restart policy at `no`, so run
+`docker update --restart=always groovemap-extractor-musicbrainz` afterwards (`docker update` is lost on recreate; the production overlay sets `always`).
+
+#### Going back to `v0.7.0`
+
+The rollback target is the previous pin above. The graph stays valid and `v0.7.0` reads it: it leaves behind the four
+`MusicBrainzEnricher...Record` marker labels and their constraints, `mb_created` on plain `MEMBER_OF` edges, and extra properties on the
+`(:MusicBrainzEnricherState)` nodes (`blocked_reason`, `gate: skip_refused`). Nothing needs deleting. Two things change: `v0.7.0` sweeps on
+trust again (no record count, no share limit), which is the bug below, and a clean `extraction_complete` sweeps and clears a block, including
+a `withdrawal_share` refusal. A signal re-published for the dump `v0.8.0` refused makes `v0.7.0` fail on `gate: skip_refused`: do not re-publish
+it. Stop `v0.8.0` before starting `v0.7.0`. Rolling back is not the answer to `withdrawal_blocked`.
+
+#### Known issue fixed by v0.8.0: the withdrawal sweep removed data the dump still had
+
+In `v0.7.0` (and only there), at `extraction_complete` the sweep removed MusicBrainz data whose `mb_dump_version` was older than the completed
+dump. Only a record dead-lettered for a missing match key blocked it; a record dead-lettered for any other reason kept its old stamp and
+**lost its MusicBrainz properties and relationships** while health stayed healthy. The first dump after the `v0.6.1` upgrade withdraws nothing
+(`v0.6.1` wrote no stamps), but from the second dump on unstamped data is swept too, so a record dead-lettered in the first dump and not
+replayed is at risk. **Fixed in `v0.8.0`**: the sweep runs only for a dump the service applied in full, and every dead letter refuses it.
+Until `v0.8.0` runs, hold `extractor-musicbrainz` once the first extraction has settled. Data a `v0.7.0` sweep already withdrew is not brought back by
+this release; a record applied again by a later dump is written again.
+
 ### Promotion of catalog-api v0.22.0, discogs-graph-enricher v0.11.2 and discogs-sql-loader v0.8.1 (2026-12-27)
 
 Three images move on top of [the 2026-12-26 release set](#promotion-of-the-2026-12-26-release-set), which stays
