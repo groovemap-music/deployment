@@ -268,7 +268,7 @@ catalog-reset *args:
     {{operator_python}} scripts/catalog_reset.py "$@"
 
 # PostgreSQL 18 -> 19 for the dedicated stack (docs/postgres-upgrade.md). `run` copies postgres_data into
-# a new postgres19_data volume with pg_upgrade --copy, using only the reviewed v18.6.1 and v19.0.2 images
+# a new postgres19_data volume with pg_upgrade --copy, using only the reviewed v18.6.1 and v19.0.3 images
 # (no build), verifies it against a snapshot of the 18 cluster and re-runs schema-init on it. `cutover` and
 # `rollback` switch .env between the two volumes. `run` refuses unless postgres and its consumers are
 # stopped and --backup-record names the backup. Starts and stops containers: operator-run only, never `check`.

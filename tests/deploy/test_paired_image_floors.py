@@ -27,6 +27,9 @@ def pair(policy: dict[str, Any], loader: str, schema: str) -> tuple[tuple[str, s
 MB_LOADER = "MUSICBRAINZ_SQL_LOADER_IMAGE"
 CATALOG = "CATALOG_API_IMAGE"
 ANALYTICS = "ANALYTICS_ENGINE_IMAGE"
+DISCOGS_INGESTION = "DISCOGS_INGESTION_IMAGE"
+MB_INGESTION = "MUSICBRAINZ_INGESTION_IMAGE"
+GRAPH_ENRICHER = "DISCOGS_GRAPH_ENRICHER_IMAGE"
 
 
 def test_both_loaders_are_tied_to_their_schema(policy: dict[str, Any]) -> None:
@@ -38,6 +41,9 @@ def test_both_loaders_are_tied_to_their_schema(policy: dict[str, Any]) -> None:
         (MB_LOADER, "0.8.0", SCHEMA, "0.14.0"),
         (ANALYTICS, "0.9.0", SCHEMA, "0.15.1"),
         (SCHEMA, "0.16.0", CATALOG, "0.15.2"),
+        (DISCOGS_INGESTION, "0.6.0", CATALOG, "0.20.0"),
+        (MB_INGESTION, "0.6.0", CATALOG, "0.20.0"),
+        (GRAPH_ENRICHER, "0.11.0", SCHEMA, "0.4.0"),
     ]
 
 
@@ -45,11 +51,11 @@ def test_the_musicbrainz_loader_is_refused_on_an_older_schema(policy: dict[str, 
     """The real declaration: loader 0.8.0 on schema 0.8.0 (which has purge_vetoed but not the single key) is refused."""
     versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{SCHEMA: "0.8.0"})
     assert policy["paired_floor_problems"](versions) == [
-        f"{MB_LOADER} 0.9.1 needs {SCHEMA} 0.9.0 or newer, and the reviewed set has 0.8.0",
-        f"{CATALOG} 0.18.0 needs {SCHEMA} 0.11.0 or newer, and the reviewed set has 0.8.0",
-        f"{CATALOG} 0.18.0 needs {SCHEMA} 0.12.0 or newer, and the reviewed set has 0.8.0",
-        f"{MB_LOADER} 0.9.1 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.8.0",
-        f"{ANALYTICS} 0.11.1 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.8.0",
+        f"{MB_LOADER} 0.10.0 needs {SCHEMA} 0.9.0 or newer, and the reviewed set has 0.8.0",
+        f"{CATALOG} 0.20.0 needs {SCHEMA} 0.11.0 or newer, and the reviewed set has 0.8.0",
+        f"{CATALOG} 0.20.0 needs {SCHEMA} 0.12.0 or newer, and the reviewed set has 0.8.0",
+        f"{MB_LOADER} 0.10.0 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.8.0",
+        f"{ANALYTICS} 0.12.0 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.8.0",
     ]
     versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{SCHEMA: "0.7.0"})
     assert len(policy["paired_floor_problems"](versions)) == 6  # the Discogs loader is refused too
@@ -59,12 +65,12 @@ def test_the_musicbrainz_refresh_owner_is_refused_without_the_refresh_lock(polic
     """The real declaration: loader 0.8.0 refreshes the shared derived tables, and schema 0.13.0 lacks the lock."""
     versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{SCHEMA: "0.13.0"})
     assert policy["paired_floor_problems"](versions) == [
-        f"{MB_LOADER} 0.9.1 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.13.0",
-        f"{ANALYTICS} 0.11.1 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.13.0",
+        f"{MB_LOADER} 0.10.0 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.13.0",
+        f"{ANALYTICS} 0.12.0 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.13.0",
     ]
     older_loader = dict(versions, **{MB_LOADER: "0.7.0"})
     assert policy["paired_floor_problems"](older_loader) == [
-        f"{ANALYTICS} 0.11.1 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.13.0",
+        f"{ANALYTICS} 0.12.0 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.13.0",
     ]
 
 
@@ -73,10 +79,10 @@ def test_the_promoted_catalog_api_is_refused_on_the_previous_schema(policy: dict
     versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{SCHEMA: "0.10.0"})
     problems = policy["paired_floor_problems"](versions)
     assert problems == [
-        f"{CATALOG} 0.18.0 needs {SCHEMA} 0.11.0 or newer, and the reviewed set has 0.10.0",
-        f"{CATALOG} 0.18.0 needs {SCHEMA} 0.12.0 or newer, and the reviewed set has 0.10.0",
-        f"{MB_LOADER} 0.9.1 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.10.0",
-        f"{ANALYTICS} 0.11.1 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.10.0",
+        f"{CATALOG} 0.20.0 needs {SCHEMA} 0.11.0 or newer, and the reviewed set has 0.10.0",
+        f"{CATALOG} 0.20.0 needs {SCHEMA} 0.12.0 or newer, and the reviewed set has 0.10.0",
+        f"{MB_LOADER} 0.10.0 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.10.0",
+        f"{ANALYTICS} 0.12.0 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.10.0",
     ]
 
 
@@ -84,9 +90,9 @@ def test_the_catalog_api_is_refused_on_schema_0_11_because_it_lacks_master_searc
     """The real declaration: schema 0.11.0 has release_search but not the master_search or facet columns 0.12.0 adds."""
     versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{SCHEMA: "0.11.0"})
     assert policy["paired_floor_problems"](versions) == [
-        f"{CATALOG} 0.18.0 needs {SCHEMA} 0.12.0 or newer, and the reviewed set has 0.11.0",
-        f"{MB_LOADER} 0.9.1 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.11.0",
-        f"{ANALYTICS} 0.11.1 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.11.0",
+        f"{CATALOG} 0.20.0 needs {SCHEMA} 0.12.0 or newer, and the reviewed set has 0.11.0",
+        f"{MB_LOADER} 0.10.0 needs {SCHEMA} 0.14.0 or newer, and the reviewed set has 0.11.0",
+        f"{ANALYTICS} 0.12.0 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.11.0",
     ]
 
 
@@ -94,7 +100,7 @@ def test_the_nightly_similar_artists_job_is_refused_without_the_latch_grant(poli
     """The real declaration: analytics-engine 0.9.0 and newer (0.10.0 reviewed) read loader_extraction_latch as embedding_pipeline, and 0.15.0 lacks the grant."""
     versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{SCHEMA: "0.15.0"})
     assert policy["paired_floor_problems"](versions) == [
-        f"{ANALYTICS} 0.11.1 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.15.0",
+        f"{ANALYTICS} 0.12.0 needs {SCHEMA} 0.15.1 or newer, and the reviewed set has 0.15.0",
     ]
     assert policy["paired_floor_problems"](dict(versions, **{ANALYTICS: "0.8.0"})) == []
     assert policy["paired_floor_problems"](dict(versions, **{SCHEMA: "0.15.1"})) == []
@@ -109,8 +115,8 @@ def test_the_catalog_api_0_11_2_pair_is_enforced_by_check_images_itself(tmp_path
     source = (ROOT / "scripts" / "check-images.py").read_text()
     row = '("CATALOG_API_IMAGE", "0.11.2", "DATABASE_SCHEMA_IMAGE", "0.12.0")'
     assert row in source
-    broken = source.replace(row, '("CATALOG_API_IMAGE", "0.11.2", "DATABASE_SCHEMA_IMAGE", "0.18.0")')
-    with pytest.raises(AssertionError, match=r"needs DATABASE_SCHEMA_IMAGE 0\.18\.0 or newer"):
+    broken = source.replace(row, '("CATALOG_API_IMAGE", "0.11.2", "DATABASE_SCHEMA_IMAGE", "0.20.0")')
+    with pytest.raises(AssertionError, match=r"needs DATABASE_SCHEMA_IMAGE 0\.20\.0 or newer"):
         _with({"__name__": "broken", "__file__": str(tmp_path / "scripts" / "check-images.py")}, broken)
 
 
@@ -118,8 +124,8 @@ def test_the_catalog_api_pair_is_enforced_by_check_images_itself(tmp_path: Path)
     source = (ROOT / "scripts" / "check-images.py").read_text()
     row = '("CATALOG_API_IMAGE", "0.11.0", "DATABASE_SCHEMA_IMAGE", "0.11.0")'
     assert row in source
-    broken = source.replace(row, '("CATALOG_API_IMAGE", "0.11.0", "DATABASE_SCHEMA_IMAGE", "0.18.0")')
-    with pytest.raises(AssertionError, match=r"needs DATABASE_SCHEMA_IMAGE 0\.18\.0 or newer"):
+    broken = source.replace(row, '("CATALOG_API_IMAGE", "0.11.0", "DATABASE_SCHEMA_IMAGE", "0.20.0")')
+    with pytest.raises(AssertionError, match=r"needs DATABASE_SCHEMA_IMAGE 0\.20\.0 or newer"):
         _with({"__name__": "broken", "__file__": str(tmp_path / "scripts" / "check-images.py")}, broken)
 
 
@@ -129,10 +135,10 @@ def test_it_refuses_the_loader_against_an_older_schema(policy: dict[str, Any]) -
 
 
 def test_the_promoted_pair_refuses_the_loader_against_the_previous_schema(policy: dict[str, Any]) -> None:
-    """The real declaration, not a fixture: loader 0.7.1 on schema 0.7.0 is refused."""
+    """The real declaration, not a fixture: loader 0.8.0 on schema 0.7.0 is refused."""
     versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{SCHEMA: "0.7.0"})
     problems = policy["paired_floor_problems"](versions)
-    assert problems[0] == f"{LOADER} 0.7.1 needs {SCHEMA} 0.8.0 or newer, and the reviewed set has 0.7.0"
+    assert problems[0] == f"{LOADER} 0.8.0 needs {SCHEMA} 0.8.0 or newer, and the reviewed set has 0.7.0"
 
 
 def test_it_refuses_a_newer_loader_too(policy: dict[str, Any]) -> None:
@@ -168,8 +174,8 @@ def test_check_images_itself_refuses_a_broken_pair(tmp_path: Path) -> None:
     source = (ROOT / "scripts" / "check-images.py").read_text()
     row = '("DISCOGS_SQL_LOADER_IMAGE", "0.5.0", "DATABASE_SCHEMA_IMAGE", "0.8.0")'
     assert row in source
-    broken = source.replace(row, '("DISCOGS_SQL_LOADER_IMAGE", "0.5.0", "DATABASE_SCHEMA_IMAGE", "0.18.0")')
-    with pytest.raises(AssertionError, match=r"needs DATABASE_SCHEMA_IMAGE 0\.18\.0 or newer"):
+    broken = source.replace(row, '("DISCOGS_SQL_LOADER_IMAGE", "0.5.0", "DATABASE_SCHEMA_IMAGE", "0.20.0")')
+    with pytest.raises(AssertionError, match=r"needs DATABASE_SCHEMA_IMAGE 0\.20\.0 or newer"):
         _with({"__name__": "broken", "__file__": str(tmp_path / "scripts" / "check-images.py")}, broken)
 
 
@@ -200,7 +206,8 @@ def test_check_images_refuses_a_malformed_floor(tmp_path: Path) -> None:
 
 def test_the_schema_that_drops_the_day_rollup_is_refused_with_an_api_that_still_reads_it(policy: dict[str, Any]) -> None:
     """The real declaration: schema 0.16.0 drops identity_ledger_work_summary_day, which catalog-api before 0.15.2 reads."""
-    versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{CATALOG: "0.15.1"})
+    # Extractors that predate the trigger token (0.5.1), which an API this old cannot send, so only this row speaks.
+    versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{CATALOG: "0.15.1", DISCOGS_INGESTION: "0.5.1", MB_INGESTION: "0.5.1"})
     # The problem names the reviewed schema version, which moves with every schema promotion.
     reviewed_schema = versions[SCHEMA]
     assert policy["paired_floor_problems"](versions) == [
@@ -208,3 +215,38 @@ def test_the_schema_that_drops_the_day_rollup_is_refused_with_an_api_that_still_
     ]
     assert policy["paired_floor_problems"](dict(versions, **{CATALOG: "0.15.2"})) == []
     assert policy["paired_floor_problems"](dict(versions, **{SCHEMA: "0.15.1"})) == []
+
+
+def test_the_token_requiring_extractors_are_refused_with_an_api_that_sends_no_token(policy: dict[str, Any]) -> None:
+    """The real declaration: both ingestion v0.6.0 releases refuse POST /trigger without a bearer token, and
+    catalog-api v0.20.0 is the first that sends one, so the reviewed extractors are refused on v0.19.0."""
+    versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{CATALOG: "0.19.0"})
+    assert policy["paired_floor_problems"](versions) == [
+        f"{DISCOGS_INGESTION} 0.6.0 needs {CATALOG} 0.20.0 or newer, and the reviewed set has 0.19.0",
+        f"{MB_INGESTION} 0.6.0 needs {CATALOG} 0.20.0 or newer, and the reviewed set has 0.19.0",
+    ]
+    older_extractors = dict(versions, **{DISCOGS_INGESTION: "0.5.1", MB_INGESTION: "0.5.1"})
+    assert policy["paired_floor_problems"](older_extractors) == []
+    one_source = dict(versions, **{MB_INGESTION: "0.5.1"})
+    assert policy["paired_floor_problems"](one_source) == [
+        f"{DISCOGS_INGESTION} 0.6.0 needs {CATALOG} 0.20.0 or newer, and the reviewed set has 0.19.0",
+    ]
+
+
+def test_the_graph_enricher_is_refused_on_a_schema_without_its_key_constraints(policy: dict[str, Any]) -> None:
+    """The real declaration: discogs-graph-enricher 0.11.0 exits without all ten constraints; schema 0.3.0 has nine."""
+    versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{SCHEMA: "0.3.0"})
+    assert f"{GRAPH_ENRICHER} 0.11.0 needs {SCHEMA} 0.4.0 or newer, and the reviewed set has 0.3.0" in policy["paired_floor_problems"](versions)
+    on_0_4 = dict(versions, **{SCHEMA: "0.4.0"})
+    assert not [p for p in policy["paired_floor_problems"](on_0_4) if p.startswith(GRAPH_ENRICHER)]
+    older_enricher = dict(versions, **{GRAPH_ENRICHER: "0.10.1"})
+    assert not [p for p in policy["paired_floor_problems"](older_enricher) if p.startswith(GRAPH_ENRICHER)]
+
+
+def test_the_ingestion_pair_is_enforced_by_check_images_itself(tmp_path: Path) -> None:
+    source = (ROOT / "scripts" / "check-images.py").read_text()
+    row = '("DISCOGS_INGESTION_IMAGE", "0.6.0", "CATALOG_API_IMAGE", "0.20.0")'
+    assert row in source
+    broken = source.replace(row, '("DISCOGS_INGESTION_IMAGE", "0.6.0", "CATALOG_API_IMAGE", "0.21.0")')
+    with pytest.raises(AssertionError, match=r"needs CATALOG_API_IMAGE 0\.21\.0 or newer"):
+        _with({"__name__": "broken", "__file__": str(tmp_path / "scripts" / "check-images.py")}, broken)

@@ -37,9 +37,48 @@ check_discogs_oauth() {
   return "$failed"
 }
 
+# The 2026-12-26 release settings passed as bare keys: unset, each must stay unset, so the image keeps its
+# own default (an empty NLQ_MODEL would stop catalog-api, an empty limit would change the extractors'
+# meaning); set, each must arrive verbatim. The production render must also drop schema-init's
+# GROOVEMAP_ALLOW_DEFAULT_PASSWORDS, which only the development stack sets.
+check_release_passthrough() {
+  local names=(NLQ_MODEL REGISTRATION_ENABLED DISCOGS_MAX_MALFORMED_RECORDS MUSICBRAINZ_MAX_SKIPPED_LINES
+    MUSICBRAINZ_MAX_RECORD_DROP_PERCENT MUSICBRAINZ_ACCEPT_RECORD_COUNTS)
+  local unset_args=() set_args=() name
+  for name in "${names[@]}"; do
+    unset_args+=(-u "$name")
+    set_args+=("$name=validation-$name")
+  done
+  local stack=(docker compose --profile musicbrainz --env-file config/validation.env -f docker-compose.yml -f docker-compose.prod.yml)
+  local unset_json set_json dev_json failed=0
+  unset_json=$(env "${unset_args[@]}" "${stack[@]}" config --format json)
+  set_json=$(env "${set_args[@]}" "${stack[@]}" config --format json)
+  dev_json=$(docker compose --profile musicbrainz --env-file config/validation.env -f docker-compose.yml config --format json)
+  for name in "${names[@]}"; do
+    if ! grep -qF "\"$name\": null" <<<"$unset_json"; then
+      echo "check-compose: $name must stay unset when .env does not set it" >&2
+      failed=1
+    fi
+    if ! grep -qF "\"$name\": \"validation-$name\"" <<<"$set_json"; then
+      echo "check-compose: $name must pass through from .env when set" >&2
+      failed=1
+    fi
+  done
+  if grep -qF '"GROOVEMAP_ALLOW_DEFAULT_PASSWORDS"' <<<"$unset_json"; then
+    echo "check-compose: the production stack must not let schema-init accept a default password" >&2
+    failed=1
+  fi
+  if ! grep -qF '"GROOVEMAP_ALLOW_DEFAULT_PASSWORDS": "1"' <<<"$dev_json"; then
+    echo "check-compose: the development stack's schema-init must accept its built-in passwords" >&2
+    failed=1
+  fi
+  return "$failed"
+}
+
 check_compose
 check_compose docker-compose.yml docker-compose.prod.yml
 check_discogs_oauth
+check_release_passthrough
 # The cache-isolation overlay is opt-in and renders only on the production stack (it reuses its valkey_password secret).
 check_compose docker-compose.yml docker-compose.prod.yml docker-compose.cache-isolation.yml
 check_compose docker-compose.yml docker-compose.smoke.yml

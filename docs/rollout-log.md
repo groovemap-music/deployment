@@ -760,6 +760,212 @@ Deployed on 2026-12-09 at about 21:43Z with `homelab-deploy --headless --preset 
   `NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS`; these are operator-owned. `catalog-setup` now needs `--set`, as described in
   *The `catalog-setup` change* above.
 
+## Lux upgrade: the 2026-12-26 release set
+
+Pins, revisions, rollback digests and the breaking-change table are in the
+[promotion record](maintenance.md#promotion-of-the-2026-12-26-release-set). This section is the plan; nothing below
+has run yet. Every step that changes lux needs the operator's approval.
+
+**What changes.** All twelve GrooveMap images move, so every GrooveMap service and one-shot is recreated:
+`schema-init` (`database-schema` `v0.19.0`), `api` (`catalog-api` `v0.20.0`), both extractors (`v0.6.0`), `graphinator`
+(`v0.11.0`), `brainzgraphinator` (`v0.7.0`), `tableinator` (`v0.8.0`), `brainztableinator` (`v0.10.0`), `dashboard`
+(`v0.6.0`), `explore` (`v0.10.0`), `insights` and its two jobs (`v0.12.0`), and `store-check-postgres` (`postgres`
+`v19.0.3`; lux's PostgreSQL itself is external and is not touched). `schema-init` adds columns and tables. The
+extractors start deleting old dumps and need trigger tokens. Plan a whole-stack window of a few hours: the first
+`graphinator` start runs a full stats sweep, the first `brainzgraphinator` start splits shared memberships before it
+reports ready, and nothing should extract or reload meanwhile.
+
+**Also carried if lux is still on `1865c88`.** The last rollout record above moved `groovemap_ref` to `1865c88`.
+If step 3's recovery bundle still names it, the same deploy also brings `main`'s changes since then, which this
+promotion did not review for lux: Dependabot image bumps (`rabbitmq` `4-management` rebuilt, `neo4j`
+`2026.10.2` to `2026.11.0`, `valkey` `9.2.2`, and the observability images, which lux's shared monitoring may not
+run), production PostgreSQL, Neo4j and RabbitMQ published on loopback only (`4dff7b0`: a client that reaches them
+from another machine, Traefik included if it uses the published port, needs `DATA_BIND_ADDRESS`), secrets that must be
+`0600` and may not be `secrets.example` placeholders (`cd164ed`), and `COMPOSE_FILE` written by deploy (`e3ba96d`).
+Read `git log 1865c88..<merged commit>` before the window and stop if any of it does not fit lux.
+
+**The third-party images move forward for good.** Those bumps recreate `neo4j` on `2026.11.0` (from `2026.10.2`),
+`rabbitmq` on `4.4.2` (from `4.4.1`, the same `4-management` tag rebuilt) and `valkey` on `9.2.2` (from `9.2.1`,
+if lux runs the bundled one), and each of them keeps its data in a volume. Neo4j's
+[Upgrade and Migration Guide](https://neo4j.com/docs/upgrade-migration-guide/current/) says, under
+*Downgrades*: "Neo4j does not support downgrades. If the upgrade or migration is not successful, you have to do a
+full rollback, including restoring a pre-upgrade or a pre-migration backup." So once `neo4j` `2026.11.0` has
+started on lux's graph, `2026.10.2` must never start on it again, and a rollback to `1865c88` is not safe. The
+rollback below keeps the newer third-party images and moves only the twelve GrooveMap images back; it needs no
+Neo4j backup, which this plan does not take. RabbitMQ's and Valkey's own downgrade rules were not checked (the
+RabbitMQ documentation could not be fetched for this plan), so treat their data the same way: never start an
+older `rabbitmq` or `valkey` on these volumes. `otel-collector` and `redis-exporter` keep no data, and lux's shared
+monitoring runs none of `grafana`, `victoria-metrics` or `victoria-traces`.
+
+### Settings to choose before the window
+
+All of these go in lux's managed `.env` through the homelab repository's `groovemap_host_env`, never by hand on
+the host. The trigger tokens are files, not settings (step 5). A setting chosen as "unset" has no entry at all: Compose passes a
+blank entry (`NAME=`) to the container as an empty string, and for `NLQ_MODEL` that stops the API
+([Unset, never blank](configuration.md#effective-compose-inputs)).
+
+| Setting | Value for lux | Why |
+| --- | --- | --- |
+| `RELOAD_MODE` | `shadow` for this window and one full MusicBrainz extraction after it; then `seen` again (step 9) | lux runs `seen`. `musicbrainz-sql-loader` `v0.10.0` starts purging whole entities, and its four new seen lists are empty. Its release notes require one shadow reload first |
+| `EXPLORE_FORWARDED_ALLOW_IPS` | Traefik's own address as Explore sees it: one address, never a whole network, never `*` | Until it lists Traefik, catalog-api's per-address limits count every visitor as Traefik. How to find the address is in step 8 |
+| `EXPLORE_PUBLIC_URL` | lux's public Explore origin, `https://` with no path (example: `https://groovemap.example.net`) | Link previews otherwise point at groovemap.music |
+| catalog-api `FORWARDED_ALLOW_IPS` | Nothing, if `docker network inspect <project>_groovemap -f '{{range .IPAM.Config}}{{.Subnet}}{{end}}'` prints `172.20.0.0/16`. Otherwise that subnet, in lux's override under `services.api.environment` ([configuration](configuration.md#explore-behind-a-reverse-proxy)) | catalog-api must trust Explore, and its default is `172.20.0.0/16` |
+| `INSIGHTS_SCHEDULE_START` | A UTC `HH:MM` outside every reload window, with at least three hours free after it | `analytics-engine` `v0.12.0` runs a full cycle (rarity takes about two hours) at that time every day, and nothing at a restart; see [the catalog reset](catalog-reset.md) |
+| `REGISTRATION_ENABLED` | Unset (no entry, not a blank one), unless lux should accept public sign-ups (then `true`) | `catalog-api` `v0.19.0` closes self-service registration by default. Existing accounts are unaffected |
+| `NLQ_MODEL` | Unset: no `NLQ_MODEL` entry at all. Remove any that names `claude-sonnet-4-20250514`, and never leave `NLQ_MODEL=` blank | With NLQ on, `catalog-api` `v0.19.0` refuses to start on a retired model, and `v0.20.0` also on a blank one (the empty string reaches it; see [Unset, never blank](configuration.md#effective-compose-inputs)). Unset uses `claude-sonnet-5-5` |
+| `DISCOGS_KEEP_VERSIONS`, `MUSICBRAINZ_KEEP_VERSIONS` | The defaults, `2` and `1`, or larger whole numbers in digits | Older dumps are deleted. A MusicBrainz value that is not a whole number of 1 or more silently means `1` |
+| `DISCOGS_MAX_MALFORMED_RECORDS`, `MUSICBRAINZ_MAX_SKIPPED_LINES`, `MUSICBRAINZ_MAX_RECORD_DROP_PERCENT`, `MUSICBRAINZ_ACCEPT_RECORD_COUNTS` | Unset: no entry, not a blank one. A blank behaves like unset in these releases, but only by fallback | The safe defaults. Set `MUSICBRAINZ_ACCEPT_RECORD_COUNTS` only if a later dump is refused for a genuine drop, to the version its message names, and remove it once that version is announced |
+
+### Order
+
+1. **Not during a running extraction or reload.** Every consumer restarts. Go ahead only when the work queues are
+   empty (`docker compose exec rabbitmq rabbitmqctl list_queues name messages consumers`), neither extractor's log
+   shows a download or parse in progress, and no `public.loader_extraction_latch` row for the current dumps is open.
+   No rarity run may be in progress (`insights.computation_log` has no `running` row), and no backup of the
+   `groovemap` database may run during the window: `schema-init` needs a brief `ACCESS EXCLUSIVE` lock on eight
+   entity tables, and a long reader makes it time out and exit 1.
+2. **Copy the dumps you want to keep.** The new extractors delete older dumps after their next complete run, and a
+   deleted dump cannot be restored. List what is on disk:
+
+   ```bash
+   docker compose exec extractor-discogs ls -l /discogs-data
+   docker compose exec extractor-musicbrainz ls -l /musicbrainz-data
+   ```
+
+   Discogs keeps the two newest complete versions (four `.xml.gz` files and a state marker each); MusicBrainz keeps
+   only the newest processed `YYYYMMDD-HHMMSS` directory. Copy each older one you want off the volume, for example
+   `docker compose cp extractor-musicbrainz:/musicbrainz-data/<version> <backup-dir>/`, and check the copies
+   (`du -sh` and `sha256sum` against the originals). Also check that the MusicBrainz volume has room for two dumps,
+   since the next one downloads before the old one is deleted.
+3. **Capture a recovery bundle and choose the rollback commit, before anything changes.** Run
+   `homelab-deploy --headless --preset groovemap-recovery-only` and stop if the capture fails. Its manifest's
+   `deployment_commit` is what lux runs now (expected `1865c88`), and it is **not** the rollback commit: it pins
+   `neo4j` `2026.10.2`. The rollback commit is the `main` commit just before this promotion's merge (the merge's
+   first parent; `b592ee8` if nothing else lands first). It pins the same twelve GrooveMap digests as `1865c88`
+   with the third-party images this window deploys. Check it in a deployment checkout, `<running>` being the
+   manifest's `deployment_commit`, `<rollback>` that commit and `<merged>` the one step 4 deploys:
+
+   ```bash
+   git diff <rollback> <merged> -- docker-compose.yml docker-compose.prod.yml | grep -E '^[-+] +image:'
+   diff <(git show <running>:scripts/check-images.py | grep -oE '"[A-Z_]+_IMAGE": "[0-9a-f]{64}"') \
+        <(git show <rollback>:scripts/check-images.py | grep -oE '"[A-Z_]+_IMAGE": "[0-9a-f]{64}"')
+   ```
+
+   Both must print nothing: no third-party image differs between the two commits, and the rollback commit's
+   twelve reviewed digests are those lux runs today. (The GrooveMap images are `${…_IMAGE}` variables in Compose,
+   so only third-party image lines can appear in the first diff.) Write the rollback commit into the window's
+   notes. If either command prints a line, stop and ask before going on. `main`'s homelab smoke passed at
+   `b592ee8`, which is this exact combination: the previous twelve images with `neo4j` `2026.11.0`, `rabbitmq`
+   `4.4.2` and `valkey` `9.2.2`.
+4. **Homelab PR.** Once this promotion is merged here, one homelab PR moves `groovemap_ref` (in
+   `playbooks/deploy-groovemap.yml`) to the merged deployment commit, sets the settings above in
+   `groovemap_host_env`, and moves the Cronduit `similar-artists` job's `image` to the new
+   `ANALYTICS_ENGINE_IMAGE` digest ([Scheduling the nightly run](maintenance.md#scheduling-the-nightly-run)). Merge
+   it with the operator's approval.
+5. **Update the checkout and create the trigger tokens, before any service restarts.** In lux's deployment
+   checkout: `git fetch origin && git checkout --detach <merged commit>`, then `just secrets-bootstrap`. It must
+   report creating exactly `secrets/discogs_trigger_token.txt` and `secrets/musicbrainz_trigger_token.txt`, say the
+   tokens are new, and leave every existing secret untouched. Check:
+   `stat -c '%a %s %n' secrets/discogs_trigger_token.txt secrets/musicbrainz_trigger_token.txt` prints `600` and a
+   non-zero size for each. If the homelab play is the only thing allowed to write the checkout, do this step
+   through it instead, but it must happen before step 7: the production overlay hands both files to `api` and the
+   extractors.
+6. **Stop the writers and the long readers**, so `schema-init`'s brief `ACCESS EXCLUSIVE` locks find no open
+   transaction:
+   `docker compose stop extractor-discogs extractor-musicbrainz tableinator brainztableinator graphinator brainzgraphinator insights`.
+   Check that `docker compose ps -a` shows all seven exited. `api`, `dashboard` and `explore` keep serving until
+   step 7 recreates them; their reads are short.
+7. **Deploy:** `homelab-deploy --headless --preset groovemap-only`. `env-init` must refresh exactly the twelve
+   `*_IMAGE` lines (`.env` backed up as `.env.<timestamp>.bak`; it may also append, commented, keys that
+   `.env.example` gained), and the checkout step finds the commit already there. Compose runs `schema-init` first and starts every loader, `api`, `explore`, `dashboard` and `insights`
+   only after it exits 0, so the schema leads, and `api` (`v0.20.0`) comes up in the same run as the
+   token-checking extractors. Recreated: every GrooveMap service, plus whatever the "Also carried" paragraph lists.
+   Stop and ask if anything else is.
+8. **Run the checks below in order**, then capture a fresh recovery bundle at the new commit
+   (`--preset groovemap-recovery-only`), which now includes the two trigger-token files.
+9. **After one full MusicBrainz extraction has settled in `shadow`**, read `brainztableinator`'s
+   `Seen-list shadow for musicbrainz.<kind>` lines. Each needs `matches = true` (`intact`,
+   `refreshed_not_seen = 0` and `guard_passes`), and `seen_purge` must look like what upstream deleted or merged.
+   Then a second homelab PR sets `RELOAD_MODE=seen` again, with the operator's approval
+   ([Loader seen-list modes](configuration.md#loader-seen-list-modes)). If any line fails, stay on `shadow` and ask.
+
+### Checks after each step
+
+All read-only. `<project>` is lux's Compose project name.
+
+- **schema-init** exited 0 (`docker compose ps -a schema-init`). Its log has no `refusing to start`, no
+  `Schema drift` and no refused retired-table drop. In PostgreSQL, `SELECT * FROM public.database_schema_version`
+  names `0.19.0`, `artists`, `labels`, `masters`, `releases` and the four `musicbrainz` entity tables have a
+  `dump_version` column, and `loader_seen` has the four `musicbrainz_*` lists. An exit 1 on drift: stop, leave every
+  consumer stopped, and roll back (below); do not edit columns in the window.
+- **Every GrooveMap service is `healthy`** in `docker compose ps`, with two expected waits: `brainzgraphinator`
+  answers `503` (`starting`) until it logs `musicbrainz-graph-enricher is ready and consuming`, after the one-time
+  `Split memberships shared with Discogs` line, and may read unhealthy until then; `graphinator`'s first start runs
+  the stats sweep and the label-longevity rank. `tableinator` keeps its memory cap
+  (`docker inspect -f '{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}' groovemap-tableinator` prints
+  `32212254720 32212254720`).
+- **Versions:** each recreated service reports its new version (the `org.opencontainers.image.version` label of its
+  running image, or its `/health` or startup log): `v0.19.0`, `v0.20.0`, `v0.6.0`, `v0.6.0`, `v0.11.0`, `v0.7.0`,
+  `v0.8.0`, `v0.10.0`, `v0.6.0`, `v0.10.0`, `v0.12.0`.
+- **Loaders:** `tableinator` logs `Out-of-order guard enabled`. `brainztableinator` logs `Reload mode shadow` and
+  no `Out-of-order guard disabled` or `Out-of-order guard unavailable` line. `graphinator` did not
+  exit with `Neo4j schema incomplete`.
+- **api:** `http://localhost:8005/health` returns 200. With NLQ on, the log has no `is not served by the Anthropic
+  API`. `POST /api/auth/register` answers `403` unless `REGISTRATION_ENABLED=true` was chosen.
+- **Trigger tokens, without starting an extraction:**
+  `docker compose exec extractor-discogs curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8000/trigger`
+  prints `401` (no token sent, nothing started), and the same for `extractor-musicbrainz`; `503` would mean the
+  extractor has no token. The console's own extraction button is proven only when it is next used; a refusal
+  then names the setting to fix.
+- **Visitor address:** before `EXPLORE_FORWARDED_ALLOW_IPS` is set, one request through Traefik puts Traefik's
+  address at the start of the access line in `docker compose logs explore`; that address is the value to set (use
+  it in step 4's PR, or a follow-up PR and an `explore` recreate). Once it is set, one request from a phone or laptop
+  through Traefik shows that client's public address at the start of the line in both `docker compose logs explore`
+  and `docker compose logs api`, never Traefik's.
+- **Console:** through Traefik, the live feed badge reads `Live feed` and updates, and `docker compose logs
+  dashboard` has no refused-origin warning. A refusal means Traefik rewrites `Host`; turn that off.
+- **insights:** the log shows `Scheduler started` with `start_utc` equal to `INSIGHTS_SCHEDULE_START`, and no
+  computation runs before that time.
+- **Extractors:** both answer `/health` 200 while idle. A MusicBrainz `503` after a failed run is now expected
+  until the next attempt: alert on it, do not restart for it.
+
+### Rollback
+
+Put the previous GrooveMap images back by moving `groovemap_ref` to the **rollback commit chosen in step 3**, never
+to the recovery bundle's `deployment_commit` (`1865c88` pins `neo4j` `2026.10.2`, which Neo4j does not support
+opening a `2026.11.0` store with). Do it in a homelab PR and redeploy with `--preset groovemap-only`, and move the
+Cronduit job's `image` back too. `env-init` moves the twelve `*_IMAGE` lines to the rollback commit's reviewed
+digests (they are listed in the [promotion record](maintenance.md#promotion-of-the-2026-12-26-release-set)), and
+Compose leaves `neo4j`, `rabbitmq` and `valkey` running, because their pins are the same. Check after the
+redeploy: `docker compose ps --format '{{.Service}} {{.Image}}'` shows `neo4j:2026.11.0-community`, the same
+`rabbitmq` and `valkey` digests as before, and the previous digest on each GrooveMap service. A deployment
+override cannot pin a different image on a stack service (deploy stops with exit 3), so the rollback commit is
+the only way to keep the newer third-party images. Roll back the whole set, never one image:
+`check-images.py` refuses the ingestion `v0.6.0` releases with an older `catalog-api`. `RELOAD_MODE=shadow` and the
+trigger-token files can stay; older images ignore the tokens.
+
+**These do not roll back**, so decide on them before step 7:
+
+- **Third-party images.** `neo4j` `2026.11.0`, `rabbitmq` `4.4.2` and `valkey` `9.2.2` stay, with whatever
+  they wrote to their volumes. Going back to `neo4j` `2026.10.2` would need a Neo4j backup taken before the window
+  and restored, which this plan does not take. If a problem later points at a third-party image, stop and ask;
+  do not move `groovemap_ref` to a commit that pins an older one.
+- **Deleted dumps.** Whatever the extractors delete after their next run is gone; only the copies from step 2 bring
+  it back.
+- **Schema additions.** The `dump_version` columns, the four MusicBrainz seen lists and
+  `public.database_schema_version` stay. They are additive, `database-schema` `v0.17.0` accepts them, and no step
+  removes them.
+- **Password hashes.** `catalog-api` `v0.20.0` rewrites a user's hash in its new `pbkdf2_sha256$600000$…` form at
+  their next sign-in, and `v0.18.0` cannot read that form. Anyone who signed in after the upgrade cannot sign in
+  after a rollback until their password is reset (`scripts/reset-password.sh`).
+- **Graph rewrites.** `brainzgraphinator`'s one-time membership split, the MusicBrainz properties and edges it
+  withdraws, and `graphinator`'s `removed_from_discogs` marks and withdrawn artist and label edges stay in Neo4j.
+  The older images do not undo them.
+
+The rollback moves only the twelve GrooveMap images back (and the Cronduit job's image). The third-party images,
+the `groovemap_host_env` settings, the trigger-token files and all data stay as the window left them, unless the
+rollback PR changes a setting itself.
+
 ## Lux: Neo4j Browser over https
 
 Lux's Traefik serves the Neo4j Browser on a hostname under the homelab's own domain, shown here as

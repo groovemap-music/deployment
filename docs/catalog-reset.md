@@ -346,8 +346,9 @@ just catalog-reset start --state-dir "$W" --apply
 `tableinator`, `graphinator`, `api`, `dashboard` and `explore` in one `up` without `--no-deps`, so
 `depends_on` holds them behind `schema-init`, which runs again and finds nothing to do. Then
 `extractor-discogs`, once the consumers' queues are bound. **`insights` stays stopped** until the gate exits 0: it starts
-every computation 30 seconds after it starts (analytics-engine before `v0.12.0`, and `v0.12.0` with no
-`INSIGHTS_SCHEDULE_START`; with that set, `v0.12.0` runs nothing before the start time), and its rarity
+its first cycle 30 seconds after it starts (analytics-engine before `v0.12.0` runs every computation then;
+`v0.12.0` with no `INSIGHTS_SCHEDULE_START` runs each one with no successful run in the last 24 hours; with
+that set, `v0.12.0` runs nothing before the start time), and its rarity
 transaction blocks vacuum for the whole database. The extractor logs `already processed, skipping`, which is expected, and waits.
 
 **The ledger poll is off for the load.** While writes continue, it would rebuild the Identity Ledger
@@ -444,14 +445,19 @@ It refuses until PostgreSQL's load, the graph's completion and the watcher's row
 recreates `api` so the ledger poll is back on, confirms that, and starts `insights`.
 
 On analytics-engine before `v0.12.0` it runs every computation in turn, 30 seconds after starting, rarity near
-the end. On `v0.12.0` and later it does the same only when `INSIGHTS_SCHEDULE_START` is unset. Rarity alone
-took 2 h 04 min on the 2026-11-06 run, so plan on about two hours, not one.
+the end. On `v0.12.0` and later, with `INSIGHTS_SCHEDULE_START` unset, it runs 30 seconds after starting only the
+computations that have no successful run in the last `INSIGHTS_SCHEDULE_HOURS` (24 here). After a load that kept
+`insights` stopped for longer than that, that is all of them. Rarity alone took 2 h 04 min on the 2026-11-06 run,
+so plan on about two hours, not one.
 
-On `v0.12.0` and later, set `INSIGHTS_SCHEDULE_START` (a UTC time, `HH:MM`, chosen by the operator) in `.env` before
-this step, so that cycles start at that time of day and a restart does not run rarity inside a later reload. The
-engine runs nothing before that time, so the checks below wait for the first cycle to reach it. Pick a time that
-the other computations and the two-hour rarity run both finish well before, and that no reload will reach. Without
-it, a restart in a later reload window re-runs rarity whenever its last success is older than the interval.
+On `v0.12.0` and later, set `INSIGHTS_SCHEDULE_START` in `.env` before this step. It is a UTC time of day, `HH:MM`,
+and every cycle then starts at that time; a start or restart of `insights` runs nothing until the next one, so
+the checks below wait for the first cycle. Choose a time when this reload is certainly finished, and leave room
+after it for a whole cycle before any later reload can begin: at least three hours, since rarity alone takes
+about two. The time you choose must also stay clear of every later reload window, because each day's cycle
+runs at that time whatever is running then. Without the setting, the cycle keeps the time of day of the
+engine's first start, and a restart during a later reload runs at once every computation, rarity included,
+whose last success is more than 24 hours old.
 
 Confirm with `💾 Release rarity scores stored` in its log and:
 

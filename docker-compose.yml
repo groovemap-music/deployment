@@ -696,6 +696,10 @@ services:
     environment:
       <<: [*otel-env, *log-rotation-env]
       OTEL_SERVICE_NAME: schema-init
+      # database-schema v0.18.0 and later refuse to start with the built-in `groovemap` passwords unless
+      # this is set. This development stack uses them, so it says so here; the production overlay resets it,
+      # so a production install never accepts a default password.
+      GROOVEMAP_ALLOW_DEFAULT_PASSWORDS: "1"
       LOG_LEVEL: INFO
       NEO4J_HOST: neo4j
       NEO4J_PASSWORD: groovemap
@@ -765,7 +769,13 @@ services:
       # NLQ (Natural Language Queries) — disabled by default
       NLQ_ENABLED: "${NLQ_ENABLED:-false}"
       NLQ_API_KEY: "${NLQ_API_KEY:-}"
-      NLQ_MODEL: "${NLQ_MODEL:-claude-sonnet-4-20250514}"
+      # A bare key: unset keeps catalog-api's own default model (claude-sonnet-5-5 in v0.20.0). catalog-api
+      # v0.19.0 and later refuse to start with NLQ on and a model the Anthropic API no longer serves, so this
+      # file must not pin one (its old default was retired on 15 June 2026).
+      NLQ_MODEL:
+      # Self-service sign-up. catalog-api v0.19.0 and later answer 403 on /api/auth/register unless this is
+      # true; a bare key leaves it unset (closed) unless .env sets it. Create accounts with catalog-admin-setup.
+      REGISTRATION_ENABLED:
       # Email notifications (optional — when not set, reset links are logged instead)
       # RESEND_API_KEY: "${RESEND_API_KEY:-}"
       # RESEND_SENDER_EMAIL: "${RESEND_SENDER_EMAIL:-noreply@groovemap.music}"
@@ -848,6 +858,9 @@ services:
       # Total publish ceiling across all files, in records/s; 0 turns pacing off.
       # Consumers write 530 to 800/s, so more only moves records into RabbitMQ.
       PUBLISH_MAX_RECORDS_PER_SEC: "${PUBLISH_MAX_RECORDS_PER_SEC:-1500}"
+      # Malformed records a dump file may hold before it fails (discogs-ingestion v0.6.0 and later). A bare
+      # key: unset keeps the image default, 0, because a dropped record becomes a deleted row downstream.
+      DISCOGS_MAX_MALFORMED_RECORDS:
       # Bearer token POST /trigger requires (catalog-api's EXTRACTOR_DISCOGS_TRIGGER_TOKEN).
       TRIGGER_TOKEN: "${DISCOGS_TRIGGER_TOKEN:-dev-discogs-trigger-token-change-in-production}"
       RABBITMQ_HOST: rabbitmq
@@ -904,6 +917,13 @@ services:
       # that is not a whole number of 1 or more silently means 1, so check the spelling.
       MUSICBRAINZ_KEEP_VERSIONS: "${MUSICBRAINZ_KEEP_VERSIONS:-1}"
       PERIODIC_CHECK_DAYS: "3"
+      # musicbrainz-ingestion v0.6.0 refuses to announce a dump with an unparsable line, an empty entity type,
+      # or an entity count more than MAX_RECORD_DROP_PERCENT below the last announced one. Bare keys: unset
+      # keeps the image defaults (0 lines, 10 %). ACCEPT_RECORD_COUNTS names the one dump version whose drop
+      # is genuine (the refusal message gives the exact value); remove it again once that version is announced.
+      MUSICBRAINZ_MAX_SKIPPED_LINES:
+      MUSICBRAINZ_MAX_RECORD_DROP_PERCENT:
+      MUSICBRAINZ_ACCEPT_RECORD_COUNTS:
       # Bearer token POST /trigger requires (catalog-api's EXTRACTOR_MUSICBRAINZ_TRIGGER_TOKEN).
       TRIGGER_TOKEN: "${MUSICBRAINZ_TRIGGER_TOKEN:-dev-musicbrainz-trigger-token-change-in-production}"
       RABBITMQ_HOST: rabbitmq
@@ -1236,7 +1256,7 @@ services:
       <<: [*otel-env, *log-rotation-env]
       OTEL_SERVICE_NAME: explore
       API_BASE_URL: "http://api:8004"
-      # Reverse proxies whose X-Forwarded-For Graph Explorer believes (docs/configuration.md#behind-a-reverse-proxy).
+      # Reverse proxies whose X-Forwarded-For Graph Explorer believes (docs/configuration.md#explore-behind-a-reverse-proxy).
       # `:-` makes an empty value the image's own default, so an empty setting never widens trust.
       # Never `*`. Named EXPLORE_* so it cannot be confused with catalog-api's own FORWARDED_ALLOW_IPS.
       FORWARDED_ALLOW_IPS: "${EXPLORE_FORWARDED_ALLOW_IPS:-127.0.0.1}"

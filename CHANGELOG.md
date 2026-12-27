@@ -6,6 +6,20 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
 `git pull`, `just env-init`, `just deploy`. Report vulnerabilities as described in
 [SECURITY.md](SECURITY.md).
 
+## 2026-12-26
+
+- **Every GrooveMap image moves to the 2026-12-26 release set.** Read
+  [The 2026-12-26 release set](docs/homelab.md#the-2026-12-26-release-set) before you upgrade.
+- **The extractors delete old dumps.** Copy any dump you want to keep first. Discogs keeps two
+  complete versions (`DISCOGS_KEEP_VERSIONS`), MusicBrainz one (`MUSICBRAINZ_KEEP_VERSIONS`).
+- **The extractors need trigger tokens.** Run `just secrets-bootstrap` after `git pull`; it adds
+  the two token files and changes nothing else.
+- **Self-service sign-up is closed** unless you set `REGISTRATION_ENABLED=true`.
+- **`NLQ_MODEL` now defaults to catalog-api's own model.** Remove a pinned
+  `claude-sonnet-4-20250514` from `.env`: with NLQ on, the API no longer starts with it.
+- **Behind a reverse proxy,** set `EXPLORE_FORWARDED_ALLOW_IPS` and `EXPLORE_PUBLIC_URL`, and make
+  the proxy keep the console's `Host` header unchanged.
+
 ## 2026-12-16
 
 - **Production containers no longer receive development credentials.** Nothing to do beyond the

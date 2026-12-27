@@ -342,7 +342,7 @@ just env-init      # or: python3 scripts/env-init.py
 just deploy        # or: bash scripts/deploy.sh
 ```
 
-> **PostgreSQL 19.** The reviewed `POSTGRES_IMAGE` is now v19.0.2, and `just env-init` writes it.
+> **PostgreSQL 19.** The reviewed `POSTGRES_IMAGE` is now v19.0.3, and `just env-init` writes it.
 > An install whose bundled PostgreSQL holds 18 data needs
 > [the PostgreSQL 18 to 19 upgrade](postgres-upgrade.md) in a maintenance window. Until then
 > `just deploy` stops with exit 3 before starting anything; `just pg-upgrade rollback` puts the
@@ -357,6 +357,39 @@ Every other line stays byte for byte: `APP_BASE_URL`, the bind addresses, `*_HOS
 `just env-init --force` instead regenerates `.env` from the template; it warns which of your
 values it drops, and the backup still has them.
 `.env` is created private (mode 0600); a rewrite and its backup keep the mode the file already has.
+
+### The 2026-12-26 release set
+
+Every GrooveMap image moves in this set; the full list of breaking changes and how each is handled is in
+[the promotion record](maintenance.md#promotion-of-the-2026-12-26-release-set). Before you redeploy:
+
+- **Copy any dump you want to keep.** The extractors now delete old dumps after a complete run: Discogs keeps
+  the two newest complete versions (`DISCOGS_KEEP_VERSIONS`), MusicBrainz only the newest
+  (`MUSICBRAINZ_KEEP_VERSIONS`, where a value that is not a whole number of 1 or more silently means 1). A
+  deleted dump cannot be brought back.
+- **Run `just secrets-bootstrap` after `git pull`.** It creates the two extractor trigger tokens
+  (`secrets/discogs_trigger_token.txt`, `secrets/musicbrainz_trigger_token.txt`) and leaves every other secret
+  alone. The extractors refuse `POST /trigger` without them, and the console's extraction buttons need them.
+- **Stop the loaders and extractors first** if they are busy, so the schema update finds no open writes.
+  `just deploy` runs `schema-init` before every other GrooveMap service.
+- **Check these settings in `.env`** ([configuration](configuration.md#effective-compose-inputs)):
+  `NLQ_MODEL` must not name the retired `claude-sonnet-4-20250514` (with NLQ on the API would not start; leave it
+  unset); `REGISTRATION_ENABLED=true` only if strangers may sign up (it is closed otherwise); behind a reverse
+  proxy, `EXPLORE_FORWARDED_ALLOW_IPS` and `EXPLORE_PUBLIC_URL`
+  ([Explore behind a reverse proxy](configuration.md#explore-behind-a-reverse-proxy)); and
+  `INSIGHTS_SCHEDULE_START` if you run the rarity computation.
+- **Your proxy must keep the console's `Host` header unchanged**, or its live feed is refused
+  ([the console's proxy requirements](configuration.md#console-session-cookie-and-https)).
+- **With `RELOAD_MODE=seen`,** switch it to `shadow` for one full MusicBrainz reload after the upgrade and check
+  the shadow lines before you go back to `seen` ([Loader seen-list modes](configuration.md#loader-seen-list-modes)).
+- **A rollback to the previous images** brings back neither deleted dumps nor the old password hashes: anyone
+  who signed in on the new API needs a password reset on the old one. Roll back only to a commit that pins the
+  same Neo4j, RabbitMQ and Valkey images you are running: `git diff <that commit> HEAD -- docker-compose.yml`
+  must show no changed `image:` line. Neo4j does not support downgrades
+  ([Upgrade and Migration Guide](https://neo4j.com/docs/upgrade-migration-guide/current/)), so a commit that pins
+  an older Neo4j needs a Neo4j backup taken before the upgrade, restored.
+- **Leave a setting you don't use out of `.env`, never blank.** An empty `NLQ_MODEL=` line stops the API when
+  NLQ is on ([Unset, never blank](configuration.md#effective-compose-inputs)).
 
 ### Grafana now runs as your user
 
@@ -451,7 +484,7 @@ PostgreSQL:
 - **PostgreSQL 18 or newer** (the schema uses `uuidv7()`).
 - **pgvector on the server**: run `ghcr.io/groovemap-music/postgres`, built from
   [groovemap-music/postgres](https://github.com/groovemap-music/postgres), or an equivalent
-  PostgreSQL 18 or newer with pgvector. The image the dedicated stack runs is v19.0.2 (the official
+  PostgreSQL 18 or newer with pgvector. The image the dedicated stack runs is v19.0.3 (the official
   `postgres:19-alpine` plus pgvector); a PostgreSQL 18 data directory cannot start on it, so a
   server on PostgreSQL 18 runs the v18.6.1 release (`postgres:18-alpine` plus pgvector) until its
   administrator upgrades it. Keep the libc your data directory was initialised with: both releases
