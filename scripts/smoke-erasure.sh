@@ -75,6 +75,10 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# catalog-api v0.22.0 refuses to start with a weak signing secret or a malformed encryption key: say so
+# before the wait times out. Names only, never a value.
+"${compose[@]}" config --format json | bash scripts/operator-python.sh scripts/check_app_secrets.py rendered
+
 "${compose[@]}" up -d --wait "${services[@]}"
 "${compose[@]}" ps
 

@@ -76,12 +76,12 @@ IMAGE_OWNERS = {
 # placeholder and syntax-only digests, so these are the only real digests in the tree.
 RELEASED_IMAGE_DIGESTS = {
     "DATABASE_SCHEMA_IMAGE": "0bb516c1f9f59982cde50588a33c51171f1c9044d70e8381b8582eb29d796b09",  # database-schema v0.19.0  gitleaks:allow
-    "CATALOG_API_IMAGE": "0e0d361f68dbb83bd8760278c6862a021e2e4e068138446d1da83a390ce177b5",  # catalog-api v0.20.0  gitleaks:allow
+    "CATALOG_API_IMAGE": "3340506f8d9cba50a311a942b6dfef3d34184a9515a01ce50e0ca0a7b699f8b7",  # catalog-api v0.22.0  gitleaks:allow
     "DISCOGS_INGESTION_IMAGE": "da7ff3d80e43064af20441bf597d7af88fd26aff46b9ec701fdf7c6a2412a19a",  # discogs-ingestion v0.6.1  gitleaks:allow
     "MUSICBRAINZ_INGESTION_IMAGE": "c8c4c3cdd09812174a4267f84315aa25a63dca7f209e1a4e8e5d54c76383a967",  # musicbrainz-ingestion v0.6.1  gitleaks:allow
-    "DISCOGS_GRAPH_ENRICHER_IMAGE": "070ef0637486d2d7a66dda5d85384236821bf24d46050a7cb0bdb5f15ddf43b7",  # discogs-graph-enricher v0.11.0  gitleaks:allow
+    "DISCOGS_GRAPH_ENRICHER_IMAGE": "c04b27ff948d8a6c79fb740dc011286d054eb2c26c9a2c9a2ac279e5723e0e96",  # discogs-graph-enricher v0.11.2  gitleaks:allow
     "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "d1aee0854b99d6824ff96031e78767014d9eee0f6d0806c3cc8ce582513648ff",  # musicbrainz-graph-enricher v0.7.0  gitleaks:allow
-    "DISCOGS_SQL_LOADER_IMAGE": "ce873d2da212a7541b9c3a8227da2dfb01d94a41571812fa81727627610d5fa6",  # discogs-sql-loader v0.8.0  gitleaks:allow
+    "DISCOGS_SQL_LOADER_IMAGE": "6e3c70874b3035b126ba38c5c1ce88bedeab9d680f7f2161fb172c4140aa76c4",  # discogs-sql-loader v0.8.1  gitleaks:allow
     "MUSICBRAINZ_SQL_LOADER_IMAGE": "4db26861897d7361d5e3d1476fe47198429069dcb0cceeea0a28ea725ee2e0fd",  # musicbrainz-sql-loader v0.10.0  gitleaks:allow
     "OPERATIONS_CONSOLE_IMAGE": "6267a23635da40fc6758108c13a573419f3c528aba4a9e82f135a3d67b10494b",  # operations-console v0.7.0  gitleaks:allow
     "GRAPH_EXPLORER_IMAGE": "01a6bb93ffc98cbc48694f9d4f1c072080427254b0b55b8577eab92ff4a0d580",  # graph-explorer v0.10.1  gitleaks:allow
@@ -93,12 +93,12 @@ RELEASED_IMAGE_DIGESTS = {
 # digest (tests keep the two in step). The capability floors below are judged against these.
 RELEASED_IMAGE_VERSIONS = {
     "DATABASE_SCHEMA_IMAGE": "0.19.0",
-    "CATALOG_API_IMAGE": "0.20.0",
+    "CATALOG_API_IMAGE": "0.22.0",
     "DISCOGS_INGESTION_IMAGE": "0.6.1",
     "MUSICBRAINZ_INGESTION_IMAGE": "0.6.1",
-    "DISCOGS_GRAPH_ENRICHER_IMAGE": "0.11.0",
+    "DISCOGS_GRAPH_ENRICHER_IMAGE": "0.11.2",
     "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "0.7.0",
-    "DISCOGS_SQL_LOADER_IMAGE": "0.8.0",
+    "DISCOGS_SQL_LOADER_IMAGE": "0.8.1",
     "MUSICBRAINZ_SQL_LOADER_IMAGE": "0.10.0",
     "OPERATIONS_CONSOLE_IMAGE": "0.7.0",
     "GRAPH_EXPLORER_IMAGE": "0.10.1",
@@ -190,6 +190,17 @@ PAIRED_IMAGE_FLOORS = (
     # so that admin cannot sign in; v0.7.0 is the first console that asks for it and resends the credentials.
     # An admin without two-factor login is unaffected, and a newer console works against an older API.
     ("CATALOG_API_IMAGE", "0.19.0", "OPERATIONS_CONSOLE_IMAGE", "0.7.0"),
+    # catalog-api v0.21.0 leaves records marked `removed_from_discogs` out of graph reads. With discogs-graph-enricher
+    # v0.11.0 still running, a record whose new copy failed to load is wrongly marked removed, so the API would hide
+    # it; v0.11.1 is the first enricher that holds that marking back while a dead letter exists.
+    ("CATALOG_API_IMAGE", "0.21.0", "DISCOGS_GRAPH_ENRICHER_IMAGE", "0.11.1"),
+    # discogs-graph-enricher v0.11.2 orders every changed record by `dump_version`, which discogs-ingestion stamps from
+    # v0.6.0. A changed record without one is held back (logged, counted as unversioned_changes_skipped), so an older
+    # extractor would leave the graph stale.
+    ("DISCOGS_GRAPH_ENRICHER_IMAGE", "0.11.2", "DISCOGS_INGESTION_IMAGE", "0.6.0"),
+    # discogs-sql-loader v0.8.1 dead-letters a record with no `dump_version` as `unversioned`, which vetoes that type's
+    # purge until someone discards it. discogs-ingestion stamps one from v0.6.0; an older extractor fills the DLQ.
+    ("DISCOGS_SQL_LOADER_IMAGE", "0.8.1", "DISCOGS_INGESTION_IMAGE", "0.6.0"),
     # No row for the 2026-12-25 dump_version guards: discogs-sql-loader v0.8.0 needs database-schema v0.18.0's
     # dump_version columns and musicbrainz-sql-loader v0.10.0 needs v0.19.0's columns and MusicBrainz seen lists,
     # but each probes at startup and, without them, logs that the guard (or the entity purge) is off and loads

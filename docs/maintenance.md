@@ -160,6 +160,82 @@ These are records of what was published, not an instruction to deploy. Verify a
 digest against the registry before promoting it, and re-resolve it for any
 platform other than the one the release workflow published.
 
+### Promotion of catalog-api v0.22.0, discogs-graph-enricher v0.11.2 and discogs-sql-loader v0.8.1 (2026-12-27)
+
+Three images move on top of [the 2026-12-26 release set](#promotion-of-the-2026-12-26-release-set), which stays
+otherwise as recorded. Each digest is the multi-arch index, read from GHCR without pulling an image; every index lists
+`linux/amd64` and `linux/arm64`, and on `linux/arm64` `org.opencontainers.image.version` equals the tag and
+`org.opencontainers.image.revision` equals the source revision below.
+
+| Image | Reviewed digest | Source revision | Previous pin and rollback |
+| --- | --- | --- | --- |
+| `catalog-api:v0.22.0` | `sha256:3340506f8d9cba50a311a942b6dfef3d34184a9515a01ce50e0ca0a7b699f8b7` | `37595021f4e3856de8e12783370dc7de2e8f3b22` | `v0.20.0` — `sha256:0e0d361f68dbb83bd8760278c6862a021e2e4e068138446d1da83a390ce177b5` |
+| `discogs-graph-enricher:v0.11.2` | `sha256:c04b27ff948d8a6c79fb740dc011286d054eb2c26c9a2c9a2ac279e5723e0e96` | `0cb30ca9daefa43e85d810d72a442105610e233e` | `v0.11.0` — `sha256:070ef0637486d2d7a66dda5d85384236821bf24d46050a7cb0bdb5f15ddf43b7` |
+| `discogs-sql-loader:v0.8.1` | `sha256:6e3c70874b3035b126ba38c5c1ce88bedeab9d680f7f2161fb172c4140aa76c4` | `565c60c8a37a6320b19b72377fb3c494bf831df2` | `v0.8.0` — `sha256:ce873d2da212a7541b9c3a8227da2dfb01d94a41571812fa81727627610d5fa6` |
+
+**Every release in between was read** (`catalog-api` `v0.21.0` and `v0.22.0`, `discogs-graph-enricher` `v0.11.1` and
+`v0.11.2`, `discogs-sql-loader` `v0.8.1`). The breaking changes and how this deployment handles each:
+
+| Release | Breaking change | Handled |
+| --- | --- | --- |
+| `catalog-api` `v0.22.0` | `JWT_SECRET_KEY` must be at least 32 bytes and not the documentation placeholder, or the service refuses to start. | **Compose**, in `gm-deployment-ms55` (reviewed, lands with this promotion): the base stack gets a signing secret that meets it. Do not deploy this pin without it. |
+| `catalog-api` `v0.22.0` | `ENCRYPTION_MASTER_KEY` must be URL-safe base64 of exactly 32 bytes: a malformed one stops the start, and an unset one leaves Discogs linking answering `503`. At the first start with a key, values stored in clear (users' Discogs tokens and secrets, the app's consumer key and secret) are encrypted in place. | **Compose**, in `gm-deployment-ms55`. Keep the key with `.env` or `secrets/`: what it encrypted cannot be read without it. See [Rolling back after the first start](#rolling-back-catalog-api-after-it-encrypted-discogs-credentials) for what `v0.21.0` and `v0.20.0` do with them. |
+| `catalog-api` `v0.22.0` | Erasing an account now scrubs its address from the admin audit log. Rows of accounts erased on an earlier version keep theirs. | **Docs, one-off.** After the upgrade run `catalog-admin-setup --scrub-erased-audit` once (run it the way you already run `catalog-admin-setup`, in the `api` container), and only if accounts were erased on an earlier version. It rewrites those rows and nothing else; a stack that never erased an account has nothing to scrub. |
+| `catalog-api` `v0.21.0` | Leaves records marked `removed_from_discogs` out of graph reads. | **Paired floor** (new): `catalog-api` `0.21.0` needs `discogs-graph-enricher` `0.11.1`, because `v0.11.0` marks a record whose new copy failed to load as removed. Replay the enricher's dead letters after each load; never purge them. |
+| `catalog-api` `v0.21.0` | Sign-in lockout counts per account and address, so it needs real client addresses. | **Docs and compose already.** `FORWARDED_ALLOW_IPS` stays on its default for the API; the proxies are named in `EXPLORE_FORWARDED_ALLOW_IPS` and `DASHBOARD_FORWARDED_ALLOW_IPS`. |
+| `catalog-api` `v0.21.0` | Rolling back to `v0.20.0` fails requests for accounts with a `password_changed:*` marker in Valkey until the markers are deleted or expire (at least one hour). | **Docs only** (this record). Clear `groovemap:password_changed:*` before a rollback to `v0.20.0`. |
+| `discogs-graph-enricher` `v0.11.2` | A changed record without `dump_version` is held back and counted as `unversioned_changes_skipped` in `/health`. | **Paired floor** (new): needs `discogs-ingestion` `0.6.0`, the first that stamps it. The reviewed `v0.6.1` does. |
+| `discogs-sql-loader` `v0.8.1` | A record with no `dump_version` is dead-lettered as `unversioned` and vetoes that type's purge until discarded. A malformed `dump_version` is dead-lettered as `invalid_dump_version`. | **Paired floor** (new): needs `discogs-ingestion` `0.6.0`. The schema's `dump_version` columns (`database-schema` `0.18.0` and later) are already required by the earlier rows; without them the guard logs that it is off. |
+
+#### Before the upgrade: will the secrets start `catalog-api` `v0.22.0`?
+
+It refuses to start with a `JWT_SECRET_KEY` under 32 bytes or one of the published values, and with an
+`ENCRYPTION_MASTER_KEY` that is not URL-safe base64 of exactly 32 bytes. Check both before `just deploy`, without
+printing either:
+
+- Development stack: `just app-secrets-check` asks Compose what the `api` will get, so `.env`, the shell and an override
+  all count, and `.env` itself is never opened.
+- Production overlay: `just app-secrets-check-files` judges `secrets/jwt_secret_key.txt` and
+  `secrets/encryption_master_key.txt` (a trailing newline is ignored).
+
+Each exits 3 and names the setting and the reason, never a value, length or fingerprint. Secrets made by
+`just deploy`, `just app-secrets` and `scripts/create-secrets.sh` pass (64 hexadecimal characters; 44 base64 characters
+for 32 bytes). A stack that predates them can fail: the old base-file signing secret, a documentation placeholder, or a
+key a person typed. Fix the value, never the check; a new signing secret signs every user out.
+
+#### Where `catalog-api` `v0.22.0` starts, and whether it accepts what it is given
+
+Judged through the scripts and checks, with the merged result of this branch and `gm-deployment-ms55`. No `.env` file was
+opened.
+
+| Place | Starts the `api`? | Signing secret and key | Result |
+| --- | --- | --- | --- |
+| `just check`, CI (`ci.yml`) and `config/validation.env` | No: syntax and Compose rendering only, with placeholder image digests | None set; the bare keys render as absent | **Nothing to accept.** |
+| Production overlay (`docker-compose.prod.yml`) | Yes | `secrets/jwt_secret_key.txt` and `secrets/encryption_master_key.txt`, made by `scripts/create-secrets.sh` as 64 hexadecimal characters and 44 base64 characters; the overlay resets the `.env` keys | **Accepted** for generated files. `just app-secrets-check-files` judges any other. |
+| Homelab smoke (`smoke-homelab.sh`, `smoke-homelab.yml`) | Yes, in CI: `just deploy` in a disposable copy with no `.env` or `secrets/` | Generated by deploy as above | **Accepted.** |
+| Development stack (`just deploy --dev`, `just app-secrets`) | Yes | Generated into `.env` by `just app-secrets` (`ms55`); the old published base value is gone | **Accepted** with `ms55`; without it the `api` has no signing secret and refuses to start. |
+| Released smoke (`smoke-released-stack.sh`), `smoke-erasure.sh`, `smoke-media.sh` | Yes, from the operator's reviewed env file | Whatever that file holds | **Failed silently before:** a file copied from `.env.example` leaves both unset and the `api` exits after a long wait. Fixed: each script now runs `check_app_secrets.py rendered` on the render before anything starts, and stops naming the setting. |
+| Released-fixture smoke, pg-upgrade smoke, `smoke-infra.sh`, cache-isolation overlay | No: extractors and consumers, stores only, or an overlay of a stack that is already running | Not read | **Nothing to accept.** |
+
+The rollback target for all three is the previous pin above, and for `catalog-api` the next section applies. The enricher and loader changes do not touch the schema,
+and neither rolls data back: a graph row the enricher already wrote stays.
+
+#### Rolling back `catalog-api` after it encrypted Discogs credentials
+
+Read in the source at `v0.20.0` and `v0.22.0` (`api/auth.py`, `api/syncer.py`, `api/setup.py`): the encryption format did
+not change. Both encrypt with Fernet under a key derived from `ENCRYPTION_MASTER_KEY` by HKDF-SHA256 with the info
+`oauth-tokens`, so `v0.20.0` reads what `v0.22.0` wrote. What differs is the key's absence:
+
+| `v0.20.0` after `v0.22.0` encrypted the values | Behaviour |
+| --- | --- |
+| **Same key set** | Decrypts the users' Discogs tokens and the app's consumer key and secret. Nothing is lost. |
+| **No key** | `decrypt_oauth_token` returns the stored text as it is, so a Discogs sync sends ciphertext as the token and fails. Nothing is read or written wrongly, and nothing is lost: set the key again and it works. |
+| **A different key** | `decrypt_oauth_token` raises `Failed to decrypt OAuth token`, so every Discogs-linked call fails until the original key returns. |
+
+So a rollback to `v0.20.0` keeps the same `ENCRYPTION_MASTER_KEY` in `.env` or `secrets/`; `v0.20.0` runs with the key set
+and, unlike `v0.22.0`, also with it unset. `v0.20.0` never needs a key to start.
+The `password_changed:*` Valkey markers need clearing first (`v0.21.0`'s breaking change above).
+
 ### Promotion of the 2026-12-26 release set
 
 Twelve releases, tagged 2026-12-25 and 2026-12-26, so every pin moves. Each digest is the index digest of

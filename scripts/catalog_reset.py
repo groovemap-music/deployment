@@ -53,7 +53,7 @@ SECRETS_DIR = ROOT / "secrets"
 # The extractors' POST /trigger tokens. The production overlay mounts them as Docker secrets, so Compose
 # refuses to recreate api or an extractor (stage `start`, after the stores are gone) when one is missing.
 TRIGGER_TOKEN_FILES = ("discogs_trigger_token.txt", "musicbrainz_trigger_token.txt")
-UTC = dt.timezone.utc  # noqa: UP017 - datetime.UTC needs 3.11; operators run stock python3 3.10
+UTC = dt.timezone.utc  # datetime.UTC needs 3.11; operators run stock python3 3.10
 
 # --- targets. Everything destructive below names these literals. ---------------------------
 

@@ -88,6 +88,9 @@ gm_cleanup() {
 trap gm_cleanup EXIT
 
 "${GM_COMPOSE[@]}" config --quiet
+# catalog-api v0.22.0 refuses to start with a weak signing secret or a malformed encryption key. Judge what
+# Compose will hand the api (names only, never a value) before anything starts: .env is not opened here.
+"${GM_COMPOSE[@]}" config --format json | bash scripts/operator-python.sh scripts/check_app_secrets.py rendered
 "${GM_COMPOSE[@]}" up -d --wait "${GM_INFRASTRUCTURE_SERVICES[@]}"
 
 # Schema ownership stays in database-schema. Prove the released one-shot image

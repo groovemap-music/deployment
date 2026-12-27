@@ -160,6 +160,22 @@ deploy *args:
 recovery-manifest *args:
     {{operator_python}} scripts/recovery_manifest.py "$@"
 
+# Read-only, run before upgrading to catalog-api v0.22.0: would it start with the signing secret and the
+# encryption key this stack will give it? Asks Compose what the api will get (.env, the shell and an
+# override included; .env is not opened). Never prints a value. For the production overlay use
+# app-secrets-check-files.
+[group('1-operator')]
+[doc('Read-only: will catalog-api v0.22.0 start with the signing secret and encryption key Compose gives it? Names only.')]
+app-secrets-check:
+    docker compose config --format json | {{operator_python}} scripts/check_app_secrets.py rendered
+
+# The same check for the production overlay, which reads secrets/jwt_secret_key.txt and
+# secrets/encryption_master_key.txt. Never prints a value.
+[group('1-operator')]
+[doc('Read-only: are the production signing secret and encryption key files usable by catalog-api v0.22.0? Names only.')]
+app-secrets-check-files:
+    {{operator_python}} scripts/check_app_secrets.py files --secrets-dir secrets
+
 # Writes .env from .env.example, filling every image digest from the reviewed release set in
 # scripts/check-images.py. Refuses to replace an existing .env unless --force is given, which
 # keeps the old file as a timestamped backup.
