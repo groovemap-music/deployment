@@ -68,7 +68,9 @@ def _cleanup(overlays: list[str], tmp_path: Path, project: str, volume: str) -> 
         command += ["-f", str(path)]
     # The worst case: labelled as this very project's volume, which is the one Compose's `down --volumes`
     # removes by name (it skips a volume labelled for another project, or for none).
-    _docker("volume", "create", "--label", f"com.docker.compose.project={project}", "--label", "com.docker.compose.volume=similar_artists_spool", volume)
+    _docker(
+        "volume", "create", "--label", f"com.docker.compose.project={project}", "--label", "com.docker.compose.volume=similar_artists_spool", volume
+    )
     _docker("run", "--rm", "--network", "none", "-v", f"{volume}:/v", "alpine:latest", "sh", "-c", "echo keep > /v/marker")
     _docker(*command, "--profile", "*", "down", "--volumes", "--remove-orphans")
     survivor = _docker("volume", "ls", "-q", "--filter", f"name=^{volume}$").stdout.strip()
@@ -120,7 +122,20 @@ def test_container_removal_with_volumes_never_takes_a_named_volume() -> None:
     named, container = f"ac19-test-data-{token}", f"ac19-test-server-{token}"
     try:
         _docker("volume", "create", named)
-        _docker("run", "-d", "--name", container, "-v", f"{named}:/named", "-v", "/anonymous", "alpine:latest", "sh", "-c", "echo keep > /named/marker; sleep 60")
+        _docker(
+            "run",
+            "-d",
+            "--name",
+            container,
+            "-v",
+            f"{named}:/named",
+            "-v",
+            "/anonymous",
+            "alpine:latest",
+            "sh",
+            "-c",
+            "echo keep > /named/marker; sleep 60",
+        )
         anonymous = [m["Name"] for m in _mounts(container) if m["Destination"] == "/anonymous"]
         assert len(anonymous) == 1
         _docker("rm", "--force", "--volumes", container)
