@@ -1780,6 +1780,11 @@ NEO4J_BATCH_FLUSH_INTERVAL=2.0
 # Optional - Startup
 STARTUP_DELAY=20                 # Seconds to wait before starting (code default: 5, docker-compose: 20)
 
+# Optional - Withdrawal sweep (musicbrainz-graph-enricher v0.8.0 and later)
+MB_WITHDRAWAL=true               # true | log-only | false (default: true)
+MB_WITHDRAWAL_MAX_SHARE=0.05     # refuse a sweep that would withdraw more than this share (default: 0.05)
+MB_WITHDRAWAL_SHARE_FLOOR=100    # ... and more than this many records (default: 100)
+
 # Optional - Logging
 LOG_LEVEL=INFO
 ```
@@ -1788,6 +1793,23 @@ Internal health port: 8001 (`HEALTH_PORT`). It is not published to the host; use
 `docker compose ps` for status.
 
 **Notes**: Brainzgraphinator enriches existing Neo4j nodes with MusicBrainz metadata (properties, relationships, cross-references). It skips entities without Discogs matches. Consumes from the `groovemap-musicbrainz-{artists,labels,release-groups,releases}` exchanges (prefix set by `MUSICBRAINZ_EXCHANGE_PREFIX`).
+
+#### `MB_WITHDRAWAL`, `MB_WITHDRAWAL_MAX_SHARE` and `MB_WITHDRAWAL_SHARE_FLOOR`
+
+At the end of a MusicBrainz dump (`extraction_complete`) the service withdraws the MusicBrainz data the dump no longer asserts, but
+only for a dump it applied in full. Compose passes the three settings through as `${NAME:-default}`, so **unset or empty gives the
+image's default** (`true`, `0.05`, `100`); an empty value never reaches the image, which would stop at startup with exit status 2.
+
+| Setting | Values | Default | Effect |
+|---|---|---|---|
+| `MB_WITHDRAWAL` | `true`, `log-only`, `false` | `true` | `true` sweeps. `log-only` runs every check and logs, at error level, the refusal the sweep would make with its counts, or, at warning level, what it would withdraw, and changes nothing (that dump is not swept either, so stale data stays one dump longer). `false` skips the sweep. |
+| `MB_WITHDRAWAL_MAX_SHARE` | a share from `0` to `1` | `0.05` | A sweep that would withdraw more than this share of a stream's nodes holding MusicBrainz data, or of its MusicBrainz artist relationships, and more than the floor, is refused. `1` turns the check off. |
+| `MB_WITHDRAWAL_SHARE_FLOOR` | a whole number of `0` or more | `100` | A sweep that withdraws at most this many nodes and this many relationships is never refused for its share, so a small graph can still lose a few entries. |
+
+Any other value stops the service at startup (exit status 2, one log line per setting), and with `restart: on-failure` it loops until the
+value is fixed. A refused sweep is not a failure: the service reports `unhealthy` with the stream under `withdrawal_blocked` and keeps
+consuming. What that means, and what ends it, is in
+[Reading `withdrawal_blocked`](maintenance.md#reading-withdrawal_blocked).
 
 ### Brainztableinator
 

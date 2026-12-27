@@ -75,10 +75,50 @@ check_release_passthrough() {
   return "$failed"
 }
 
+# musicbrainz-graph-enricher v0.8.0 stops startup (exit 2) on an invalid withdrawal setting, so compose must turn an
+# empty .env value into the image's default (true, 0.05, 100), not pass the empty string. Unset and empty must render
+# the default; set must arrive verbatim. Rendered by Compose itself, on the development and production stacks.
+check_withdrawal_settings() {
+  # name:default:custom, split by parameter expansion (bash 3.2 has no associative arrays).
+  local rows=(MB_WITHDRAWAL:true:log-only MB_WITHDRAWAL_MAX_SHARE:0.05:0.2 MB_WITHDRAWAL_SHARE_FLOOR:100:500)
+  local overlay mode row name default custom rendered value expected failed=0
+  for overlay in "" "-f docker-compose.prod.yml"; do
+    for mode in unset empty set; do
+      local args=()
+      for row in "${rows[@]}"; do
+        name=${row%%:*}
+        custom=${row##*:}
+        case "$mode" in
+          unset) args+=(-u "$name") ;;
+          empty) args+=("$name=") ;;
+          set) args+=("$name=$custom") ;;
+        esac
+      done
+      # shellcheck disable=SC2086 # the overlay is zero or two words
+      rendered=$(env "${args[@]}" docker compose --profile musicbrainz --env-file config/validation.env -f docker-compose.yml $overlay config --format json)
+      for row in "${rows[@]}"; do
+        name=${row%%:*}
+        custom=${row##*:}
+        default=${row#*:}
+        default=${default%:*}
+        expected=$default
+        [[ $mode == set ]] && expected=$custom
+        value=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["brainzgraphinator"]["environment"].get(sys.argv[1], "<missing>"))' "$name" <<<"$rendered")
+        if [[ $value != "$expected" ]]; then
+          echo "check-compose: brainzgraphinator $name is '$value' with the value ${mode} in .env${overlay:+ (production)}; expected '$expected'" >&2
+          failed=1
+        fi
+      done
+    done
+  done
+  return "$failed"
+}
+
 check_compose
 check_compose docker-compose.yml docker-compose.prod.yml
 check_discogs_oauth
 check_release_passthrough
+check_withdrawal_settings
 # The cache-isolation overlay is opt-in and renders only on the production stack (it reuses its valkey_password secret).
 check_compose docker-compose.yml docker-compose.prod.yml docker-compose.cache-isolation.yml
 check_compose docker-compose.yml docker-compose.smoke.yml
