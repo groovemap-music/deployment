@@ -43,6 +43,7 @@ if TYPE_CHECKING:
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parent
 PROJECT = "groovemap-pg-upgrade-smoke"
+FALLBACK_READY_SECONDS = 180
 FILES = ("docker-compose.yml", "docker-compose.smoke.yml", "docker-compose.pg-upgrade-smoke.yml")
 SEED = SCRIPTS / "pg-upgrade-rehearsal-seed.sql"
 PROBE = SCRIPTS / "pg-upgrade-rehearsal-probe.sql"
@@ -266,10 +267,18 @@ class Rehearsal:
             what="fresh PostgreSQL 19",
         )  # fmt: skip
         try:
-            for _ in range(180):
-                if _exec(["docker", "exec", name, "pg_isready", "-q", "-U", USER, "-d", "postgres"]).returncode == 0:
+            # Over TCP on loopback (it exists with --network none): the entrypoint first runs a temporary server on
+            # the local socket only, for initdb's init steps, and stops it. pg_isready over the socket answers during
+            # that phase, so a restore started then is cut off when the temporary server stops.
+            for _ in range(FALLBACK_READY_SECONDS):
+                if _exec(["docker", "exec", name, "pg_isready", "-q", "-h", "127.0.0.1", "-U", USER, "-d", "postgres"]).returncode == 0:
                     break
                 time.sleep(1)
+            else:
+                logs = _exec(["docker", "logs", "--tail", "40", name], capture_output=True, text=True)
+                raise RehearsalFailed(
+                    f"the fresh PostgreSQL 19 never accepted TCP connections on 127.0.0.1 within {FALLBACK_READY_SECONDS} s:\n{logs.stdout}{logs.stderr}"
+                )
             started = time.monotonic()
             # The dump recreates the bootstrap role, which initdb already made: that one error is expected.
             completed = _exec(
@@ -280,7 +289,10 @@ class Rehearsal:
             errors = [line for line in completed.stderr.splitlines() if "ERROR" in line]
             unexpected = [line for line in errors if f'role "{USER}" already exists' not in line]
             if completed.returncode != 0 or unexpected:
-                raise RehearsalFailed("the restore reported errors:\n" + "\n".join(unexpected or errors))
+                raise RehearsalFailed(
+                    f"the restore reported errors (psql exit code {completed.returncode}):\n"
+                    + "\n".join(unexpected or errors or completed.stderr.splitlines()[-20:])
+                )
             psql = ["docker", "exec", "-i", name, "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1", "-At", "-U", USER, "-d", DATABASE]
             rows = [line for line in self.run(psql, stdin=upgrade.ROW_COUNTS_SQL).splitlines() if line.strip()]
             probe = [line for line in self.run(psql, stdin=PROBE.read_text()).splitlines() if line.strip()]

@@ -667,3 +667,54 @@ def test_timing_table_renders() -> None:
     table = rehearsal.timing_table({"pg_upgrade_copy": 12.345}, {"source_bytes": upgrade.GIB})
     assert "| fixture size (18 data directory) | 1.00 GiB |" in table.replace("  ", " ") or "1.00 GiB" in table
     assert "12.3 s" in table
+
+
+# --- the rehearsal's fallback wait and its cleanup ----------------------------------------------
+
+
+def _rehearsal(tmp_path: Path) -> Any:
+    return rehearsal.Rehearsal(tmp_path, 10, {})
+
+
+class _Recorder:
+    """A stand-in for rehearse_pg_upgrade._exec: records every argv and answers from `reply`."""
+
+    def __init__(self, reply: Any) -> None:
+        self.calls: list[list[str]] = []
+        self.reply = reply
+
+    def __call__(self, argv: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        self.calls.append(list(argv))
+        code, out, err = self.reply(list(argv))
+        return subprocess.CompletedProcess(list(argv), code, out, err)
+
+
+def test_fallback_waits_for_the_final_server_over_tcp_and_fails_loudly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The entrypoint's temporary init server listens on the socket only; a socket pg_isready answers during it."""
+    recorder = _Recorder(lambda argv: (1, "", "") if "pg_isready" in argv else (0, "last log line", ""))
+    monkeypatch.setattr(rehearsal, "_exec", recorder)
+    monkeypatch.setattr(rehearsal.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(rehearsal, "FALLBACK_READY_SECONDS", 3)
+    instance = _rehearsal(tmp_path)
+    monkeypatch.setattr(instance, "run", lambda *_a, **_k: "")
+    with pytest.raises(rehearsal.RehearsalFailed, match=r"never accepted TCP connections on 127\.0\.0\.1 within 3 s"):
+        instance.fallback([], {})
+    probes = [argv for argv in recorder.calls if "pg_isready" in argv]
+    assert len(probes) == 3
+    assert all(argv[argv.index("-h") + 1] == "127.0.0.1" for argv in probes)
+
+
+def test_fallback_restore_failure_reports_the_exit_code_and_stderr(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def reply(argv: list[str]) -> tuple[int, str, str]:
+        if "pg_isready" in argv:
+            return 0, "", ""
+        if "psql" in argv:
+            return 2, "", "psql: error: connection to server was lost\n"
+        return 0, "", ""
+
+    monkeypatch.setattr(rehearsal, "_exec", _Recorder(reply))
+    instance = _rehearsal(tmp_path)
+    (tmp_path / "groovemap-pg18.sql").write_text("select 1;\n")
+    monkeypatch.setattr(instance, "run", lambda *_a, **_k: "")
+    with pytest.raises(rehearsal.RehearsalFailed, match=r"psql exit code 2[\s\S]*connection to server was lost"):
+        instance.fallback([], {})
