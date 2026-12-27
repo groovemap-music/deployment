@@ -215,7 +215,9 @@ def test_check_images_refuses_a_malformed_floor(tmp_path: Path) -> None:
 def test_the_schema_that_drops_the_day_rollup_is_refused_with_an_api_that_still_reads_it(policy: dict[str, Any]) -> None:
     """The real declaration: schema 0.16.0 drops identity_ledger_work_summary_day, which catalog-api before 0.15.2 reads."""
     # Extractors that predate the trigger token (0.5.1), which an API this old cannot send, so only this row speaks.
-    versions = dict(policy["RELEASED_IMAGE_VERSIONS"], **{CATALOG: "0.15.1", DISCOGS_INGESTION: "0.5.1", MB_INGESTION: "0.5.1", **BEFORE_DUMP_VERSION})
+    versions = dict(
+        policy["RELEASED_IMAGE_VERSIONS"], **{CATALOG: "0.15.1", DISCOGS_INGESTION: "0.5.1", MB_INGESTION: "0.5.1", **BEFORE_DUMP_VERSION}
+    )
     # The problem names the reviewed schema version, which moves with every schema promotion.
     reviewed_schema = versions[SCHEMA]
     assert policy["paired_floor_problems"](versions) == [
@@ -276,10 +278,17 @@ def test_the_console_that_never_asks_for_the_two_factor_code_is_refused_with_cat
     assert policy["paired_floor_problems"](last_before) == []
     assert policy["paired_floor_problems"](dict(versions, **{CONSOLE: "0.7.0"})) == []
     # An API that predates the code check works with any console, so a rollback of both images is allowed.
-    assert policy["paired_floor_problems"](dict(versions, **{CATALOG: "0.18.0", DISCOGS_INGESTION: "0.5.1", MB_INGESTION: "0.5.1", **BEFORE_DUMP_VERSION})) == []
+    assert (
+        policy["paired_floor_problems"](
+            dict(versions, **{CATALOG: "0.18.0", DISCOGS_INGESTION: "0.5.1", MB_INGESTION: "0.5.1", **BEFORE_DUMP_VERSION})
+        )
+        == []
+    )
     # A newer console against an older API is fine: it only asks for the code when the API says it is required.
     assert (
-        policy["paired_floor_problems"](dict(versions, **{CONSOLE: "0.7.0", CATALOG: "0.18.0", DISCOGS_INGESTION: "0.5.1", MB_INGESTION: "0.5.1", **BEFORE_DUMP_VERSION}))
+        policy["paired_floor_problems"](
+            dict(versions, **{CONSOLE: "0.7.0", CATALOG: "0.18.0", DISCOGS_INGESTION: "0.5.1", MB_INGESTION: "0.5.1", **BEFORE_DUMP_VERSION})
+        )
         == []
     )
 
