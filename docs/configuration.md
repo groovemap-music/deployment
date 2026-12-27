@@ -180,7 +180,7 @@ The following groups are interpolated by the executable stack:
 | `RABBITMQ_DLQ_MAX_LENGTH`, `RABBITMQ_DLQ_MAX_LENGTH_BYTES`, `RABBITMQ_DLQ_OVERFLOW` | Catalog dead-letter queue size-cap policy (defaults `50000`, `536870912`, `drop-head`); see [the admin guide](admin-guide.md#dlq-size-cap-policy) |
 | `PUBLISH_MAX_RECORDS_PER_SEC` | Total publish ceiling for `extractor-discogs`, across all files (default `1500`; `0` turns pacing off). Consumers write 530 to 800 records/s, so more only deepens the RabbitMQ backlog |
 | `DISCOGS_KEEP_VERSIONS` | Complete Discogs dump versions `extractor-discogs` keeps on disk (default `2`). Older complete dumps are **deleted** after a run |
-| `MUSICBRAINZ_KEEP_VERSIONS` | The same for `extractor-musicbrainz` (default `1`). Older complete dumps are **deleted** after a run. A value that is not a whole number of 1 or more, such as a typo like `two` or `0`, silently means `1`: the extractor does not warn |
+| `MUSICBRAINZ_KEEP_VERSIONS` | The same for `extractor-musicbrainz` (default `1`). Older complete dumps are **deleted** after a run. Unset or blank means `1`. From musicbrainz-ingestion v0.6.1 any other value that is not a whole number of 1 or more (`0`, `-1`, `1.5`, `two`, `3x`) **stops startup** (the log says `MUSICBRAINZ_KEEP_VERSIONS must be a whole number of 1 or more`, and the container exits with status 1; a restart policy keeps restarting it until the value is fixed), before anything is downloaded or deleted. Spaces around the number and a leading `+` are accepted. v0.6.0 read such a value as `1` without a warning, so a typo such as `3x` deleted every dump but the newest |
 | `DISCOGS_TRIGGER_TOKEN`, `MUSICBRAINZ_TRIGGER_TOKEN` | Development stack only (default: a published dev value, like `INSIGHTS_INTERNAL_SECRET`). Production reads the two `secrets/*_trigger_token.txt` files instead |
 | `RABBITMQ_DISK_FREE_LIMIT_BYTES` | RabbitMQ `disk_free_limit` in bytes (default `2147483648`, 2 GiB, so small self-hosted disks are not left in a permanent alarm). Publishers block below it. A host shared with other databases sets it higher; lux sets `53687091200` (50 GiB). Smoke scripts lower it for small runner disks |
 | `SOURCE_DUMP_ID`, `SOURCE_DUMP_DATE`, `EMBEDDING_PIPELINE_POSTGRES_USERNAME`, `EMBEDDING_PIPELINE_POSTGRES_PASSWORD` | One-shot `embeddings` job only; see [Embeddings job](#embeddings-job) |
@@ -1681,8 +1681,9 @@ The interval and the start time combine as follows:
 - **`INSIGHTS_SCHEDULE_START` set** (`HH` or `HH:MM`, UTC): cycles start at that time of day, then every
   `INSIGHTS_SCHEDULE_HOURS` after it, counted from midnight UTC on 1970-01-01. An interval that divides 24
   (`1`, `2`, `3`, `4`, `6`, `8`, `12`, `24`) gives the same clock times every day: with `6` and a start of
-  `03:00`, cycles run at 03:00, 09:00, 15:00 and 21:00. Any other interval, such as `5` or `7`, moves the
-  clock time from one day to the next. A restart runs nothing until the next scheduled start, and a cycle that
+  `03:00`, cycles run at 03:00, 09:00, 15:00 and 21:00. A whole number of days (`48`, `72`) keeps the clock
+  time too, every second or third day. Any other interval that does not divide 24, such as `5`, `7` or `36`,
+  moves the clock time from one cycle to the next. A restart runs nothing until the next scheduled start, and a cycle that
   overruns its interval waits for the next scheduled start rather than starting off-schedule.
 
 ### Embeddings job

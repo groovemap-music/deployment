@@ -77,14 +77,14 @@ IMAGE_OWNERS = {
 RELEASED_IMAGE_DIGESTS = {
     "DATABASE_SCHEMA_IMAGE": "0bb516c1f9f59982cde50588a33c51171f1c9044d70e8381b8582eb29d796b09",  # database-schema v0.19.0  gitleaks:allow
     "CATALOG_API_IMAGE": "0e0d361f68dbb83bd8760278c6862a021e2e4e068138446d1da83a390ce177b5",  # catalog-api v0.20.0  gitleaks:allow
-    "DISCOGS_INGESTION_IMAGE": "3347dd33a6df67ebdaa62b99290196601edaf3be5c7864399bc6bfebbb2d58bb",  # discogs-ingestion v0.6.0  gitleaks:allow
-    "MUSICBRAINZ_INGESTION_IMAGE": "be2a1b5dd769a4b33d05edf919ad17c960f60b15c5d75009f5d82551ff5ac020",  # musicbrainz-ingestion v0.6.0  gitleaks:allow
+    "DISCOGS_INGESTION_IMAGE": "da7ff3d80e43064af20441bf597d7af88fd26aff46b9ec701fdf7c6a2412a19a",  # discogs-ingestion v0.6.1  gitleaks:allow
+    "MUSICBRAINZ_INGESTION_IMAGE": "c8c4c3cdd09812174a4267f84315aa25a63dca7f209e1a4e8e5d54c76383a967",  # musicbrainz-ingestion v0.6.1  gitleaks:allow
     "DISCOGS_GRAPH_ENRICHER_IMAGE": "070ef0637486d2d7a66dda5d85384236821bf24d46050a7cb0bdb5f15ddf43b7",  # discogs-graph-enricher v0.11.0  gitleaks:allow
     "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "d1aee0854b99d6824ff96031e78767014d9eee0f6d0806c3cc8ce582513648ff",  # musicbrainz-graph-enricher v0.7.0  gitleaks:allow
     "DISCOGS_SQL_LOADER_IMAGE": "ce873d2da212a7541b9c3a8227da2dfb01d94a41571812fa81727627610d5fa6",  # discogs-sql-loader v0.8.0  gitleaks:allow
     "MUSICBRAINZ_SQL_LOADER_IMAGE": "4db26861897d7361d5e3d1476fe47198429069dcb0cceeea0a28ea725ee2e0fd",  # musicbrainz-sql-loader v0.10.0  gitleaks:allow
-    "OPERATIONS_CONSOLE_IMAGE": "ab0f03bf7ddee59fe7a3cd99a992e045f4c84c2efc403b9d3f67c84f6b397955",  # operations-console v0.6.0  gitleaks:allow
-    "GRAPH_EXPLORER_IMAGE": "b8be90004f3d4297ab16c72a0d52fd28694b98ee633fe508d980fecdea623800",  # graph-explorer v0.10.0  gitleaks:allow
+    "OPERATIONS_CONSOLE_IMAGE": "6267a23635da40fc6758108c13a573419f3c528aba4a9e82f135a3d67b10494b",  # operations-console v0.7.0  gitleaks:allow
+    "GRAPH_EXPLORER_IMAGE": "01a6bb93ffc98cbc48694f9d4f1c072080427254b0b55b8577eab92ff4a0d580",  # graph-explorer v0.10.1  gitleaks:allow
     "ANALYTICS_ENGINE_IMAGE": "2aef7552ed1f3cdf51016d4e03c3031f9e022cb7ff3ae0ea9ca53f3180b78ecf",  # analytics-engine v0.12.0  gitleaks:allow
     "POSTGRES_IMAGE": "58daa94571f78c5a787a5bf5be7f1e54f50b64637265ddfa5ee887d2236ab5d4",  # postgres v19.0.3  gitleaks:allow
 }
@@ -94,14 +94,14 @@ RELEASED_IMAGE_DIGESTS = {
 RELEASED_IMAGE_VERSIONS = {
     "DATABASE_SCHEMA_IMAGE": "0.19.0",
     "CATALOG_API_IMAGE": "0.20.0",
-    "DISCOGS_INGESTION_IMAGE": "0.6.0",
-    "MUSICBRAINZ_INGESTION_IMAGE": "0.6.0",
+    "DISCOGS_INGESTION_IMAGE": "0.6.1",
+    "MUSICBRAINZ_INGESTION_IMAGE": "0.6.1",
     "DISCOGS_GRAPH_ENRICHER_IMAGE": "0.11.0",
     "MUSICBRAINZ_GRAPH_ENRICHER_IMAGE": "0.7.0",
     "DISCOGS_SQL_LOADER_IMAGE": "0.8.0",
     "MUSICBRAINZ_SQL_LOADER_IMAGE": "0.10.0",
-    "OPERATIONS_CONSOLE_IMAGE": "0.6.0",
-    "GRAPH_EXPLORER_IMAGE": "0.10.0",
+    "OPERATIONS_CONSOLE_IMAGE": "0.7.0",
+    "GRAPH_EXPLORER_IMAGE": "0.10.1",
     "ANALYTICS_ENGINE_IMAGE": "0.12.0",
     # MAJOR.MINOR is the PostgreSQL release; the last number is groovemap-music/postgres's own revision.
     "POSTGRES_IMAGE": "19.0.3",
@@ -185,6 +185,11 @@ PAIRED_IMAGE_FLOORS = (
     # constraints its MERGEs rely on exist (contracts/neo4j-schema/v1/constraints.json). database-schema
     # v0.4.0 is the first initializer that creates all ten (v0.2.0 and v0.3.0 create nine).
     ("DISCOGS_GRAPH_ENRICHER_IMAGE", "0.11.0", "DATABASE_SCHEMA_IMAGE", "0.4.0"),
+    # From catalog-api v0.19.0, POST /api/admin/auth/login answers 401 `requires_2fa` to an admin with two-factor
+    # login on until the request carries `totp_code`. operations-console v0.6.0 and earlier never send the code,
+    # so that admin cannot sign in; v0.7.0 is the first console that asks for it and resends the credentials.
+    # An admin without two-factor login is unaffected, and a newer console works against an older API.
+    ("CATALOG_API_IMAGE", "0.19.0", "OPERATIONS_CONSOLE_IMAGE", "0.7.0"),
     # No row for the 2026-12-25 dump_version guards: discogs-sql-loader v0.8.0 needs database-schema v0.18.0's
     # dump_version columns and musicbrainz-sql-loader v0.10.0 needs v0.19.0's columns and MusicBrainz seen lists,
     # but each probes at startup and, without them, logs that the guard (or the entity purge) is off and loads

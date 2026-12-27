@@ -436,8 +436,8 @@ def check_secrets(directory: Path, uid: int) -> list[Finding]:
 
 # The extractor writes one JSON object per log line, so its messages are JSON-escaped in the raw
 # text. The checks decode each line and match the decoded `event` text instead; non-JSON lines
-# (the banner, Compose's progress) are not events. discogs-ingestion v0.6.0 (src/discogs/mod.rs,
-# describe_files) logs the finished files sorted and joined by ", ", or `none` for no file:
+# (the banner, Compose's progress) are not events. discogs-ingestion v0.6.0 and v0.6.1 (src/discogs/mod.rs,
+# describe_files) log the finished files sorted and joined by ", ", or `none` for no file:
 # `All processing complete! Finished files: discogs_20000101_releases.xml.gz`.
 FINISHED_FILES = re.compile(r"All processing complete! Finished files: (.*?)\s*$")
 EXCHANGES_SENT = re.compile(r"Extraction complete message sent to all (\d+) exchanges \(version: ([^)]*)\)")

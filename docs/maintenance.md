@@ -170,7 +170,10 @@ and `org.opencontainers.image.revision` equals the source revision below, which 
 each source repository. Every image runs as `1000:1000` except `postgres`, which sets no image user (the official entrypoint
 switches to `postgres`), as `v19.0.2` did. **Not deployed yet**: the lux plan is
 [Lux upgrade: the 2026-12-26 release set](rollout-log.md#lux-upgrade-the-2026-12-26-release-set). Recording a digest
-is not an instruction to deploy it.
+is not an instruction to deploy it. **Four rows were superseded before the window** by patch releases, the
+`discogs-ingestion`, `musicbrainz-ingestion`, `operations-console` and `graph-explorer` ones: the pins in
+`scripts/check-images.py` are [the final lux set](#the-final-lux-set-four-patch-releases), and the rows below keep what this
+first review recorded.
 
 | Image | Reviewed digest | Source revision | Rollback tag and digest |
 | --- | --- | --- | --- |
@@ -209,7 +212,7 @@ every other image. The breaking changes and how this deployment handles each:
 | `catalog-api` `v0.20.0` | Sends the extractors' trigger tokens; deploy it with or before the ingestion `v0.6.0` releases. | **Compose** (gm-deployment-6gg0, already on `main`) and the new paired floors below. |
 | `discogs-ingestion` `v0.6.0`, `musicbrainz-ingestion` `v0.6.0` | `POST /trigger` needs `Authorization: Bearer <TRIGGER_TOKEN>`. | **Compose** (6gg0: `TRIGGER_TOKEN_FILE` from `secrets/*_trigger_token.txt`); `just secrets-bootstrap` creates the two files on an existing install. |
 | `discogs-ingestion` `v0.6.0` | Dumps older than the newest `DISCOGS_KEEP_VERSIONS` (default `2`) complete versions are deleted. | **Compose** (6gg0) and docs: copy any dump to keep before upgrading. |
-| `musicbrainz-ingestion` `v0.6.0` | Every version directory but the newest `MUSICBRAINZ_KEEP_VERSIONS` (default `1`) is deleted once a version is processed; a value below 1 or not a whole number silently means `1`. The volume needs room for `KEEP_VERSIONS + 1` dumps. | **Compose** (6gg0) and docs. |
+| `musicbrainz-ingestion` `v0.6.0` | Every version directory but the newest `MUSICBRAINZ_KEEP_VERSIONS` (default `1`) is deleted once a version is processed; v0.6.0 read a value below 1 or not a whole number as `1` without a warning, and `v0.6.1` stops startup instead (see [the final lux set](#the-final-lux-set-four-patch-releases)). The volume needs room for `KEEP_VERSIONS + 1` dumps. | **Compose** (6gg0) and docs. |
 | both ingestion `v0.6.0` | One malformed record (Discogs) or unparsable line (MusicBrainz) now fails its file; MusicBrainz also refuses an empty entity type or a drop of more than 10 % until `MUSICBRAINZ_ACCEPT_RECORD_COUNTS` names that version. | **Compose and docs.** `DISCOGS_MAX_MALFORMED_RECORDS`, `MUSICBRAINZ_MAX_SKIPPED_LINES`, `MUSICBRAINZ_MAX_RECORD_DROP_PERCENT` and `MUSICBRAINZ_ACCEPT_RECORD_COUNTS` are passed through as bare keys, so the safe image defaults apply until an operator decides otherwise. |
 | both ingestion `v0.6.0` | The control server binds `HEALTH_BIND` (loopback by default) and CORS is gone. | **Not applicable.** Each image sets `HEALTH_BIND=0.0.0.0`, the health checks run inside the container, and this repository publishes neither port. |
 | `discogs-ingestion` `v0.6.0` | A published `CHECKSUM` is required; truncated or short dumps fail the run; the library crate is renamed. | **Not applicable** (nothing to configure; no code here links the crate). |
@@ -264,11 +267,108 @@ only a "proxy" container's address and catalog-api trusting only Explore's:
 
 **Rollout.** One whole-stack window on lux:
 [Lux upgrade: the 2026-12-26 release set](rollout-log.md#lux-upgrade-the-2026-12-26-release-set). Its rollback moves
-only these twelve images back, to the `main` commit just before this promotion, which pins them with the same
+only these twelve images back, to `b592ee8`, the `main` commit just before this promotion, which pins them with the same
 third-party images. It never goes back to a commit that pins `neo4j` `2026.10.2`: Neo4j does not support
 downgrades ([Upgrade and Migration Guide](https://neo4j.com/docs/upgrade-migration-guide/current/), *Downgrades*).
 The third-party images, the dumps the extractors delete, the schema's added columns and lists, password hashes
 upgraded at sign-in and the graph enrichers' one-time rewrites do not roll back.
+
+#### The final lux set: four patch releases
+
+Four of the twelve images moved again before anything was deployed, so the pins in `scripts/check-images.py` are these
+four and the table above keeps what the first review recorded. Each digest is the sha256 of the raw index
+(`docker buildx imagetools inspect --raw ghcr.io/groovemap-music/<image>:<tag> | shasum -a 256`), re-read from GHCR on
+2026-12-27. Every index lists `linux/amd64` and `linux/arm64` (`scripts/check-images.py
+--index-platforms`), and on both platforms `org.opencontainers.image.version` equals the tag,
+`org.opencontainers.image.revision` equals the source revision below (the commit the tag points to), and the image runs
+as `1000:1000`.
+
+| Image | Reviewed digest | Source revision | Previous pin on `main` | Lux rollback (`b592ee8`) |
+| --- | --- | --- | --- | --- |
+| `musicbrainz-ingestion:v0.6.1` | `sha256:c8c4c3cdd09812174a4267f84315aa25a63dca7f209e1a4e8e5d54c76383a967` | `5e2fcc0400ecd24bd76399037f5d940abb2fba76` | `v0.6.0` — `sha256:be2a1b5dd769a4b33d05edf919ad17c960f60b15c5d75009f5d82551ff5ac020` | `v0.5.1` — `sha256:0ca9d5d5bae4bd7310c42098457c6f7200236794163e898cbe1fbfcd4315d87f` |
+| `operations-console:v0.7.0` | `sha256:6267a23635da40fc6758108c13a573419f3c528aba4a9e82f135a3d67b10494b` | `f22cf0f35133310f8b2e647c38a2ba914dfeaa05` | `v0.6.0` — `sha256:ab0f03bf7ddee59fe7a3cd99a992e045f4c84c2efc403b9d3f67c84f6b397955` | `v0.5.1` — `sha256:05815a2a8b3aae2c27cb2080654c2e2a14472ce0546b387481d848ce082170d8` |
+| `graph-explorer:v0.10.1` | `sha256:01a6bb93ffc98cbc48694f9d4f1c072080427254b0b55b8577eab92ff4a0d580` | `d9614c8df4735570de88b1ff2619e5663dc5c02f` | `v0.10.0` — `sha256:b8be90004f3d4297ab16c72a0d52fd28694b98ee633fe508d980fecdea623800` | `v0.9.2` — `sha256:8b2b7af7a0adbd2128750c9f99f9c8aecafffb4c449e1b3b134ba8dceb1ad55e` |
+| `discogs-ingestion:v0.6.1` | `sha256:da7ff3d80e43064af20441bf597d7af88fd26aff46b9ec701fdf7c6a2412a19a` | `a12ac2d0b27d33a64e44546554e92d902ce63250` | `v0.6.0` — `sha256:3347dd33a6df67ebdaa62b99290196601edaf3be5c7864399bc6bfebbb2d58bb` | `v0.5.1` — `sha256:e3cbf5e017c33b66d78af1177a0d88235295f790875e0e0a4408f2c433baf8ba` |
+
+Nothing is rolled back to the previous pin on `main`: it was never deployed, and `discogs-ingestion` `v0.6.0` is the
+release with the old-dump hazard below. Lux rolls back to `b592ee8`, which pins the right-hand column.
+
+**Every release in between was read.** Their CHANGELOG entries and code, at the tags:
+
+| Release | Change | Handled |
+| --- | --- | --- |
+| `musicbrainz-ingestion` `v0.6.1` | `MUSICBRAINZ_KEEP_VERSIONS` is parsed by `parse_keep_versions` in `src/config.rs`: unset or blank (after trimming) is `1`; anything else must parse as a whole number of 1 or more (spaces around it and a leading `+` are accepted); `0`, a negative number, `1.5`, `2 3` or `three` stop startup with `MUSICBRAINZ_KEEP_VERSIONS must be a whole number of 1 or more, got "<value>"` and exit status 1, before any dump is downloaded or deleted. `v0.6.0` read all of those as `1`, so a typo such as `3x` deleted every dump but the newest. | **Compose and docs.** Compose's `${MUSICBRAINZ_KEEP_VERSIONS:-1}` still gives `1` for an unset or blank value, so nothing changes by default; every place that said a bad value silently means `1` now says it stops startup (`docker-compose.yml`, [configuration](configuration.md), [homelab](homelab.md), this record, the lux plan and the changelog). The lux plan checks the value before the window. |
+| `operations-console` `v0.7.0` | Asks for the six-digit two-factor code once catalog-api answers the admin login with `401` and `requires_2fa`, then resends the credentials with `totp_code`. A wrong or used code and a lockout each show a message; recovery codes are not accepted at the admin login. No other change. | **Paired floor** (below) and the lux plan's admin sign-in check. `catalog-api` `v0.19.0` and later refuse an admin with two-factor login on until the request carries the code, and `v0.6.0` never sends it (no `totp` or `requires_2fa` anywhere in its non-test sources). An admin without two-factor login is unaffected. |
+| `graph-explorer` `v0.10.1` | The `/api` proxy lets a name with a slash through (`AC/DC`, `Funk / Soul`, `WARP/123`); `v0.10.0` answered `404` for every such name and reported a miss. A `.` or `..` segment is still refused in any encoding. Credits and collaborator lookups still refuse a slash (gm-catalog-api-ovqn). Table-column and Credits-leaderboard fixes. No setting changes. | **Docs.** The slash reaches the service as `%2F`, and Traefik `v3.6.4` to `v3.6.6` answer `400` to an encoded slash by default (`entryPoints.<name>.http.encodedCharacters.allowEncodedSlash`); `v3.6.7` and later allow it (Traefik's v3 migration notes). The lux plan opens `AC/DC` through Traefik, not Explore's own port. `v0.9.2` lacks the `v0.10.0` proxy path-traversal fix, so Explore stays on `v0.10.0` or later. |
+| `discogs-ingestion` `v0.6.1` | Never publishes an older dump: a failed, unreadable or empty year page fails the check (it is retried) instead of being skipped, `DISCOGS_ROOT/.discogs_high_water.json` records the newest version a check ever started, and a check, restart or trigger offered an older version fails and publishes nothing. A version already done publishes nothing on a restart or check; only its `CHECKSUM` is fetched, and a data file whose published checksum changed (a Discogs re-upload) is processed again. New optional `DISCOGS_RELOAD_VERSION` (`YYYYMMDD`) processes an older version on purpose. | **Compose: nothing to pass.** See [what depends on a restart announcing a version](#what-discogs-ingestion-v061-changes-for-this-repository) below, and the lux plan's `Using version` check. |
+
+**What `discogs-ingestion` `v0.6.1` is for.** `v0.6.0` could pick an old dump when one Discogs year page failed to load:
+retention had already deleted that version's marker, so it was published again and announced complete. A loader that
+does not compare `dump_version` then overwrites newer rows with the older dump, and the purge removes the rows only the
+newer dump has. On lux the loaders' ordering guard does not help at first: `discogs-sql-loader` `v0.7.1` and
+`discogs-graph-enricher` `v0.10.1` store no dump version, and `record_version.py` in `discogs-sql-loader` `v0.8.0` lets
+any record replace a row that has none, so until one full load with the new loaders has finished an older dump could
+overwrite lux's rows, and the purge in `v0.7.1` and `v0.8.0` (rows the finished load did not update, unless 90 % or
+more of a table would go) could remove rows only the newer dump has. `v0.5.1`, which lux runs today, rechecks on
+`PERIODIC_CHECK_DAYS` and at every restart and has the same hazard. **No full Discogs load on lux before
+`v0.6.1`**; the lux plan starts `extractor-discogs` only with the `v0.6.1` image in place.
+
+**Paired floor.** One row is added to `PAIRED_IMAGE_FLOORS`, none relaxed: `catalog-api` `0.19.0` needs
+`operations-console` `0.7.0`. `catalog-api` `v0.19.0` is the first that answers `POST /api/admin/auth/login` with `401`
+and `requires_2fa` to an admin with two-factor login on until `totp_code` is sent; both repositories carry that contract at these tags
+(`api/contracts/operations-console/v1/routes.json` and `contracts/catalog-api/operations-console/v1/routes.json`). Only `operations-console`
+`0.6.0` and earlier are refused with it: a newer console works against an older API, because it asks for the code only
+when the API requires it. The reviewed set (`catalog-api` `0.20.0`) meets the floor; the rollback to `b592ee8` moves
+both back (`catalog-api` `0.18.0`, `operations-console` `0.5.1`), so it never breaks the pair. Rolling back only the
+console would, and `check-images.py` refuses that set.
+
+**Known issues in `catalog-api` `v0.20.0`** (fixes follow in a later release; none is a reason to hold the promotion):
+
+- `catalog-admin-setup --email` on an ordinary user makes that user an operator and does not end their sessions or app
+  tokens (`api/admin_setup.py` upserts `is_admin = TRUE` and touches nothing else). Use it only for operator accounts.
+  `v0.18.0`, which lux runs, has the same `ON CONFLICT ... is_admin = TRUE` upsert (confirmed at that tag).
+- Since `v0.19.0`, wrong passwords for one email lock that account's sign-in for everyone, its owner and the console
+  included (`api/login_throttle.py`): the first 3 wrong passwords cost nothing, each later one locks the email for 30
+  seconds, doubling to a cap of 900 seconds (15 minutes), and a correct password clears the lock; an idle counter expires
+  after an hour. The answer is `429` with `Retry-After`. The throttle fails open when Valkey is unreachable. Lux is
+  reachable from the LAN and Tailscale only. Separately, five wrong two-factor codes lock two-factor login for 15 minutes.
+- Credits and collaborator pages still fail for names with a slash (gm-catalog-api-ovqn).
+
+##### What `discogs-ingestion` `v0.6.1` changes for this repository
+
+Everything in the repository that touches the Discogs extractor was read against the `v0.6.1` code. Nothing relied on a
+restart announcing a finished version again or on loading an older one, so no script or compose setting changed:
+
+- **The deploy and its phase gate** (`scripts/deploy.sh`, `scripts/discogs_import_status.py`, `scripts/status.py`) read the
+  loaders' durable latches and the graph markers. None restarts the extractor or waits for it to announce anything. The
+  phase gate is unaffected.
+- **The catalog reset** (`docs/catalog-reset.md`, `scripts/catalog_reset.py`, `scripts/rehearse_catalog_reset.py`) never
+  relies on a restart: it wipes the stores, starts the extractor, which logs `already processed, skipping` and (now
+  truthfully) publishes nothing, and then **forces** the run with `POST /trigger` (`force_reprocess`). A forced run of the
+  same version passes the high-water check, because the check refuses only a version older than the mark. The reset
+  captures and restores `.extraction_status_<version>.json` and `.discogs_metadata.json` and leaves
+  `.discogs_high_water.json` alone, which is right: it never goes down. The rollback case where a newer dump appeared
+  during the run is worded for `v0.6.1` in the runbook. The rehearsal's `already processed, skipping` check holds, but its
+  `REPORT.json` is tied to a commit and the images, so it must be re-run on the merged commit before a reset.
+- **The smokes** run the packaged fixture once per type from the same version, so no run is offered an older version,
+  and each later run reopens the marker for its own new file. A local manifest has no published `CHECKSUM` to compare, so
+  the completed-version path never reads one. The finished-files, `extraction_complete` and exchange log lines are
+  unchanged between `v0.6.0` and `v0.6.1`. The Homelab smoke runs in CI after the push; it was not run here.
+- **The recovery and rollback docs** already say not to restart the extractor to recreate a latch; `v0.6.1` makes that
+  literal, since a restart of a finished version publishes nothing. The late-recovery pass is a forced trigger and is
+  unaffected. The observation in [the `11ca842` record](#lux-upgrade-to-deployment-11ca842-2026-12-06), that `v0.5.0` re-sent
+  `extraction_complete` for all four types when it resumed a finished version, is history: that is the behaviour
+  `v0.6.1` removes.
+- **After a rollback to `v0.5.1`** the extractor has the old behaviour again (it re-announces a finished version and can
+  pick an old dump). The lux plan keeps `extractor-discogs` from starting after a rollback (a zero-replica override).
+- **`DISCOGS_RELOAD_VERSION` is not passed through by compose, and no documented procedure needs it.** Reprocessing the
+  same version is a forced trigger, which the guard allows. Going back to an *older* version on purpose (for example,
+  Discogs withdraws the newest dump) is not a step in any runbook here; if it happens, set it for that run in the host's
+  override and remove it afterwards, as the `v0.6.1` release notes say. **Never use it to reload a dump that already
+  completed on a graph that holds it** (and never a forced trigger there either): `discogs-graph-enricher` `v0.11.0`
+  skips post-import maintenance for a version already stamped as maintained, so its statistics, stub cleanup and
+  removed-record marking would not run again. The catalog reset's forced run is safe because it wipes Neo4j first, so
+  the stamp is gone.
 
 ### Promotion of the 2026-12-08 follow-up releases
 

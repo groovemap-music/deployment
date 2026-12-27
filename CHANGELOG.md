@@ -10,8 +10,21 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
 
 - **Every GrooveMap image moves to the 2026-12-26 release set.** Read
   [The 2026-12-26 release set](docs/homelab.md#the-2026-12-26-release-set) before you upgrade.
+  `discogs-ingestion` and `musicbrainz-ingestion` are `v0.6.1`, `operations-console` `v0.7.0` and `graph-explorer`
+  `v0.10.1`.
 - **The extractors delete old dumps.** Copy any dump you want to keep first. Discogs keeps two
   complete versions (`DISCOGS_KEEP_VERSIONS`), MusicBrainz one (`MUSICBRAINZ_KEEP_VERSIONS`).
+- **A mistyped `MUSICBRAINZ_KEEP_VERSIONS` stops `extractor-musicbrainz`.** Unset or blank is still `1`. Anything else
+  that is not a whole number of 1 or more (`0`, `-1`, `1.5`, `3x`) exits at startup, before a dump is downloaded or
+  deleted, where `v0.6.0` read it as `1` and deleted every dump but the newest. Check the value before you upgrade.
+- **The Discogs extractor never goes back to an older dump.** `discogs-ingestion` `v0.6.1` records the newest version it
+  started in `.discogs_high_water.json` in the data volume (do not delete it) and publishes nothing for a version it has
+  already finished, so a restart no longer announces it again. Do not start an older extractor image on an existing
+  volume: `v0.5.1` and `v0.6.0` can publish an older dump when one Discogs year page fails to load.
+- **Admins with two-factor login need `operations-console` `v0.7.0` with `catalog-api` `v0.19.0` or later.** The reviewed
+  set has both, and `just check` refuses a set that pairs them with an older console.
+- **Names with a slash open in Graph Explorer** (`AC/DC`) with `v0.10.1`, as long as your reverse proxy passes an encoded
+  slash: Traefik `v3.6.4` to `v3.6.6` refuse it by default, `v3.6.7` and later allow it.
 - **The extractors need trigger tokens.** Run `just secrets-bootstrap` after `git pull`; it adds
   the two token files and changes nothing else.
 - **Self-service sign-up is closed** unless you set `REGISTRATION_ENABLED=true`.
