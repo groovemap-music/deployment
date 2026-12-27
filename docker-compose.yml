@@ -913,8 +913,9 @@ services:
       OTEL_SERVICE_NAME: extractor-musicbrainz
       LOG_LEVEL: info
       MUSICBRAINZ_ROOT: /musicbrainz-data
-      # Complete dump versions kept on disk; older complete ones are deleted after a run. Anything
-      # that is not a whole number of 1 or more silently means 1, so check the spelling.
+      # Complete dump versions kept on disk; older complete ones are deleted after a run. Unset or blank
+      # means 1 (the default below). musicbrainz-ingestion v0.6.1 and later refuse to start on anything
+      # else that is not a whole number of 1 or more (`0`, `-1`, `3x`, `1.5`); v0.6.0 read those as 1.
       MUSICBRAINZ_KEEP_VERSIONS: "${MUSICBRAINZ_KEEP_VERSIONS:-1}"
       PERIODIC_CHECK_DAYS: "3"
       # musicbrainz-ingestion v0.6.0 refuses to announce a dump with an unparsable line, an empty entity type,

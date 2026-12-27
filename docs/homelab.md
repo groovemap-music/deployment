@@ -365,8 +365,16 @@ Every GrooveMap image moves in this set; the full list of breaking changes and h
 
 - **Copy any dump you want to keep.** The extractors now delete old dumps after a complete run: Discogs keeps
   the two newest complete versions (`DISCOGS_KEEP_VERSIONS`), MusicBrainz only the newest
-  (`MUSICBRAINZ_KEEP_VERSIONS`, where a value that is not a whole number of 1 or more silently means 1). A
-  deleted dump cannot be brought back.
+  (`MUSICBRAINZ_KEEP_VERSIONS`: unset or blank means 1, and from `musicbrainz-ingestion` `v0.6.1` any other value that
+  is not a whole number of 1 or more stops the extractor at startup). A deleted dump cannot be brought back.
+- **Start the Discogs extractor only on `discogs-ingestion` `v0.6.1` or later.** Older releases can publish an older
+  dump when one Discogs year page fails to load, and the loaders then overwrite newer rows with it and purge the rest. If
+  you stopped `extractor-discogs`, leave it stopped until the new image is in place. `v0.6.1` keeps the newest version it
+  started in `.discogs_high_water.json` in its data volume (never delete it) and publishes nothing for a version it has
+  already finished, so a restart does not announce it again.
+- **Admins with two-factor login need `operations-console` `v0.7.0`** when `catalog-api` is `v0.19.0` or later; the
+  reviewed set has both, and `just check` refuses a set that does not. Keep the authenticator at hand: recovery codes
+  are not accepted at the admin login.
 - **Run `just secrets-bootstrap` after `git pull`.** It creates the two extractor trigger tokens
   (`secrets/discogs_trigger_token.txt`, `secrets/musicbrainz_trigger_token.txt`) and leaves every other secret
   alone. The extractors refuse `POST /trigger` without them, and the console's extraction buttons need them.

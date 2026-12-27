@@ -347,9 +347,12 @@ just catalog-reset start --state-dir "$W" --apply
 `depends_on` holds them behind `schema-init`, which runs again and finds nothing to do. Then
 `extractor-discogs`, once the consumers' queues are bound. **`insights` stays stopped** until the gate exits 0: it starts
 its first cycle 30 seconds after it starts (analytics-engine before `v0.12.0` runs every computation then;
-`v0.12.0` with no `INSIGHTS_SCHEDULE_START` runs each one with no successful run in the last `INSIGHTS_SCHEDULE_HOURS` (24 by default); with
+`v0.12.0` with no `INSIGHTS_SCHEDULE_START` runs each one with no successful run in the last `INSIGHTS_SCHEDULE_HOURS` hours (24 by default); with
 that set, `v0.12.0` runs nothing before the start time), and its rarity
-transaction blocks vacuum for the whole database. The extractor logs `already processed, skipping`, which is expected, and waits.
+transaction blocks vacuum for the whole database. The extractor logs `already processed, skipping`, which is expected, and waits. On `discogs-ingestion` `v0.6.1` and later that
+line means it published nothing: a restart or check on a finished version is never announced again, and it fetches only the
+version's `CHECKSUM`. (Earlier releases could announce it again on a restart: see
+[the final lux set](maintenance.md#what-discogs-ingestion-v061-changes-for-this-repository).)
 
 **The ledger poll is off for the load.** While writes continue, it would rebuild the Identity Ledger
 on a partial catalog every 6 hours, in one transaction (about 6 to 7 minutes each at full size), and
@@ -373,7 +376,9 @@ Sign in to the console and press **Discogs**, or call the admin endpoint it uses
 `POST /api/admin/extractions/trigger` with `{"source":"discogs"}`. Expect `202`, and exactly once: a
 `409` means a run is active, so stop and look.
 
-The forced run replaces the state marker and reprocesses every file. It still fetches the listing
+The forced run replaces the state marker and reprocesses every file. `discogs-ingestion` `v0.6.1`'s version guard lets it
+through, because the guard refuses only a version older than the newest one `.discogs_high_water.json` records, and this is the
+same version. It still fetches the listing
 and the published `CHECKSUM` file from `data.discogs.com`, so the host needs outbound HTTPS, but it
 hashes each local file and downloads nothing that matches `.discogs_metadata.json` (rehearsal: 4
 data-file requests before and 4 after).
@@ -446,7 +451,7 @@ recreates `api` so the ledger poll is back on, confirms that, and starts `insigh
 
 On analytics-engine before `v0.12.0` it runs every computation in turn, 30 seconds after starting, rarity near
 the end. On `v0.12.0` and later, with `INSIGHTS_SCHEDULE_START` unset, it runs 30 seconds after starting only the
-computations that have no successful run in the last `INSIGHTS_SCHEDULE_HOURS` (24 by default). After a load that kept
+computations that have no successful run in the last `INSIGHTS_SCHEDULE_HOURS` hours (24 by default). After a load that kept
 `insights` stopped for longer than that, that is all of them. Rarity alone took 2 h 04 min on the 2026-11-06 run,
 so plan on about two hours, not one.
 
@@ -457,7 +462,7 @@ after it for a whole cycle before any later reload can begin: at least three hou
 about two. The time you choose must also stay clear of every later reload window, because each day's cycle
 runs at that time whatever is running then. Without the setting, the cycle keeps the time of day of the
 engine's first start, and a restart during a later reload runs at once every computation, rarity included,
-whose last success is more than `INSIGHTS_SCHEDULE_HOURS` (24 by default) old.
+whose last success is more than `INSIGHTS_SCHEDULE_HOURS` (24 by default) hours old.
 
 Confirm with `💾 Release rarity scores stored` in its log and:
 
@@ -548,7 +553,11 @@ purges the queues, clears Valkey again and starts Neo4j.
 - **The markers are what make this safe.** The forced run replaced them, so an untouched extractor
   would resume that run into the old database on its next start. If a newer dump's marker appeared
   during the run, the tool warns and leaves it. Then do not start `extractor-discogs` until you have
-  decided: starting it would process that newer dump into the old database.
+  decided: starting it would process that newer dump into the old database. With `discogs-ingestion` `v0.6.1` that newer
+  version is also the mark in `.discogs_high_water.json`, which this rollback leaves alone and which never goes down, so
+  the extractor cannot be left to run the restored old version by itself: choosing the old dump on purpose would need
+  `DISCOGS_RELOAD_VERSION=<old version>` for that one run (Compose does not pass it, and nothing in this runbook sets it).
+  Keeping the old data means keeping the extractor stopped.
 - It stops if a session is still on `groovemap`. Autovacuum does not count.
 - A change on the shared server is reported and never stops it.
 
