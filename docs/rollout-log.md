@@ -822,7 +822,7 @@ blank entry (`NAME=`) to the container as an empty string, and for `NLQ_MODEL` t
 
 1. **Not during a running extraction or reload.** Every consumer restarts. Go ahead only when the work queues are
    empty (`docker compose exec rabbitmq rabbitmqctl list_queues name messages consumers`), neither extractor's log
-   shows a download or parse in progress, and no `public.loader_extraction_latch` row for the current dumps is open.
+   shows a download or parse in progress (`docker compose logs --tail 100 <service>` reads a stopped container too), and no `public.loader_extraction_latch` row for the current dumps is open.
    No rarity run may be in progress (`insights.computation_log` has no `running` row), and no backup of the
    `groovemap` database may run during the window: `schema-init` needs a brief `ACCESS EXCLUSIVE` lock on eight
    entity tables, and a long reader makes it time out and exit 1. Also check `MUSICBRAINZ_KEEP_VERSIONS` in lux's managed
@@ -831,16 +831,20 @@ blank entry (`NAME=`) to the container as an empty string, and for `NLQ_MODEL` t
    prints nothing, or only an entry left blank (a blank one means the default). A typo such as `3x` or `0` would stop
    `extractor-musicbrainz` at startup in step 7; fix it in `groovemap_host_env` first.
 2. **Copy the dumps you want to keep.** The new extractors delete older dumps after their next complete run, and a
-   deleted dump cannot be restored. List what is on disk:
+   deleted dump cannot be restored. List what is on disk with a throwaway container that mounts each volume read-only, so it
+   works whether the extractors are running or stopped and never starts one. It reuses an image already on lux (the
+   running `rabbitmq` container's), with no network:
 
    ```bash
-   docker compose exec extractor-discogs ls -l /discogs-data
-   docker compose exec extractor-musicbrainz ls -l /musicbrainz-data
+   IMG=$(docker inspect -f '{{.Config.Image}}' groovemap-rabbitmq)
+   docker run --rm --network none --user 0:0 --entrypoint ls -v <project>_discogs_data:/v:ro "$IMG" -l /v
+   docker run --rm --network none --user 0:0 --entrypoint ls -v <project>_musicbrainz_data:/v:ro "$IMG" -l /v
    ```
 
    Discogs keeps the two newest complete versions (four `.xml.gz` files and a state marker each); MusicBrainz keeps
    only the newest processed `YYYYMMDD-HHMMSS` directory. Copy each older one you want off the volume, for example
-   `docker compose cp extractor-musicbrainz:/musicbrainz-data/<version> <backup-dir>/`, and check the copies
+   `docker compose cp extractor-musicbrainz:/musicbrainz-data/<version> <backup-dir>/` (`cp` also reads a stopped
+   container; for Discogs use `docker compose cp extractor-discogs:/discogs-data/<file> <backup-dir>/` the same way), and check the copies
    (`du -sh` and `sha256sum` against the originals). Also check that the MusicBrainz volume has room for two dumps,
    since the next one downloads before the old one is deleted.
 3. **Capture a recovery bundle and choose the rollback commit, before anything changes.** Run
@@ -889,10 +893,12 @@ blank entry (`NAME=`) to the container as an empty string, and for `NLQ_MODEL` t
    The purge in `discogs-sql-loader` `v0.7.1` and `v0.8.0` then deletes rows the older dump lacks (unless 90 % or more
    of a table would go), and lux's loaders store no dump version yet to refuse it. No full Discogs load may happen on
    lux before `v0.6.1` is running. Step 7 starts the extractor on the `v0.6.1` image, and step 8's first check confirms
-   it. Before step 7, check what the checkout will deploy:
-   `docker compose config --images | grep discogs-ingestion` prints the image with digest
-   `da7ff3d80e43064af20441bf597d7af88fd26aff46b9ec701fdf7c6a2412a19a`. (Do not paste a full `docker compose config`
-   anywhere: it holds secrets.)
+   it. Before step 7, check the checked-out commit, not Compose: `.env` still holds the old pins until `env-init` runs
+   inside step 7, so `docker compose config --images` would print the old `v0.5.1` digest now. In the checkout,
+   `grep '"DISCOGS_INGESTION_IMAGE"' scripts/check-images.py` shows the reviewed digest
+   `da7ff3d80e43064af20441bf597d7af88fd26aff46b9ec701fdf7c6a2412a19a` (`# discogs-ingestion v0.6.1`). Right after step 7,
+   `docker compose config --images | grep discogs-ingestion` (or `docker compose ps --format '{{.Service}} {{.Image}}'`)
+   must show that digest. (Do not paste a full `docker compose config` anywhere: it holds secrets.)
 7. **Deploy:** `homelab-deploy --headless --preset groovemap-only`. `env-init` must refresh exactly the twelve
    `*_IMAGE` lines (`.env` backed up as `.env.<timestamp>.bak`; it may also append, commented, keys that
    `.env.example` gained), and the checkout step finds the commit already there. Compose runs `schema-init` first and starts every loader, `api`, `explore`, `dashboard` and `insights`
@@ -977,13 +983,13 @@ All read-only. `<project>` is lux's Compose project name.
 - **Visitor address:** before `EXPLORE_FORWARDED_ALLOW_IPS` is set, one request through Traefik puts Traefik's
   address at the start of the access line in `docker compose logs explore`; that address is the value to set (use
   it in step 4's PR, or a follow-up PR and an `explore` recreate). Once it is set, one request from a phone or laptop
-  through Traefik shows that client's public address at the start of the line in both `docker compose logs explore`
+  through Traefik shows that client's own LAN or Tailscale address (lux has no public one) at the start of the line in both `docker compose logs explore`
   and `docker compose logs api`, never Traefik's.
-- **A name with a slash opens, through lux's public address.** In a browser at lux's public Explore address (the one
-  Traefik serves, never Explore's own port), search for `AC/DC` and open the artist. `explore` `v0.10.1` relies on the
+- **A name with a slash opens, through Traefik.** In a browser at the Explore address Traefik serves (LAN
+  or Tailscale, never Explore's own port), search for `AC/DC` and open the artist. `explore` `v0.10.1` relies on the
   encoded slash (`%2F`) reaching it, and Traefik `v3.6.4` to `v3.6.6` answer `400` to an encoded slash by default
-  (`entryPoints.<name>.http.encodedCharacters.allowEncodedSlash`); `v3.6.7` and later allow it (Traefik's v3 migration
-  notes). Opening it on Explore's own port would skip Traefik and prove nothing about this. Read the Traefik version
+  (`entryPoints.<name>.http.encodedCharacters.allowEncodedSlash`); `v3.6.7` and later allow it (confirmed against Traefik's v3
+  migration notes). Opening it on Explore's own port would skip Traefik and prove nothing about this. Read the Traefik version
   first (`docker inspect` on its container, or its dashboard). If the page says it could not look the name up, or
   Traefik's access log shows `400` for the request, do not roll back: move Traefik to `v3.6.7` or later, or allow the
   encoded slash on that entry point, in the homelab repository. `v0.10.0` answered `404` for every such name, so a `404`
@@ -1015,7 +1021,7 @@ All read-only. `<project>` is lux's Compose project name.
 None blocks the window. Each is fixed in a later release of the owning service.
 
 - **`catalog-admin-setup --email` on an ordinary user makes that user an operator** and does not end their sessions or
-  app tokens (`api/admin_setup.py` in `catalog-api` `v0.20.0`; lux's `v0.18.0` is reported to have it too). Use it only
+  app tokens (`ON CONFLICT (email) DO UPDATE SET ... is_admin = TRUE` in `api/admin_setup.py`, confirmed at `catalog-api` `v0.20.0` and at lux's `v0.18.0`). Use it only
   for operator accounts.
 - **Repeated wrong passwords for one email lock that account's sign-in for everyone,** its owner and the console
   included, since `catalog-api` `v0.19.0` (`api/login_throttle.py`). The first 3 wrong passwords cost nothing; each later
@@ -1048,9 +1054,15 @@ the LAN and Tailscale only). `RELOAD_MODE=shadow` and the trigger-token files ca
 **What a rollback means for the Discogs importer.** The rollback commit pins `discogs-ingestion` `v0.5.1`, which
 rechecks at every restart and on `PERIODIC_CHECK_DAYS`, re-announces a finished version, and can publish an older dump
 when one Discogs year page fails to load; the purge in `discogs-sql-loader` `v0.7.1` and `v0.8.0` then deletes rows only
-the newer dump has. **So after a rollback `extractor-discogs` stays stopped**: the redeploy starts it, so run
-`docker compose stop extractor-discogs` as soon as the redeploy returns, check its log for the version it picked, and
-leave it stopped until a `discogs-ingestion` of `v0.6.1` or later is deployed again. The cost is that no new Discogs
+the newer dump has. **So after a rollback `extractor-discogs` must not start at all**: a plain redeploy starts it, and `v0.5.1` can pick a
+version in its first minutes. Put it in the rollback PR as a lux override, `services.extractor-discogs.deploy.replicas: 0`
+(the production overlay sets `1`). `scripts/deploy_helpers.py`'s override check accepts it (it fixes only `image`, `build`,
+`platform`, `container_name` and `profiles` on a stack service, and reports `ok` for a `replicas` change), and `up --wait`
+has nothing to wait for at zero replicas, so the redeploy should not fail on it, and it removes the container. I have not
+run a redeploy with it: `just status` may list the extractor as missing, which is expected. If the redeploy itself
+refuses, drop the override and run `docker compose stop extractor-discogs` the moment it returns, then read its log for
+the version it picked. To undo it, remove the override (or set `replicas: 1`) in the PR that deploys `discogs-ingestion`
+`v0.6.1` or later, and not before. The cost is that no new Discogs
 dump is imported meanwhile (the loaders keep serving what they hold, and the gate and MusicBrainz are unaffected). Do not
 start it to "see what happens", do not trigger a run from the console, and do not delete `.discogs_high_water.json`
 from the `discogs_data` volume (`v0.5.1` ignores it, `v0.6.1` and later need it).
