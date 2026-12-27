@@ -2293,16 +2293,17 @@ def rendered_app_secret_problems(rendered: Mapping[str, Any]) -> list[str]:
 
 def render_api(docker: Docker, environ: Mapping[str, str]) -> dict[str, Any] | None:
     """The development stack's render, or None when Compose cannot render it here (nothing to compare)."""
-    if environ.get("COMPOSE_FILE"):
-        return None
-    completed = docker.run("compose", "-f", "docker-compose.yml", "--profile", "*", "config", "--format", "json")
+    # No -f: Compose picks the files the stack will really start from (COMPOSE_FILE, .env, docker-compose.override.yml).
+    completed = docker.run("compose", "--profile", "*", "config", "--format", "json")
     if completed is None or completed.returncode != 0:
         return None
     try:
         rendered = json.loads(completed.stdout)
     except json.JSONDecodeError:
         return None
-    return rendered if isinstance(rendered, dict) else None
+    if not isinstance(rendered, dict) or not (rendered.get("services") or {}).get("api"):
+        return None
+    return rendered
 
 
 def app_secrets_command(env_path: Path, environ: Mapping[str, str], template_path: Path | None = None, docker: Docker | None = None) -> int:

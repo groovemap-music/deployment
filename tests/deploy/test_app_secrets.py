@@ -264,6 +264,7 @@ class _FakeCompose:
         self.environment = environment
 
     def run(self, *args: str, timeout: int = 60) -> subprocess.CompletedProcess[str]:
+        del timeout
         rendered = json.dumps({"services": {"api": {"environment": self.environment}}})
         return subprocess.CompletedProcess(args, 0, rendered, "")
 
@@ -271,12 +272,12 @@ class _FakeCompose:
 def test_the_final_check_judges_what_compose_renders_not_what_was_written(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     env = tmp_path / ".env"
     template = tmp_path / "absent.env"
-    good = _FakeCompose({"JWT_SECRET_KEY": GOOD_JWT, "ENCRYPTION_MASTER_KEY": GOOD_KEY})
+    good: Any = _FakeCompose({"JWT_SECRET_KEY": GOOD_JWT, "ENCRYPTION_MASTER_KEY": GOOD_KEY})
     assert helpers.app_secrets_command(env, {}, template, good) == 0
     assert "Compose renders a usable" in capsys.readouterr().out
-    stale = _FakeCompose({"JWT_SECRET_KEY": PUBLISHED, "ENCRYPTION_MASTER_KEY": GOOD_KEY})
+    stale: Any = _FakeCompose({"JWT_SECRET_KEY": PUBLISHED, "ENCRYPTION_MASTER_KEY": GOOD_KEY})
     assert helpers.app_secrets_command(env, {}, template, stale) == 3
     shown = capsys.readouterr()
     assert "JWT_SECRET_KEY: Compose would give" in shown.err and PUBLISHED not in shown.out + shown.err
-    production = _FakeCompose({"JWT_SECRET_KEY_FILE": "/run/secrets/jwt_secret_key"})
+    production: Any = _FakeCompose({"JWT_SECRET_KEY_FILE": "/run/secrets/jwt_secret_key"})
     assert helpers.app_secrets_command(env, {}, template, production) == 0
