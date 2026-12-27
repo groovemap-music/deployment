@@ -30,6 +30,8 @@ REPOSITORY_EXTENSIONS = {
     "embeddings-run",
     "env-init",
     "hygiene",
+    "app-secrets-check",
+    "app-secrets-check-files",
     "performance",
     "pg-upgrade",
     "recovery-manifest",

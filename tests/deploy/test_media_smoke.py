@@ -30,6 +30,7 @@ checkable without containers, and pinned here:
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import importlib.util
 import io
@@ -883,7 +884,17 @@ def run_env_gate(tmp_path: Path, env_body: str | None) -> subprocess.CompletedPr
 
     docker = tmp_path / "docker"
     docker_log = tmp_path / "docker.log"
-    docker.write_text('#!/usr/bin/env bash\nprintf \'%s\\n\' "$*" >>"$DOCKER_LOG"\nexit 1\n')
+    # `config` answers with a usable render so the secrets check passes; anything else fails.
+    render = json.dumps(
+        {
+            "services": {
+                "api": {"environment": {"JWT_SECRET_KEY": "a1" * 32, "ENCRYPTION_MASTER_KEY": base64.urlsafe_b64encode(bytes(range(32))).decode()}}
+            }
+        }
+    )
+    docker.write_text(
+        f'#!/usr/bin/env bash\nprintf \'%s\\n\' "$*" >>"$DOCKER_LOG"\ncase " $* " in *" config "*) printf \'%s\' \'{render}\'; exit 0;; esac\nexit 1\n'
+    )
     docker.chmod(0o755)
 
     env_file = tmp_path / "smoke.env"

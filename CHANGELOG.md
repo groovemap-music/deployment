@@ -14,6 +14,10 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
   and keep the key. Read the [promotion record](docs/maintenance.md#promotion-of-catalog-api-v0220-discogs-graph-enricher-v0112-and-discogs-sql-loader-v081-2026-12-27)
   before you upgrade. `just check` now also refuses a reviewed set that pairs `catalog-api` `0.21.0` or newer with a `discogs-graph-enricher`
   older than `0.11.1`, and the enricher or loader with a `discogs-ingestion` older than `0.6.0`.
+  Before upgrading, run `just app-secrets-check` (or `just app-secrets-check-files` on the production overlay): it says
+  whether the signing secret and the key will start `catalog-api`, naming the setting and never printing a value. The
+  released, erasure and media smoke runs now make the same check before they start the stack. After the upgrade, run
+  `catalog-admin-setup --scrub-erased-audit` once if accounts were erased on an earlier version.
 - **Behind a reverse proxy, set `DASHBOARD_FORWARDED_ALLOW_IPS` too.** The operations console now takes it as its
   `FORWARDED_ALLOW_IPS`, so admin sign-ins reach catalog-api with the visitor's address instead of the proxy's. Unset
   means `127.0.0.1`, which trusts no proxy and changes nothing for a console that is not behind one. Never `*`.
