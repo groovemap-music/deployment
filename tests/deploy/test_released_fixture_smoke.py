@@ -79,8 +79,9 @@ def test_overlay_selects_the_packaged_v1_manifest_and_isolates_state() -> None:
         "tableinator",
         "graphinator",
     }
-    assert set(services) == expected_services
-    assert all(services[name]["container_name"] is None for name in expected_services)
+    # The overlay also resets the fixed container name of every other service (see test_smoke_isolation.py).
+    assert expected_services <= set(services)
+    assert all(service["container_name"] is None for service in services.values())
     assert services["extractor-discogs"]["environment"]["LOCAL_MANIFEST"] == FIXTURE_MANIFEST
     assert services["extractor-discogs"]["environment"]["DATA_QUALITY_RULES"] is None
     assert services["extractor-discogs"]["volumes"] == [
