@@ -242,8 +242,13 @@ the only copy that survives `finish`.
 
 ```bash
 umask 077; W="$HOME/gm-catalog-reset-$(date -u +%Y%m%d)"; mkdir -m 0700 "$W"
+export CATALOG_RESET_ADMIN_USER=<admin-user>
 just catalog-reset preflight --state-dir "$W" --rehearsal-report <path to REPORT.json>
 ```
+
+`CATALOG_RESET_ADMIN_USER` is the superuser role on the shared PostgreSQL server (the `psql -U` role). The tool has no
+default and exits 2 without it, so export it again in every new shell or `tmux` window, or pass `--admin-user <admin-user>`
+to each command instead.
 
 Write `$W` down: the run takes days, and later stages and rollback need it in a new shell. `stop`
 refuses without a pre-flight from the last 6 hours in that directory, and the pre-flight also records
@@ -542,9 +547,11 @@ It changes nothing in the stores until it has checked the old pins and the retai
    ```
 
 2. Run it. It refuses if the pins are not what the stack ran at pre-flight, since a new image on the
-   old schema is what the release order forbids:
+   old schema is what the release order forbids. From a fresh shell, set the admin role again first
+   (or pass `--admin-user <admin-user>`):
 
    ```bash
+   export CATALOG_RESET_ADMIN_USER=<admin-user>
    just catalog-reset rollback --state-dir "$W" --apply
    ```
 

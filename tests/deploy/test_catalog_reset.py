@@ -1652,3 +1652,14 @@ def test_it_refuses_to_run_without_an_explicit_admin_user(monkeypatch: pytest.Mo
     assert "pass --admin-user or set CATALOG_RESET_ADMIN_USER" in capsys.readouterr().err
     monkeypatch.setenv("CATALOG_RESET_ADMIN_USER", "  ")
     assert reset.main(["status"]) == 2
+
+
+def test_the_runbook_sets_the_admin_user_before_its_first_command_and_in_rollback() -> None:
+    doc = (Path(__file__).resolve().parents[2] / "docs" / "catalog-reset.md").read_text()
+    export = "export CATALOG_RESET_ADMIN_USER=<admin-user>"
+    assert export in doc
+    assert doc.index(export) < doc.index("just catalog-reset preflight")
+    rollback = doc.split("\n## Rollback\n", 1)[1].split("\n## ", 1)[0]
+    assert export in rollback
+    assert rollback.index(export) < rollback.index("just catalog-reset rollback")
+    assert "--admin-user" in doc
