@@ -334,6 +334,16 @@ the directory on an existing deployment: the stack would come up on new, empty v
 > connects to, such as this host's LAN IP, before you redeploy, or use an SSH tunnel. The stack's
 > own services use the Docker network and need no change.
 
+> **The development stack (`docker-compose.yml` alone) now has its own API signing secret and encryption key.** It used
+> to sign logins with a value published in this repository and had no encryption key, so anyone who could reach the API
+> could forge a login and linking a Discogs account failed. `just deploy` (or `just app-secrets`) now writes
+> `JWT_SECRET_KEY` and `ENCRYPTION_MASTER_KEY` to `.env` when they are missing or empty, and never replaces a usable one.
+> Replacing the old published signing secret signs everyone out. The first start with an encryption key encrypts any
+> Discogs credentials already stored in clear, so back the key up with `.env` from then on: without it they cannot be read.
+> If you once added the placeholder `your-master-key-here` by hand, catalog-api before v0.21.0 accepted it and may have
+> stored data under it: re-encrypt first with `scripts/migrate-encryption-key.sh`, or unlink and relink Discogs and set
+> up two-factor sign-in again. Production (`docker-compose.prod.yml`) is unchanged: it reads both from `secrets/`.
+
 To move to newly reviewed image digests, pull this repository, refresh `.env` and redeploy:
 
 ```bash

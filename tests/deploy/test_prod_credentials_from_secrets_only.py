@@ -102,7 +102,7 @@ def test_the_base_file_does_set_development_credentials(base_credentials: dict[s
     """Guard the guard: the checks below only mean something while the base file sets these values."""
     assert {"NEO4J_AUTH"} <= base_credentials["neo4j"]
     assert {"RABBITMQ_DEFAULT_USER", "RABBITMQ_DEFAULT_PASS"} <= base_credentials["rabbitmq"]
-    assert {"JWT_SECRET_KEY", "INSIGHTS_INTERNAL_SECRET", "POSTGRES_PASSWORD", "NEO4J_PASSWORD"} <= base_credentials["api"]
+    assert {"JWT_SECRET_KEY", "ENCRYPTION_MASTER_KEY", "INSIGHTS_INTERNAL_SECRET", "POSTGRES_PASSWORD", "NEO4J_PASSWORD"} <= base_credentials["api"]
     assert {"INSIGHTS_INTERNAL_SECRET", "POSTGRES_PASSWORD"} <= base_credentials["insights"]
 
 

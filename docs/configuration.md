@@ -282,9 +282,11 @@ publishes PostgreSQL, Neo4j and RabbitMQ on loopback only; reach them from anoth
 machine through an SSH tunnel (`ssh -L 7474:127.0.0.1:7474 -L 7687:127.0.0.1:7687 <host>`),
 or set `DATA_BIND_ADDRESS` to a trusted address. They have a password but no TLS.
 
-`ENCRYPTION_MASTER_KEY` and `RESEND_API_KEY` are not interpolated: the base file
-carries them only as commented-out entries, and the production overlay delivers
-them as the `encryption_master_key` and `resend_api_key` file secrets.
+`JWT_SECRET_KEY` and `ENCRYPTION_MASTER_KEY` reach the API from `.env` as bare keys in the base file
+(`just deploy` or `just app-secrets` writes them; the base file ships no value), and the production
+overlay resets both and reads the `jwt_secret_key` and `encryption_master_key` file secrets. `RESEND_API_KEY`
+is not interpolated: the base file carries it only as a commented-out entry, and the production overlay
+delivers it as the `resend_api_key` file secret.
 
 `docker compose config --environment` shows interpolation inputs, while
 `just config` and `just config-prod` show the complete effective container
@@ -1012,6 +1014,7 @@ the recipient's own machine.
 - Use a cryptographically random secret of at least 32 bytes in production
 - Rotate the secret to invalidate all existing tokens
 - Never log or expose `JWT_SECRET_KEY`
+- In the development stack, `just deploy` or `just app-secrets` generates one in `.env` (replacing only the old published value, which signs everyone out)
 - In production, supply via `JWT_SECRET_KEY_FILE` pointing to a Docker secret file — see [Production Secrets](#production-secrets)
 
 **Examples**:
