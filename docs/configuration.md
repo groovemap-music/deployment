@@ -1562,6 +1562,36 @@ LOG_LEVEL=INFO
 
 Published health endpoint: <http://localhost:8003/health>.
 
+Compose also passes one setting from `.env` to the console. An unset or empty value gives the default:
+
+| `.env` variable | Reaches the console as | Default | Purpose |
+| --- | --- | --- | --- |
+| `DASHBOARD_FORWARDED_ALLOW_IPS` | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Reverse proxies whose `X-Forwarded-For` the console believes. See [Console behind a reverse proxy](#console-behind-a-reverse-proxy). |
+
+The `DASHBOARD_` prefix keeps it apart from catalog-api's own `FORWARDED_ALLOW_IPS`, which this compose file does
+not take from `.env`.
+
+#### Console behind a reverse proxy
+
+The console's admin proxy forwards the peer address it sees to catalog-api. Behind a reverse proxy that peer
+is the proxy, so every admin sign-in reaches catalog-api from the proxy's address, and catalog-api's protection
+against a stranger locking the operator out does not work for the console. Set `DASHBOARD_FORWARDED_ALLOW_IPS`
+to the proxy's address as the console sees it, the same way as Graph Explorer in
+[Explore behind a reverse proxy](#explore-behind-a-reverse-proxy): one address, never a whole network unless
+the bind is restricted there, and never `*`. Unset or empty means `127.0.0.1`, which trusts no proxy.
+
+Check the address rather than guess. Before you list the proxy, send one sign-in through it and read
+`docker compose logs dashboard`; the access line shows the peer address. Once the proxy is listed, the same
+line shows the visitor's address instead.
+
+**Never set `DASHBOARD_FORWARDED_ALLOW_IPS=*`.** The console would then take the leftmost `X-Forwarded-For`
+entry, which the visitor writes, so a visitor could claim any address to catalog-api.
+
+**catalog-api must trust the console too.** catalog-api believes `X-Forwarded-For` only from its own
+`FORWARDED_ALLOW_IPS` (default `172.20.0.0/16`), which covers the console on the `groovemap` network. If you
+change that subnet in an override, set catalog-api's value to the new subnet in the same override
+([override.md](../skills/groovemap-homelab/references/override.md#subnet)), as for Explore above.
+
 #### Console session cookie and HTTPS
 
 The console signs operators in with an HttpOnly session cookie

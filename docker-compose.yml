@@ -1206,6 +1206,10 @@ services:
       TRACES_URL: "${TRACES_URL:-${GRAFANA_URL:-http://localhost:3000}}"
       API_HOST: api
       API_PORT: "8004"
+      # Reverse proxies whose X-Forwarded-For the console believes (docs/configuration.md#console-behind-a-reverse-proxy).
+      # `:-` makes an empty value the image's own default, so an empty setting never widens trust.
+      # Never `*`. Named DASHBOARD_* so it cannot be confused with catalog-api's own FORWARDED_ALLOW_IPS.
+      FORWARDED_ALLOW_IPS: "${DASHBOARD_FORWARDED_ALLOW_IPS:-127.0.0.1}"
       # The console's session cookie is HttpOnly and Secure by default. The dev stack
       # serves it over plain http on :8003, and Safari (and any browser on a non-localhost
       # host) drops a Secure cookie there, so sign-in would silently fail. The production
