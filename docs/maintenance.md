@@ -182,7 +182,7 @@ deployment handles each:
 | `v0.8.0` | **The withdrawal sweep runs only for a dump the service applied in full.** Every dead letter is persisted per stream and refuses that stream's sweep until a clean newer dump; the signal's `record_counts` must match what was applied (a shortfall requeues up to 3 times, then refuses; none at all is refused); a sweep that would withdraw more than `MB_WITHDRAWAL_MAX_SHARE` of a stream's nodes or relationships, and more than `MB_WITHDRAWAL_SHARE_FLOOR` of them, is refused. A refusal withdraws nothing and reports `unhealthy` with the stream under `withdrawal_blocked`. | **Compose, docs and a paired floor.** The three settings are passed through (below). What `unhealthy` means and what to do is in [Reading `withdrawal_blocked`](#reading-withdrawal_blocked). |
 | `v0.8.0` | **Records without a usable `dump_version` are dead-lettered** (`ContractViolation`, absent, null or not `YYYYMMDD` or `YYYYMMDD-HHMMSS`) and block the stream's sweep. | **Paired floor** (new): needs `musicbrainz-ingestion` `0.4.0`, the first that stamps it on every builder. The reviewed `v0.6.1` does. |
 | `v0.8.0` | **No MusicBrainz relationship touches an ambiguous artist** (one Discogs id given to two MusicBrainz entities); new health counter `relationships_skipped_ambiguous`. | **Docs only** (reader-side). The edges return once a newer dump links the node. |
-| `v0.8.0` | **The startup split marks what it cannot attribute:** the plain `MEMBER_OF` edge it leaves carries `mb_created: true` until the Discogs enricher next writes either artist. | **Docs, and nothing to do for lux.** A graph `v0.7.0` already split has no marks. See [Order against `discogs-graph-enricher`](#order-against-discogs-graph-enricher). |
+| `v0.8.0` | **The startup split marks what it cannot attribute:** the plain `MEMBER_OF` edge it leaves carries `mb_created: true` until the Discogs enricher next writes either artist. | **Docs.** A graph `v0.7.0` already split has no marks. Lux never ran `v0.7.0`: it goes from `v0.6.1` to `v0.8.0`, so its split runs under `v0.8.0` and marks. See [Order against `discogs-graph-enricher`](#order-against-discogs-graph-enricher) and [the lux plan](rollout-log.md#lux-upgrade-from-1865c88-to-the-final-release-set). |
 | `v0.8.0` | **Neo4j schema rights and more store:** four uniqueness constraints created at startup (`CREATE CONSTRAINT ... IF NOT EXISTS`, database `neo4j`) and one ledger node per applied record; about 2.5 GB for a 10 million record dump, and the batched path writes about 9 % fewer records per second. | **Not applicable for rights:** the stack runs `neo4j:2026.11.0-community`, whose one user can create constraints (Enterprise needs the `architect` role; not tested on Enterprise). **Docs for the disk** ([below](#disk-and-speed)). |
 | `v0.8.0` | **New settings `MB_WITHDRAWAL`, `MB_WITHDRAWAL_MAX_SHARE`, `MB_WITHDRAWAL_SHARE_FLOOR`;** an invalid value of any stops startup with exit status 2. | **Compose.** `docker-compose.yml` passes `${MB_WITHDRAWAL:-true}`, `${MB_WITHDRAWAL_MAX_SHARE:-0.05}` and `${MB_WITHDRAWAL_SHARE_FLOOR:-100}`, the image's own defaults, so an unset **or empty** `.env` value gives the default and never reaches the image blank. `scripts/check-compose.sh` renders each unset, empty and set, on the development and production stacks. [Configuration](configuration.md#brainzgraphinator) documents them. |
 
@@ -214,7 +214,10 @@ Do these in order; the release notes checked each step against the code of `v0.8
    warning level, what it would withdraw. Read that log, then set `MB_WITHDRAWAL=true` (or remove the line) and restart before the next dump
    completes. A log-only dump is **not swept**: it changes neither the graph nor the state nodes, so stale MusicBrainz data stays one dump
    longer, and the next dump sweeps what both would have. Dead letters and ledger markers are recorded in every mode. `false` skips the sweep
-   altogether. This is the operator's decision: compose's default stays `true`, the image's.
+   altogether. This is the operator's decision: compose's default stays `true`, the image's. **Upgrading from `v0.6.1`** (lux): the
+   first sweep withdraws nothing in any mode, because `v0.6.1` wrote no stamps and unstamped data is swept only once a node carries an
+   older stamp (`withdrawal_proven`). The second dump is the first that withdraws, so the lux plan keeps `log-only` through it
+   ([the lux plan](rollout-log.md#lux-upgrade-from-1865c88-to-the-final-release-set)).
 
 #### Disk and speed
 
@@ -249,11 +252,13 @@ The first dump after the upgrade can be refused once (`record_count_shortfall`) 
 
 #### Order against `discogs-graph-enricher`
 
-- **Upgrading from `v0.7.0`** (lux): the order does not matter for the split. `v0.7.0` already split the graph, so there is nothing left
+- **Upgrading from `v0.7.0`**: the order does not matter for the split. `v0.7.0` already split the graph, so there is nothing left
   to split and no marks appear. Its existing plain edges stay unmarked and nothing tells them from Discogs' own; a Discogs re-projection after
   the upgrade still deletes the ones Discogs does not list.
-- **Upgrading that skips `v0.7.0`** (from `v0.6.1`): start this service first, so it splits and marks before `discogs-graph-enricher`
-  (from a release before `v0.11.0`) runs the one load that re-projects every artist.
+- **Upgrading that skips `v0.7.0`** (from `v0.6.1`, which is lux): start this service first, so it splits and marks before `discogs-graph-enricher`
+  (from a release before `v0.11.0`) runs the one load that re-projects every artist. That load comes only with a Discogs dump that
+  `graphinator` consumes, never at its startup, so one deploy of both is safe while no Discogs load runs. The lux plan holds
+  `extractor-discogs` when Discogs has a newer dump at the window ([the lux plan](rollout-log.md#lux-upgrade-from-1865c88-to-the-final-release-set)).
 
 #### Dead letters, and ending the extractor hold
 
@@ -268,7 +273,9 @@ The rollback target is the previous pin above. The graph stays valid and `v0.7.0
 `(:MusicBrainzEnricherState)` nodes (`blocked_reason`, `gate: skip_refused`). Nothing needs deleting. Two things change: `v0.7.0` sweeps on
 trust again (no record count, no share limit), which is the bug below, and a clean `extraction_complete` sweeps and clears a block, including
 a `withdrawal_share` refusal. A signal re-published for the dump `v0.8.0` refused makes `v0.7.0` fail on `gate: skip_refused`: do not re-publish
-it. Stop `v0.8.0` before starting `v0.7.0`. Rolling back is not the answer to `withdrawal_blocked`.
+it. Stop `v0.8.0` before starting `v0.7.0`. Rolling back is not the answer to `withdrawal_blocked`. Lux goes back to `v0.6.1`
+(`b592ee8`), not `v0.7.0`: its membership `MERGE` relabels the Discogs half of a split pair, so the lux rollback holds
+`extractor-musicbrainz` ([the lux plan](rollout-log.md#lux-upgrade-from-1865c88-to-the-final-release-set)).
 
 #### Known issue fixed by v0.8.0: the withdrawal sweep removed data the dump still had
 
@@ -277,7 +284,7 @@ dump. Only a record dead-lettered for a missing match key blocked it; a record d
 **lost its MusicBrainz properties and relationships** while health stayed healthy. The first dump after the `v0.6.1` upgrade withdraws nothing
 (`v0.6.1` wrote no stamps), but from the second dump on unstamped data is swept too, so a record dead-lettered in the first dump and not
 replayed is at risk. **Fixed in `v0.8.0`**: the sweep runs only for a dump the service applied in full, and every dead letter refuses it.
-Until `v0.8.0` runs, hold `extractor-musicbrainz` once the first extraction has settled. Data a `v0.7.0` sweep already withdrew is not brought back by
+On an install that runs `v0.7.0`, hold `extractor-musicbrainz` once the first extraction has settled, until `v0.8.0` runs. Lux never ran `v0.7.0`, so it has no hold to end. Data a `v0.7.0` sweep already withdrew is not brought back by
 this release; a record applied again by a later dump is written again.
 
 ### Promotion of catalog-api v0.22.0, discogs-graph-enricher v0.11.2 and discogs-sql-loader v0.8.1 (2026-12-27)
@@ -355,6 +362,11 @@ not change. Both encrypt with Fernet under a key derived from `ENCRYPTION_MASTER
 So a rollback to `v0.20.0` keeps the same `ENCRYPTION_MASTER_KEY` in `.env` or `secrets/`; `v0.20.0` runs with the key set
 and, unlike `v0.22.0`, also with it unset. `v0.20.0` never needs a key to start.
 The `password_changed:*` Valkey markers need clearing first (`v0.21.0`'s breaking change above).
+The same holds for `v0.18.0`, lux's rollback (`b592ee8`), read at that tag: the same Fernet key derivation, the consumer key
+and secret decrypted in `api.py`, `syncer.py`, `setup.py` and `routers/insights_compute.py`, and the same `int()` read of the
+marker. `v0.18.0` also cannot verify the `pbkdf2_sha256$…` hashes that `v0.20.0` and later write at every successful
+sign-in, not only at a password change. The lux plan saves the old hashes before the window and puts them back after a
+rollback ([the lux plan](rollout-log.md#lux-upgrade-from-1865c88-to-the-final-release-set)).
 
 ### Promotion of the 2026-12-26 release set
 
@@ -365,7 +377,7 @@ the released tag on GHCR, re-verified on 2026-12-26 as the sha256 of the raw ind
 and `org.opencontainers.image.revision` equals the source revision below, which is the commit the tag points to in
 each source repository. Every image runs as `1000:1000` except `postgres`, which sets no image user (the official entrypoint
 switches to `postgres`), as `v19.0.2` did. **Not deployed yet**: the lux plan is
-[Lux upgrade: the 2026-12-26 release set](rollout-log.md#lux-upgrade-the-2026-12-26-release-set). Recording a digest
+[Lux upgrade: from 1865c88 to the final release set](rollout-log.md#lux-upgrade-from-1865c88-to-the-final-release-set), one window to the final set. Recording a digest
 is not an instruction to deploy it. **Four rows were superseded before the window** by patch releases, the
 `discogs-ingestion`, `musicbrainz-ingestion`, `operations-console` and `graph-explorer` ones: the pins in
 `scripts/check-images.py` are [the final lux set](#the-final-lux-set-four-patch-releases), and the rows below keep what this
@@ -461,13 +473,14 @@ only a "proxy" container's address and catalog-api trusting only Explore's:
   proxy's own address, and catalog-api saw the proxy too. So `docker compose logs explore` shows the peer address
   until the proxy is listed, then the visitor's ([configuration](configuration.md#explore-behind-a-reverse-proxy)).
 
-**Rollout.** One whole-stack window on lux:
-[Lux upgrade: the 2026-12-26 release set](rollout-log.md#lux-upgrade-the-2026-12-26-release-set). Its rollback moves
-only these twelve images back, to `b592ee8`, the `main` commit just before this promotion, which pins them with the same
+**Rollout.** One whole-stack window on lux, straight to the final set:
+[Lux upgrade: from 1865c88 to the final release set](rollout-log.md#lux-upgrade-from-1865c88-to-the-final-release-set). Its rollback moves
+all twelve images back, to `b592ee8`, the `main` commit just before this promotion, which pins them with the same
 third-party images. It never goes back to a commit that pins `neo4j` `2026.10.2`: Neo4j does not support
 downgrades ([Upgrade and Migration Guide](https://neo4j.com/docs/upgrade-migration-guide/current/), *Downgrades*).
-The third-party images, the dumps the extractors delete, the schema's added columns and lists, password hashes
-upgraded at sign-in and the graph enrichers' one-time rewrites do not roll back.
+The third-party images, the dumps the extractors delete, the schema's added columns and lists, the graph enrichers'
+one-time rewrites, and the hashes of passwords changed or accounts created since do not roll back. Hashes only upgraded
+at sign-in come back from the copy the plan saves before the window.
 
 #### The final lux set: four patch releases
 
