@@ -66,9 +66,10 @@ RETAINED_VOLUME_SUFFIX = "_pre_reset"
 RETAINED_VOLUME_LABEL = "groovemap.catalog-reset=retained"
 UTILITY_CONTAINER = "groovemap-catalog-reset-copy"
 
-# Lux's shared server: `docker exec postgres psql -U datum`. Container and role only, never a database.
+# The shared server: `docker exec <container> psql -U <admin user>`. Container and role only, never a database.
+# The role is the operator's own, so there is no default: it comes from --admin-user or CATALOG_RESET_ADMIN_USER.
 DEFAULT_ADMIN_CONTAINER = "postgres"
-DEFAULT_ADMIN_USER = "datum"
+ADMIN_USER_ENV = "CATALOG_RESET_ADMIN_USER"
 
 # A pre-flight older than this says little about the stack it checked.
 PREFLIGHT_MAX_AGE_SECONDS = 6 * 3600
@@ -1275,7 +1276,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--apply", action="store_true", help="make the changes; without it the stage only prints them")
     parser.add_argument("--state-dir", help="private directory (0700, outside the checkout) for the capture")
     parser.add_argument("--admin-container", default=os.environ.get("CATALOG_RESET_ADMIN_CONTAINER", DEFAULT_ADMIN_CONTAINER))
-    parser.add_argument("--admin-user", default=os.environ.get("CATALOG_RESET_ADMIN_USER", DEFAULT_ADMIN_USER))
+    parser.add_argument(
+        "--admin-user",
+        default=os.environ.get(ADMIN_USER_ENV, ""),
+        help=f"the superuser role on the shared server (or set {ADMIN_USER_ENV}); required",
+    )
     parser.add_argument(
         "--rehearsal-skip-release-floor", action="store_true", help="preflight on a disposable stack only; refused on the groovemap project"
     )
@@ -1290,6 +1295,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if not shutil.which("docker"):
         print("catalog-reset: docker is not on PATH", file=sys.stderr)
+        return 2
+    if not args.admin_user.strip():
+        print(f"catalog-reset: no admin user: pass --admin-user or set {ADMIN_USER_ENV}", file=sys.stderr)
         return 2
     stores = Stores(args.apply, args.admin_container, args.admin_user)
     try:

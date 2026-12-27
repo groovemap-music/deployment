@@ -9,7 +9,7 @@ merge, and it gives a clean baseline on final code.
 commands below need a person on lux: no agent deletes on a host. It has been rehearsed on a
 disposable stack ([Rehearsal](#rehearsal)).
 
-Run everything as `datum` in `/opt/groovemap`, **inside `tmux`**: a dropped session must not take a
+Run everything as the operator account in the install directory (`<install-dir>`), **inside `tmux`**: a dropped session must not take a
 stage with it. Lux sets `COMPOSE_FILE` in `.env`, so write no `-f` list. Each stage below is `just catalog-reset <stage>` (`scripts/catalog_reset.py`). Without
 `--apply` a stage prints what it would do and changes nothing, so read that output first.
 
@@ -33,7 +33,7 @@ neighbour's own legitimate change or a server restart stops the run until you ha
 | Valkey | Every key but session revocations | `UNLINK` by key name in the dedicated instance. Never `FLUSHALL` or `FLUSHDB` | Keys under `revoked:jti:`, `password_changed:` and `legacy-keys:` |
 | Extraction state | Nothing is deleted | The forced run replaces `.extraction_status_<version>.json` in `groovemap_discogs_data` | The dumps and `.discogs_metadata.json`, which is what prevents a re-download |
 
-Not touched: `/opt/groovemap`, `.env`, the override, `secrets/`, the `groovemap-ops` project and its
+Not touched: `<install-dir>`, `.env`, the override, `secrets/`, the `groovemap-ops` project and its
 volumes, every backup, the shared monitoring and `groovemap_musicbrainz_data`. The Compose volumes
 are named by exact name only. Never select by a `groovemap_` prefix:
 `groovemap_grafana_provision_state` belongs to `groovemap-ops`.
@@ -251,7 +251,7 @@ what each service is running, which is rollback's record of the old pins.
 
 
 Read-only, with the stack still up. It checks the window, the admin session (`docker exec postgres
-psql -U datum`), that the running stack really is connected to that server, that `groovemap` is owned
+psql -U <admin-user>`), that the running stack really is connected to that server, that `groovemap` is owned
 by `groovemap` and no retained copy exists, no dump is running, the reviewed digests, the
 [release floor](#before-the-day), the tableinator cap, a rehearsal report for this commit and these
 images, the [empty tables](#what-is-kept), the
