@@ -168,6 +168,13 @@ recovery-manifest *args:
 env-init *args:
     {{operator_python}} scripts/env-init.py {{args}}
 
+# Idempotent: gives the development stack (docker-compose.yml alone) its own API signing secret and
+# encryption key in .env when they are missing or empty. Never overwrites a value; stops on a bad one.
+[group('1-operator')]
+[doc('Write JWT_SECRET_KEY and ENCRYPTION_MASTER_KEY to .env when missing; never overwrites a value.')]
+app-secrets:
+    {{operator_python}} scripts/deploy_helpers.py app-secrets
+
 # One-time (per stack), idempotent: grants the embedding pipeline's login
 # membership in database-schema's embedding_pipeline role. Run once that role
 # exists (pgvector — see docs/maintenance.md#monthly-embedding-refresh),
@@ -197,7 +204,7 @@ similar-artists-run:
 # stack and its overlays); in a checkout deploy has not configured, the development stack.
 [group('3-smoke')]
 [doc('Start the stack from approved digest-pinned .env images and wait until healthy.')]
-smoke:
+smoke: app-secrets
     docker compose up -d --wait
     docker compose ps
 

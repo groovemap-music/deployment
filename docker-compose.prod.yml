@@ -429,6 +429,7 @@ services:
       JWT_SECRET_KEY_FILE: /run/secrets/jwt_secret_key
       NEO4J_PASSWORD: !reset null
       NEO4J_PASSWORD_FILE: /run/secrets/neo4j_password
+      ENCRYPTION_MASTER_KEY: !reset null
       ENCRYPTION_MASTER_KEY_FILE: /run/secrets/encryption_master_key
       # Optional — Resend email (when not set, password reset links are logged)
       RESEND_API_KEY_FILE: /run/secrets/resend_api_key

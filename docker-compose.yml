@@ -742,8 +742,14 @@ services:
       APP_BASE_URL: "${APP_BASE_URL:-http://localhost:8006}"
       JWT_ALGORITHM: HS256
       JWT_EXPIRE_MINUTES: "60"
-      # IMPORTANT: Override JWT_SECRET_KEY with a random 256-bit key in production!
-      JWT_SECRET_KEY: "dev-secret-change-in-production-use-a-256-bit-random-key"
+      # This stack's own signing secret and encryption key, read from .env (`just deploy` or
+      # `just app-secrets` writes both). Bare keys: unset leaves them out, and catalog-api then refuses
+      # to start and names JWT_SECRET_KEY in its log, so nothing falls back to a value published here.
+      # The production overlay resets both and reads secret files instead.
+      JWT_SECRET_KEY:
+      # URL-safe base64 of 32 bytes. Required to link a Discogs account, run catalog-setup --set or use
+      # TOTP two-factor sign-in; derives the OAuth and TOTP keys via HKDF. Back it up with .env.
+      ENCRYPTION_MASTER_KEY:
       LOG_LEVEL: INFO
       NEO4J_HOST: neo4j
       NEO4J_PASSWORD: groovemap
@@ -780,8 +786,6 @@ services:
       # RESEND_API_KEY: "${RESEND_API_KEY:-}"
       # RESEND_SENDER_EMAIL: "${RESEND_SENDER_EMAIL:-noreply@groovemap.music}"
       # RESEND_SENDER_NAME: "${RESEND_SENDER_NAME:-GrooveMap}"
-      # Encryption master key (optional — required for TOTP 2FA, derives OAuth + TOTP keys via HKDF)
-      # ENCRYPTION_MASTER_KEY: "${ENCRYPTION_MASTER_KEY:-}"
       # Shared secret gating the internal /api/internal/insights/* router. MUST match the
       # insights service. Override with a random value in production.
       INSIGHTS_INTERNAL_SECRET: "${INSIGHTS_INTERNAL_SECRET:-dev-internal-insights-secret-change-in-production}"

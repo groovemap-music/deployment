@@ -244,7 +244,10 @@ if [[ "$mode" == prod ]]; then
   helper configure --mode prod
 else
   note "The development stack uses the fixed local credentials and sizes in docker-compose.yml;"
-  note "no secrets or sizing to write."
+  note "no database secrets or sizing to write. It does need its own API signing secret and encryption key in .env:"
+  status=0
+  helper app-secrets || status=$?
+  ((status == 0)) || exit "$status"
 fi
 
 # The files every Compose call names, in order. The external-store overlays come right after the

@@ -173,6 +173,11 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --wait
 MusicBrainz starts with this command only when `COMPOSE_PROFILES=musicbrainz` is set in
 `.env`; see [Upgrading an existing deployment](homelab.md#upgrading-an-existing-deployment).
 
+If you start the development stack yourself with a plain `docker compose up`, run `just app-secrets` first
+(or `python3 scripts/deploy_helpers.py app-secrets`). Without `JWT_SECRET_KEY` in `.env` the `api` container
+refuses to start and Compose restarts it again and again, so the stack never turns healthy. The reason is one
+command away: `docker compose logs --tail 20 api` names the missing setting.
+
 ## Service endpoints
 
 The base configuration publishes these local endpoints:

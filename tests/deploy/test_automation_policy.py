@@ -20,6 +20,7 @@ JUST: str = just_executable
 
 # Recipes beyond the shared capability vocabulary (automation docs/justfile-contract.md, "Repository-specific extensions").
 REPOSITORY_EXTENSIONS = {
+    "app-secrets",
     "catalog-reset",
     "config",
     "config-prod",
