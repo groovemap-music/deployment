@@ -61,7 +61,7 @@ services:
   # only over a connection verified that way (valkey-cli never checks the host name). No
   # credential reaches a command line.
   store-check-valkey:
-    image: valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+    image: valkey/valkey:9.2.2-alpine@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
     container_name: groovemap-store-check-valkey
     hostname: store-check-valkey
     user: "${UID:-1000}:${GID:-1000}"
