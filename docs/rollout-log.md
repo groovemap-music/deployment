@@ -1024,8 +1024,11 @@ at all: a blank `NAME=` reaches the container as an empty string
 14. **Move the checkout and create the trigger tokens.** In lux's checkout, run
     `git fetch origin && git checkout --detach <target>`, then `just secrets-bootstrap`. It must report creating
     exactly `secrets/discogs_trigger_token.txt` and `secrets/musicbrainz_trigger_token.txt` and leave every other
-    secret alone. Then `stat -c '%a %s %n' secrets/*_trigger_token.txt` prints `600` and a non-zero size for each. If
-    only the homelab play may write the checkout, do this through it, still before step 17.
+    secret alone. Then `stat -c '%a %s %n' secrets/*_trigger_token.txt` prints `600` and a non-zero size for each. Run
+    both as the checkout's owner account (`<runtime-user>`): files made as root fail the homelab play's check. The play does this
+    itself in step 17, before `scripts/deploy.sh` starts. It hides the bootstrap output (`no_log`), and its own assert
+    (both token files exist, are regular, `0600`, owned by `<runtime-user>`, not empty) takes the place of the report and the
+    `stat` check above.
 15. **Stop the writers and long readers.**
     `docker compose stop extractor-musicbrainz tableinator brainztableinator graphinator brainzgraphinator insights`.
     `extractor-discogs` is already stopped. Expect `docker compose ps -a` to show all seven exited. `api`, `dashboard`
@@ -1058,10 +1061,13 @@ at all: a blank `NAME=` reaches the container as an empty string
     rollback. The restore is rollback step 4.
 17. **Deploy:** `homelab-deploy --headless --preset groovemap-only`. Expect `env-init` to refresh exactly the twelve
     `*_IMAGE` lines (keeping `.env.<timestamp>.bak`), `schema-init` to exit 0, and every GrooveMap service and the
-    three third-party services above to be recreated. Anything else recreated: stop and ask. One failure is expected
+    third-party services this set changes to be recreated: `neo4j`, `rabbitmq`, `valkey`, `valkey-exporter`
+    (`v1.99.0` to `v1.100.0`) and `otel-collector` (`0.166.0` to `0.167.0`). `victoria-metrics` and `grafana` change
+    their images too (`v1.157.0` to `v1.158.0`, `13.3.2` to `13.4.0`), but lux runs them at zero replicas, so the
+    deploy starts neither. Anything else recreated: stop and ask. One failure is expected
     and harmless. If the deploy exits 1 naming `groovemap-brainzgraphinator` as unhealthy while step 18's ready line has
     not appeared yet, the split is still running. The container reads unhealthy after its 60 s start period and three
-    failed 30 s probes. Wait for the ready line, then run the same deploy again; it should recreate nothing. Not tested.
+    failed 30 s probes. Wait for the ready line, then run the same deploy again. It recreates nothing and completes what the play skipped after the failure (the Grafana tasks and `lux-cronduit`). Not tested.
 18. **Watch `brainzgraphinator` finish its split.**
     `docker compose logs -f brainzgraphinator | grep -E 'Split memberships|ready and consuming|Failed to|not removing data'`.
     Expect these lines, in order:
@@ -1209,8 +1215,11 @@ way:
    to `brainzgraphinator` itself (steps 26 and 27),
    `docker inspect -f '{{.State.StartedAt}}' groovemap-brainzgraphinator` is later than the deploy, and its log has no
    `not removing data` warning. It stays `unhealthy` until the next clean dump sweeps.
-5. Run by hand whatever the play skipped after the failure, at least the recovery bundle
-   (`--preset groovemap-recovery-only`). What the play skips is in the homelab repository and was not checked here.
+5. Rerun the same preset once the ready line has appeared. In the window, that completes what the play skipped after the
+   failure: the Grafana dashboard copy, the datasource, the shared-Grafana restart, the checklist line and
+   `lux-cronduit`, which otherwise keeps the old analytics-engine image. A `withdrawal_blocked` stop is not cleared by a
+   rerun, so for that case steps 1 to 4 above apply. The recovery bundle is never part of `groovemap-only`: capture it
+   with `--preset groovemap-recovery-only` when step 20 or the plan asks for it.
 
 `deploy.sh` exiting 1 was reproduced for an unchanged unhealthy container. For one the deploy just recreated, steps 2
 to 4 were not tested. A block is no reason to roll back.
@@ -1242,10 +1251,9 @@ image on a stack service (deploy exits 3). Never use the recovery bundle's `depl
    Deleting them lets those accounts' older tokens stand. Not tested.
 2. **Homelab PR.** It moves `groovemap_ref` to `b592ee8` and the Cronduit job's `image` back. It holds both
    extractors at zero replicas through the homelab switches, which write `services.<extractor>.deploy.replicas: 0` into
-   lux's override (the reasons are below). Homelab has the `extractor-discogs` switch today, and the one for
-   `extractor-musicbrainz` is being added. Until it lands, run `docker compose stop extractor-musicbrainz` and
-   `docker update --restart=no groovemap-extractor-musicbrainz` the moment the deploy returns, then read its log to
-   see whether it started a run. The settings and the trigger-token files can stay, because the older images ignore
+   lux's override (the reasons are below). Homelab has both switches, `groovemap_extractor_discogs_disabled` and
+   `groovemap_extractor_musicbrainz_disabled`; the musicbrainz one lands with the upgrade PR, so no manual stop is
+   needed. The settings and the trigger-token files can stay, because the older images ignore
    them. Merge it with the operator's approval.
 3. **Deploy and check.** Run `homelab-deploy --headless --preset groovemap-only`. Then
    `docker compose ps --format '{{.Service}} {{.Image}}'` should show the twelve previous digests (listed at
