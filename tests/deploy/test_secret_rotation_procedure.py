@@ -26,14 +26,17 @@ if TYPE_CHECKING:
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-IMAGE = "postgres:19-alpine"
+# CI points this at the stack's reviewed PostgreSQL image (already pulled by the homelab smoke) and turns a missing image
+# into a failure; locally the test uses an image that is already present and never pulls one.
+IMAGE = os.environ.get("GROOVEMAP_TEST_POSTGRES_IMAGE", "postgres:19-alpine")
+REQUIRED = bool(os.environ.get("GROOVEMAP_REQUIRE_CONTAINER_TESTS"))
 OLD = "OldPasswordOldPasswordOldPassword00"
 NEW = "NewPasswordNewPasswordNewPassword11"
 
 COMPOSE = """\
 services:
   postgres:
-    image: postgres:19-alpine
+    image: {image}
     pull_policy: never
     environment:
       POSTGRES_USER_FILE: /run/secrets/postgres_username
@@ -83,7 +86,7 @@ def stack() -> Iterator[tuple[Path, dict[str, str]]]:
 
     env = {**os.environ, "COMPOSE_PROJECT_NAME": project, "COMPOSE_FILE": "docker-compose.yml"}
     env.pop("NEW", None)
-    (tmp_path / "docker-compose.yml").write_text(COMPOSE)
+    (tmp_path / "docker-compose.yml").write_text(COMPOSE.replace("{image}", IMAGE))
     secrets = tmp_path / "secrets"
     secrets.mkdir()
     (secrets / "postgres_username.txt").write_text("groovemap")
@@ -117,7 +120,7 @@ def _can_login(root: Path, env: dict[str, str], password: str) -> bool:
     return result.returncode == 0 and result.stdout.strip() == "1"
 
 
-@pytest.mark.skipif(not _docker_has_image(), reason=f"no local {IMAGE} image; this test never pulls one")
+@pytest.mark.skipif(not REQUIRED and not _docker_has_image(), reason=f"no local {IMAGE} image; this test never pulls one")
 def test_the_documented_block_rotates_the_password_and_survives_a_recreate(stack: tuple[Path, dict[str, str]]) -> None:
     root, env = stack
     assert _can_login(root, env, OLD)
@@ -135,7 +138,7 @@ def test_the_documented_block_rotates_the_password_and_survives_a_recreate(stack
     assert _can_login(root, env, NEW)
 
 
-@pytest.mark.skipif(not _docker_has_image(), reason=f"no local {IMAGE} image; this test never pulls one")
+@pytest.mark.skipif(not REQUIRED and not _docker_has_image(), reason=f"no local {IMAGE} image; this test never pulls one")
 @pytest.mark.parametrize("failure", ["empty", "short", "server_down"])
 def test_a_failing_block_leaves_the_secret_file_and_the_server_as_they_were(stack: tuple[Path, dict[str, str]], failure: str) -> None:
     root, env = stack

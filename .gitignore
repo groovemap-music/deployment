@@ -10,6 +10,8 @@ data/
 # Environments
 ###
 .env
+# Written by the encryption-key rotation (docs/maintenance.md#replacing-the-key): it holds the old key and every other secret.
+.env.before-rotation
 .venv
 env/
 venv/

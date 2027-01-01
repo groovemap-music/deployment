@@ -519,8 +519,10 @@ def test_the_refusal_points_at_rotation_sections_that_exist_and_carry_real_comma
     section = maintenance[maintenance.index("\n## Secrets\n") : maintenance.index("\n## Grafana Viewer token")]
     for command in ("ALTER ROLE", "ALTER CURRENT USER SET PASSWORD", "rabbitmqctl change_password", "--force-recreate"):
         assert command in section, command
-    # The key migration script is for the legacy Fernet key only; the guide must say it is not a rotation.
-    assert "gm-deployment-who2" in section and "do not run it with a master key as `--old-key`" in section
+    # The key rotation is a script that moves every stored value in one transaction, with a reset for locked-out users.
+    for text in ("migrate-encryption-key.sh --old-master-key", "--dry-run", "--reset-two-factor", "--discard-unreadable", "users.totp_secret"):
+        assert text in section, text
+    assert "There is no supported way to replace" not in section
     # Every store password the bootstrap generates has a procedure in the guide.
     for name in ("postgres_password", "neo4j_password", "rabbitmq_password", "encryption_master_key"):
         assert name in section, name

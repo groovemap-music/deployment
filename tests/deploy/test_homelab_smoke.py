@@ -590,7 +590,7 @@ def test_the_workflow_runs_on_linux_with_pinned_tools_and_no_secrets() -> None:
     # (the runner's XDG_RUNTIME_DIR broke `just hygiene --fetch`, run 47481572018). Every sudo that
     # runs as the operator must go through `env -i`, and the probe must run a real shebang recipe.
     operator_sudos = [line.strip() for line in text.splitlines() if "sudo -u" in line]
-    assert len(operator_sudos) == 2, operator_sudos
+    assert len(operator_sudos) == 3, operator_sudos  # probe, smoke, and the secret-rotation proof
     assert all("env -i" in line for line in operator_sudos), operator_sudos
     assert "XDG_RUNTIME_DIR" in text  # named by the probe, so a leak fails there with a clear message
     assert "just --justfile" in text and "#!/usr/bin/env bash" in text

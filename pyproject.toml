@@ -17,10 +17,12 @@ dependencies = [
 [dependency-groups]
 dev = [
     "build>=1.6.1",
+    "cryptography>=46",
     "cyclonedx-bom>=7.5.0",
     "mypy>=2.4.0",
     "pip-audit>=2.10.1",
     "pip-licenses>=5.5.5",
+    "psycopg[binary]>=3.2",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.4.0",
     "pytest-cov>=7.1.0",
