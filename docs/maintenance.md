@@ -3233,11 +3233,14 @@ notice a changed secret file: a container keeps the contents it started with unt
 recreated (`docker compose up -d --force-recreate`).
 
 So rotate a store password in this order: change it **inside the store** while the old file is
-still in place, write the new file, then recreate the services. Run the blocks from the checkout
-with the stack up (`COMPOSE_FILE` in `.env` selects the production overlay), when no import is
-running, because the services that use the credential restart. Each new value goes in through
-standard input or the environment, never as an argument on the host. Use this generator, because
-a quote or `$` in a password breaks the blocks below, and keep the old file until the end:
+still in place, **prove the new password logs in**, only then write the new file, then recreate
+the services. Each block below does that as one command (`bash -euo pipefail`): it stops at the
+first failure and leaves `secrets/` as it was, and if the new password does not log in it puts
+the old one back inside the store. The PostgreSQL logins connect to the container's own address, not `127.0.0.1`: the image trusts every connection from loopback, so a login there would succeed with any password and prove nothing. Paste a whole block at once. (Every `docker` call that is not fed by its own here-document has `</dev/null`: without it `docker exec` would read the rest of the block from standard input and the block would end early, exit 0, with the file unchanged.) Run it from the checkout with the
+stack up (`COMPOSE_FILE` in `.env` selects the production overlay), when no import is running,
+because the services that use the credential restart. The new value goes in through standard
+input or the environment, never as an argument on the host. Use this generator, because a quote
+or `$` in a password breaks the blocks; an empty or short `NEW` stops them:
 
 ```bash
 umask 077
@@ -3245,56 +3248,133 @@ NEW="$(python3 -c 'import secrets, string; a = string.ascii_letters + string.dig
 export NEW
 ```
 
+The old value is kept in the block's own shell, not in a `secrets/*.old` file: the placeholder scan reads
+every file in `secrets/`, so a leftover copy of a placeholder would refuse the next `just secrets-bootstrap`.
+
 ### Store passwords
 
 **PostgreSQL** (`postgres_password.txt`; the role is named in `postgres_username.txt`):
 
 ```bash
-cp -p secrets/postgres_password.txt secrets/postgres_password.txt.old
-docker compose exec -T -e NEW postgres sh -c 'psql -U "$(cat /run/secrets/postgres_username)" -d groovemap -v ON_ERROR_STOP=1 -v "user=$(cat /run/secrets/postgres_username)"' <<'SQL'
-\getenv pw NEW
+bash -euo pipefail <<'SH'
+: "${NEW:?generate NEW first}"
+[ "${#NEW}" -ge 20 ] || { echo "NEW is too short"; exit 1; }
+user="$(cat secrets/postgres_username.txt)"
+OLD="$(cat secrets/postgres_password.txt)"
+setpw() {
+  PW="$1" docker compose exec -T -e PW postgres psql -U "$user" -d groovemap -v ON_ERROR_STOP=1 -v "user=$user" <<'SQL'
+\getenv pw PW
 ALTER ROLE :"user" PASSWORD :'pw';
 SQL
-printf '%s' "$NEW" > secrets/postgres_password.txt
-docker compose up -d --force-recreate --wait
+}
+login() {
+  PW="$1" docker compose exec -T -e PW postgres sh -c 'PGPASSWORD="$PW" psql -h "$(hostname)" -U "$(cat /run/secrets/postgres_username)" -d groovemap -tAc "SELECT 1"' </dev/null >/dev/null
+}
+setpw "$NEW"
+if ! login "$NEW"; then
+  setpw "$OLD"
+  echo "the new password does not log in; the old one is back and secrets/ is unchanged" >&2
+  exit 1
+fi
+printf '%s' "$NEW" > secrets/postgres_password.txt.new
+mv secrets/postgres_password.txt.new secrets/postgres_password.txt
+docker compose up -d --force-recreate --wait </dev/null
+SH
 ```
 
-`embedding_pipeline_password.txt` is the same, with the login named in `embedding_pipeline_username.txt`
-as `-v user=...`, then recreate `embeddings`. `scripts/provision-embedding-pipeline-login.sh` leaves
-an existing login's password alone, so it does not do this. While `pg_stat_statements.track_utility`
-is on, the `ALTER ROLE` text is stored with the password in it (see the
+**The embedding pipeline login** (`embedding_pipeline_password.txt`, the role named in `embedding_pipeline_username.txt`).
+It is changed by the administrator role, and `scripts/provision-embedding-pipeline-login.sh` leaves an existing
+login's password alone, so it does not do this:
+
+```bash
+bash -euo pipefail <<'SH'
+: "${NEW:?generate NEW first}"
+[ "${#NEW}" -ge 20 ] || { echo "NEW is too short"; exit 1; }
+admin="$(cat secrets/postgres_username.txt)"
+login_role="$(cat secrets/embedding_pipeline_username.txt)"
+OLD="$(cat secrets/embedding_pipeline_password.txt)"
+setpw() {
+  PW="$1" docker compose exec -T -e PW postgres psql -U "$admin" -d groovemap -v ON_ERROR_STOP=1 -v "user=$login_role" <<'SQL'
+\getenv pw PW
+ALTER ROLE :"user" PASSWORD :'pw';
+SQL
+}
+login() {
+  PW="$1" docker compose exec -T -e PW -e ROLE="$login_role" postgres sh -c 'PGPASSWORD="$PW" psql -h "$(hostname)" -U "$ROLE" -d groovemap -tAc "SELECT 1"' </dev/null >/dev/null
+}
+setpw "$NEW"
+if ! login "$NEW"; then
+  setpw "$OLD"
+  echo "the new password does not log in; the old one is back and secrets/ is unchanged" >&2
+  exit 1
+fi
+printf '%s' "$NEW" > secrets/embedding_pipeline_password.txt.new
+mv secrets/embedding_pipeline_password.txt.new secrets/embedding_pipeline_password.txt
+docker compose up -d --force-recreate --wait </dev/null
+SH
+```
+
+While `pg_stat_statements.track_utility` is on, the `ALTER ROLE` text is stored with the password in it (see the
 [shared PostgreSQL checklist](#shared-postgresql-checklist)).
 
 **Neo4j** (`neo4j_password.txt`). `NEO4J_AUTH` only takes effect on an empty `neo4j_data` volume, so change the
-password in Neo4j, authenticating with the current one from the file. The statement goes in on standard input:
+password in Neo4j, authenticating with the current one from the file
+(`ALTER CURRENT USER SET PASSWORD FROM ... TO ...` is the documented form for the logged-in user):
 
 ```bash
-cp -p secrets/neo4j_password.txt secrets/neo4j_password.txt.old
-docker compose exec -T neo4j sh -c 'NEO4J_PASSWORD="$(cat /run/secrets/neo4j_password)"; export NEO4J_PASSWORD; exec cypher-shell -u neo4j' <<CYPHER
-ALTER CURRENT USER SET PASSWORD FROM '$(cat secrets/neo4j_password.txt)' TO '$NEW';
+bash -euo pipefail <<'SH'
+: "${NEW:?generate NEW first}"
+[ "${#NEW}" -ge 20 ] || { echo "NEW is too short"; exit 1; }
+OLD="$(cat secrets/neo4j_password.txt)"
+alter() {
+  CUR="$1" docker compose exec -T -e CUR neo4j sh -c 'NEO4J_PASSWORD="$CUR" cypher-shell -u neo4j' <<CYPHER
+ALTER CURRENT USER SET PASSWORD FROM '$1' TO '$2';
 CYPHER
-printf '%s' "$NEW" > secrets/neo4j_password.txt
-docker compose up -d --force-recreate --wait
+}
+alter "$OLD" "$NEW"
+if ! NEO4J_PASSWORD="$NEW" docker compose exec -T -e NEO4J_PASSWORD neo4j cypher-shell -u neo4j 'RETURN 1' </dev/null >/dev/null; then
+  alter "$NEW" "$OLD"
+  echo "the new password does not log in; the old one is back and secrets/ is unchanged" >&2
+  exit 1
+fi
+printf '%s' "$NEW" > secrets/neo4j_password.txt.new
+mv secrets/neo4j_password.txt.new secrets/neo4j_password.txt
+docker compose up -d --force-recreate --wait </dev/null
+SH
 ```
 
-**RabbitMQ** (`rabbitmq_password.txt`). `RABBITMQ_DEFAULT_PASS` only creates the user on an empty volume:
+**RabbitMQ** (`rabbitmq_password.txt`). `RABBITMQ_DEFAULT_PASS` only creates the user on an empty volume.
+`rabbitmqctl change_password` and `authenticate_user` read the password from standard input when it is left off
+(checked on RabbitMQ 4.4.0), so it is never an argument. The block uses `docker exec -i` on the container, because
+`docker compose exec -T` does not pass a pipe through to `rabbitmqctl` (it answers with its usage text):
 
 ```bash
-cp -p secrets/rabbitmq_password.txt secrets/rabbitmq_password.txt.old
-docker compose exec rabbitmq rabbitmqctl change_password "$(cat secrets/rabbitmq_username.txt)" "$NEW"
-printf '%s' "$NEW" > secrets/rabbitmq_password.txt
-docker compose up -d --force-recreate --wait
+bash -euo pipefail <<'SH'
+: "${NEW:?generate NEW first}"
+[ "${#NEW}" -ge 20 ] || { echo "NEW is too short"; exit 1; }
+user="$(cat secrets/rabbitmq_username.txt)"
+OLD="$(cat secrets/rabbitmq_password.txt)"
+rmq="$(docker compose ps -q rabbitmq)"
+[ -n "$rmq" ] || { echo "the rabbitmq container is not running"; exit 1; }
+setpw() { printf '%s\n' "$1" | docker exec -i "$rmq" rabbitmqctl change_password "$user"; }
+login() { printf '%s\n' "$1" | docker exec -i "$rmq" rabbitmqctl authenticate_user "$user" >/dev/null; }
+setpw "$NEW"
+if ! login "$NEW"; then
+  setpw "$OLD"
+  echo "the new password does not log in; the old one is back and secrets/ is unchanged" >&2
+  exit 1
+fi
+printf '%s' "$NEW" > secrets/rabbitmq_password.txt.new
+mv secrets/rabbitmq_password.txt.new secrets/rabbitmq_password.txt
+docker compose up -d --force-recreate --wait </dev/null
+SH
 ```
-
-`rabbitmqctl` cannot read the password from standard input, so for a moment it is an argument of a
-process in the container, visible to the host's own users. Do this on a host only you and root use.
 
 **Grafana** (`grafana_admin_password.txt`): Grafana keeps the admin password in its own database after the
-first start. Sign in, open Profile > Change password, then write the same value into the file.
+first start. `grafana cli admin reset-admin-password` takes the password as an argument, so use the page: sign in,
+open Profile > Change password, then write the same value into the file.
 
-Afterwards run `docker compose ps` and check every service is healthy, then `unset NEW` and delete `secrets/*.old`.
-If a service cannot sign in, the store already has the new password: set it back inside the store with the
-same block and the old value, and restore the `.old` file.
+Afterwards run `docker compose ps` and check every service is healthy, then `unset NEW`.
 
 ### Files that only services read
 
@@ -3313,11 +3393,25 @@ and every two-factor setup unreadable**. Back it up with `.env`.
 
 **There is no supported way to replace `ENCRYPTION_MASTER_KEY` on a stack that holds such data yet.** A real rotation is
 tracked as `gm-deployment-who2`. Until it lands, keep the current key, keep it private, and do not delete the file.
-This repository cannot check what `catalog-api` does with data it cannot decrypt, so this guide gives no workaround
-for a leaked key.
+
+What `catalog-api` does after the key changes (read from its code, `api/auth.py`, `api/totp_lockout.py`,
+`api/routers/auth.py`, `api/api.py`; not run here):
+
+- **Discogs links.** A token or the app's consumer key that cannot be decrypted raises an error. Linking answers 503
+  ("Discogs app credentials could not be decrypted ... re-run catalog-setup"), so an administrator must re-run
+  `catalog-setup` on the API container first, which stores the consumer key under the new key. A user can unlink with
+  `DELETE /api/oauth/revoke/discogs`, which deletes the stored token without decrypting it, then link again. So this path
+  is recoverable.
+- **Two-factor sign-in.** The stored secret cannot be decrypted, and the login check, `/api/auth/2fa/disable` and
+  `/api/auth/2fa/confirm` call the decryption without handling the error. A recovery code still signs a user in (those are
+  stored as hashes, not under the key), but `/2fa/disable` needs a valid authenticator code, which cannot be checked, and
+  `/2fa/setup` refuses while two-factor sign-in is on. **A user with two-factor sign-in on is stuck**, and an administrator
+  with it on cannot sign in to the console at all. The only thing that clears it today is the statement the disable
+  route itself runs, done by hand in PostgreSQL (`UPDATE users SET totp_secret = NULL, totp_enabled = FALSE,
+  totp_recovery_codes = NULL ...`); it is not a supported tool. This is reported on `gm-deployment-who2`.
 
 `scripts/migrate-encryption-key.sh` is **not** that rotation; do not run it with a master key as `--old-key`.
-It re-encrypts only the OAuth tokens (not the two-factor secrets), from the old single Fernet key
+It re-encrypts only the OAuth tokens (not the two-factor secrets, and not the consumer key), from the old single Fernet key
 `OAUTH_ENCRYPTION_KEY` to a new master key. Given a master key it cannot decrypt the tokens, prints
 `Warning: Could not migrate token` for each, still reports success and overwrites the key file, which can replace
 the live key. It also commits the database change **before** it saves the new key, so the directory of

@@ -346,7 +346,7 @@ the directory on an existing deployment: the stack would come up on new, empty v
 > If you once added the placeholder `your-master-key-here` by hand, catalog-api v0.21.0 and earlier accepted it and may
 > have stored data under it. It is not a valid key, so `scripts/migrate-encryption-key.sh` cannot re-encrypt from it (that
 > script only moves tokens from the legacy `OAUTH_ENCRYPTION_KEY`), and there is no supported key replacement yet
-> (`gm-deployment-who2`). See [the encryption key](maintenance.md#the-encryption-key) before changing anything. A bad value exported in your shell, or an `ENCRYPTION_MASTER_KEY` that is set but is
+> (`gm-deployment-who2`). The current API refuses such a value as a key (it must be URL-safe base64 of 32 bytes). See [the encryption key](maintenance.md#the-encryption-key) before changing anything. A bad value exported in your shell, or an `ENCRYPTION_MASTER_KEY` that is set but is
 > not a key, stops `just deploy` with a message naming the setting; it is never overwritten. Production
 > (`docker-compose.prod.yml`) is unchanged: it reads both from `secrets/`.
 
