@@ -3204,20 +3204,132 @@ needs nothing. Valkey upgrades should be validated against a copy of `valkey_dat
 `just secrets-bootstrap` creates missing local files but deliberately does not
 overwrite existing values. It sets every file in `secrets/` to `0600`, and stops
 before writing anything while a file still holds a `secrets.example/` placeholder
-(`your-...-here`), which is public. If a stack already ran with such a value, its
-store was set up with it: rotate it. Rotation is an operator procedure:
-
-1. inventory every producer and consumer of the secret;
-2. confirm whether dual-key overlap is supported;
-3. back up the current approved secret store;
-4. generate and stage the replacement without printing it;
-5. obtain approval for the exact environment;
-6. roll dependent services in a safe order;
-7. verify behavior and revoke the old credential;
-8. remove temporary local material.
+(`your-...-here`), which is public.
 
 Never commit `.env`, `secrets/`, Docker authentication, or copied production
 configuration.
+
+### Which placeholder files you can delete
+
+If the stack **never ran** with the file (nothing was started), delete it and run
+`just secrets-bootstrap`: it writes a random value and nothing depends on it.
+
+If the stack **already ran** with it, the value is in use. Deleting the file is safe only for the first
+row below; the other rows need their procedure **before** the file is replaced.
+
+| File | On a stack that already ran |
+| --- | --- |
+| `jwt_secret_key.txt`, `insights_internal_secret.txt`, `discogs_trigger_token.txt`, `musicbrainz_trigger_token.txt`, `valkey_password.txt` (and the derived `valkey_exporter_passwords.json`) | Safe to delete and regenerate: no store remembers the value. [Files that only services read](#files-that-only-services-read). |
+| `postgres_password.txt`, `neo4j_password.txt`, `rabbitmq_password.txt`, `embedding_pipeline_password.txt`, `grafana_admin_password.txt` | **Do not just replace.** The store took the password when its volume was first created and keeps it. Change it inside the store first: [store passwords](#store-passwords). |
+| `encryption_master_key.txt` | **Do not delete** while Discogs is linked or anyone uses two-factor sign-in: [the encryption key](#the-encryption-key). |
+| `resend_api_key.txt`, `nlq_api_key.txt`, `grafana_viewer_token.txt` | Issued elsewhere: write a real value from the provider, or leave it empty to switch the feature off. |
+
+### Why "replace the file and restart" is not a rotation
+
+PostgreSQL, Neo4j and RabbitMQ read their password file **only when their data volume is
+created**. Replacing `secrets/<name>.txt` and restarting makes every other service send a
+password the store never learned, and the stack stops authenticating. Compose also does not
+notice a changed secret file: a container keeps the contents it started with until it is
+recreated (`docker compose up -d --force-recreate`).
+
+So rotate a store password in this order: change it **inside the store** while the old file is
+still in place, write the new file, then recreate the services. Run the blocks from the checkout
+with the stack up (`COMPOSE_FILE` in `.env` selects the production overlay), when no import is
+running, because the services that use the credential restart. Each new value goes in through
+standard input or the environment, never as an argument on the host. Use this generator, because
+a quote or `$` in a password breaks the blocks below, and keep the old file until the end:
+
+```bash
+umask 077
+NEW="$(python3 -c 'import secrets, string; a = string.ascii_letters + string.digits; print("".join(secrets.choice(a) for _ in range(36)))')"
+export NEW
+```
+
+### Store passwords
+
+**PostgreSQL** (`postgres_password.txt`; the role is named in `postgres_username.txt`):
+
+```bash
+cp -p secrets/postgres_password.txt secrets/postgres_password.txt.old
+docker compose exec -T -e NEW postgres sh -c 'psql -U "$(cat /run/secrets/postgres_username)" -d groovemap -v ON_ERROR_STOP=1 -v "user=$(cat /run/secrets/postgres_username)"' <<'SQL'
+\getenv pw NEW
+ALTER ROLE :"user" PASSWORD :'pw';
+SQL
+printf '%s' "$NEW" > secrets/postgres_password.txt
+docker compose up -d --force-recreate --wait
+```
+
+`embedding_pipeline_password.txt` is the same, with the login named in `embedding_pipeline_username.txt`
+as `-v user=...`, then recreate `embeddings`. `scripts/provision-embedding-pipeline-login.sh` leaves
+an existing login's password alone, so it does not do this. While `pg_stat_statements.track_utility`
+is on, the `ALTER ROLE` text is stored with the password in it (see the
+[shared PostgreSQL checklist](#shared-postgresql-checklist)).
+
+**Neo4j** (`neo4j_password.txt`). `NEO4J_AUTH` only takes effect on an empty `neo4j_data` volume, so change the
+password in Neo4j, authenticating with the current one from the file. The statement goes in on standard input:
+
+```bash
+cp -p secrets/neo4j_password.txt secrets/neo4j_password.txt.old
+docker compose exec -T neo4j sh -c 'NEO4J_PASSWORD="$(cat /run/secrets/neo4j_password)"; export NEO4J_PASSWORD; exec cypher-shell -u neo4j' <<CYPHER
+ALTER CURRENT USER SET PASSWORD FROM '$(cat secrets/neo4j_password.txt)' TO '$NEW';
+CYPHER
+printf '%s' "$NEW" > secrets/neo4j_password.txt
+docker compose up -d --force-recreate --wait
+```
+
+**RabbitMQ** (`rabbitmq_password.txt`). `RABBITMQ_DEFAULT_PASS` only creates the user on an empty volume:
+
+```bash
+cp -p secrets/rabbitmq_password.txt secrets/rabbitmq_password.txt.old
+docker compose exec rabbitmq rabbitmqctl change_password "$(cat secrets/rabbitmq_username.txt)" "$NEW"
+printf '%s' "$NEW" > secrets/rabbitmq_password.txt
+docker compose up -d --force-recreate --wait
+```
+
+`rabbitmqctl` cannot read the password from standard input, so for a moment it is an argument of a
+process in the container, visible to the host's own users. Do this on a host only you and root use.
+
+**Grafana** (`grafana_admin_password.txt`): Grafana keeps the admin password in its own database after the
+first start. Sign in, open Profile > Change password, then write the same value into the file.
+
+Afterwards run `docker compose ps` and check every service is healthy, then `unset NEW` and delete `secrets/*.old`.
+If a service cannot sign in, the store already has the new password: set it back inside the store with the
+same block and the old value, and restore the `.old` file.
+
+### Files that only services read
+
+Delete the file, run `just secrets-bootstrap` (it writes a random value and rebuilds
+`valkey_exporter_passwords.json` from `valkey_password.txt`), then
+`docker compose up -d --force-recreate --wait`. Valkey's wrapper reads its password file at every start.
+`insights_internal_secret.txt` and the two trigger tokens are one file mounted into both the service that checks it
+and the one that presents it, so one recreate of the stack changes both sides. A new `jwt_secret_key.txt` signs
+every user out.
+
+### The encryption key
+
+`encryption_master_key.txt` derives the keys that protect stored Discogs tokens and two-factor secrets. A new
+value cannot read what the old one wrote, so **replacing or deleting the file makes every linked Discogs account
+and every two-factor setup unreadable**. Back it up with `.env`.
+
+**There is no supported way to replace `ENCRYPTION_MASTER_KEY` on a stack that holds such data yet.** A real rotation is
+tracked as `gm-deployment-who2`. Until it lands, keep the current key, keep it private, and do not delete the file.
+This repository cannot check what `catalog-api` does with data it cannot decrypt, so this guide gives no workaround
+for a leaked key.
+
+`scripts/migrate-encryption-key.sh` is **not** that rotation; do not run it with a master key as `--old-key`.
+It re-encrypts only the OAuth tokens (not the two-factor secrets), from the old single Fernet key
+`OAUTH_ENCRYPTION_KEY` to a new master key. Given a master key it cannot decrypt the tokens, prints
+`Warning: Could not migrate token` for each, still reports success and overwrites the key file, which can replace
+the live key. It also commits the database change **before** it saves the new key, so the directory of
+`--new-key-file` must already exist, or the tokens are re-encrypted under a key that was never written down.
+
+If the stack has **never** linked Discogs or enabled two-factor sign-in, the key protects nothing yet: delete
+`encryption_master_key.txt`, run `just secrets-bootstrap`, and recreate the stack.
+
+### Everything else
+
+Credentials issued elsewhere (an API key, a Grafana viewer token): create the new one at the provider, write it into
+the file, recreate the service that mounts it, then revoke the old one.
 
 ## Grafana Viewer token for the console
 

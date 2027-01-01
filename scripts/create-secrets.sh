@@ -73,10 +73,15 @@ if [ -n "$placeholders" ]; then
     echo "create-secrets: these files still hold a placeholder from secrets.example/, which is public:"
     printf '%s\n' "$placeholders" | sed 's/^/  /'
     echo "Nothing was written. secrets.example/ only documents each file's format: never copy it into secrets/."
-    echo "Delete each file above that this script generates, so the re-run writes a random value; for one you"
-    echo "supply (an API key, an external store's login), write the real value, or leave an optional one empty."
-    echo "If a stack already ran with one of these values, its store was set up with it: rotate it there too"
-    echo "(docs/maintenance.md#secrets)."
+    echo "If no stack has run with these files yet, delete each one above that this script generates, so the re-run"
+    echo "writes a random value; for one you supply (an API key, an external store's login), write the real value,"
+    echo "or leave an optional one empty."
+    echo "If a stack already ran with one of them, its store was set up with it, and replacing the file alone locks"
+    echo "the stack out. Safe to delete and re-run: jwt_secret_key, insights_internal_secret, discogs_trigger_token,"
+    echo "musicbrainz_trigger_token, valkey_password. Change the password inside the store first (commands in"
+    echo "docs/maintenance.md#store-passwords): postgres_password, neo4j_password, rabbitmq_password,"
+    echo "embedding_pipeline_password, grafana_admin_password. Do not delete encryption_master_key while Discogs is"
+    echo "linked or anyone uses two-factor sign-in (docs/maintenance.md#the-encryption-key)."
   } >&2
   exit 3
 fi
