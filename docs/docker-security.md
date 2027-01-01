@@ -266,7 +266,8 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
    - For Kubernetes, use Kubernetes Secrets or an external secrets operator
    - For cloud deployments, consider AWS Secrets Manager, Azure Key Vault, or HashiCorp Vault
    - Never use default passwords in production
-   - Rotate secrets by updating the file in `secrets/` and restarting the affected container
+   - Rotate secrets by the procedure in [maintenance.md](maintenance.md#secrets). Replacing the file and restarting is not a
+     rotation for PostgreSQL, Neo4j or RabbitMQ: they read their password only when the data volume is created
 
 1. **Monitoring**
 

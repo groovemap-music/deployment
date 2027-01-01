@@ -496,3 +496,37 @@ def test_an_existing_install_is_told_the_trigger_tokens_are_new_and_a_fresh_one_
     assert "musicbrainz_trigger_token.txt is new in this release" in again.stdout
     assert (existing / "secrets" / "jwt_secret_key.txt").read_text() == jwt_before
     assert len((existing / "secrets" / "discogs_trigger_token.txt").read_text()) == 64
+
+
+# --- the rotation procedure the refusal points at --------------------------------------------------
+
+
+def _github_anchor(heading: str) -> str:
+    return re.sub(r"[^a-z0-9 -]", "", heading.lower()).replace(" ", "-")
+
+
+def test_the_refusal_points_at_rotation_sections_that_exist_and_carry_real_commands(tmp_path: Path) -> None:
+    """The exit-3 message named `docs/maintenance.md#secrets`, a list of abstract steps without a command."""
+    secrets_dir = tmp_path / "secrets"
+    shutil.copytree(SECRETS_EXAMPLE, secrets_dir)
+    stderr = _bootstrap(tmp_path).stderr
+
+    maintenance = (REPO_ROOT / "docs" / "maintenance.md").read_text()
+    anchors = {_github_anchor(m) for m in re.findall(r"^#+ (.+)$", maintenance, re.MULTILINE)}
+    for anchor in re.findall(r"docs/maintenance\.md#([a-z0-9-]+)", stderr):
+        assert anchor in anchors, anchor
+
+    section = maintenance[maintenance.index("\n## Secrets\n") : maintenance.index("\n## Grafana Viewer token")]
+    for command in ("ALTER ROLE", "ALTER CURRENT USER SET PASSWORD", "rabbitmqctl change_password", "--force-recreate"):
+        assert command in section, command
+    # The key migration script is for the legacy Fernet key only; the guide must say it is not a rotation.
+    assert "gm-deployment-who2" in section and "do not run it with a master key as `--old-key`" in section
+    # Every store password the bootstrap generates has a procedure in the guide.
+    for name in ("postgres_password", "neo4j_password", "rabbitmq_password", "encryption_master_key"):
+        assert name in section, name
+
+
+def test_the_security_guide_does_not_tell_operators_to_replace_a_store_password_and_restart() -> None:
+    text = (REPO_ROOT / "docs" / "docker-security.md").read_text()
+    assert "updating the file in `secrets/` and restarting" not in text
+    assert "maintenance.md#secrets" in text
