@@ -286,9 +286,9 @@ ones you are likely to touch:
 | Neo4j HTTP, Bolt | 7474, 7687 | `NEO4J_HTTP_HOST_PORT`, `NEO4J_BOLT_HOST_PORT` |
 | RabbitMQ AMQP, management | 5672, 15672 | `RABBITMQ_AMQP_HOST_PORT`, `RABBITMQ_MANAGEMENT_HOST_PORT` |
 
-`WEB_BIND_ADDRESS` covers Grafana, the API, the console and the explorer. `DATA_BIND_ADDRESS`
+`WEB_BIND_ADDRESS` covers the API, the console and the explorer. In production, the two health ports (8005, 8007) follow `INTERNAL_BIND_ADDRESS` and Grafana follows its own `GRAFANA_BIND_ADDRESS`; all listen on `127.0.0.1` unless you set them. Reach Grafana through your proxy or an SSH tunnel, or set `GRAFANA_BIND_ADDRESS` to a trusted address (that publishes Grafana alone, not the other loopback-only ports). The console (8003) stays on `WEB_BIND_ADDRESS` because it must be reachable by whatever puts HTTPS in front of it: it only signs in over HTTPS, so its raw port helps nobody on its own; bind it with `WEB_BIND_ADDRESS=127.0.0.1` when the proxy runs on this host. `DATA_BIND_ADDRESS`
 covers PostgreSQL, Neo4j and RabbitMQ (and Valkey and the Victoria backends in the base file).
-The web services default to all interfaces. The production stack publishes PostgreSQL, Neo4j and
+The API, console and explorer default to all interfaces over plain HTTP. The production stack publishes PostgreSQL, Neo4j and
 RabbitMQ on `127.0.0.1` only: from another machine, use an SSH tunnel
 (`ssh -L 7474:127.0.0.1:7474 -L 7687:127.0.0.1:7687 <host>`) or set `DATA_BIND_ADDRESS` to a
 trusted address. Docker-published ports bypass host firewalls such as ufw, and these stores have

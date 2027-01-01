@@ -35,6 +35,9 @@ DEFAULT_BASE: dict[str, list[Mapping]] = {
 }
 DEFAULT_PROD: dict[str, list[Mapping]] = {
     **DEFAULT_BASE,
+    "api": [(None, "8004", 8004), ("127.0.0.1", "8005", 8005)],
+    "explore": [(None, "8006", 8006), ("127.0.0.1", "8007", 8007)],
+    "grafana": [("127.0.0.1", "3000", 3000)],
     "neo4j": [("127.0.0.1", "7474", 7474), ("127.0.0.1", "7687", 7687)],
     "postgres": [("127.0.0.1", "5433", 5432)],
     "rabbitmq": [("127.0.0.1", "5672", 5672), ("127.0.0.1", "15672", 15672), ("127.0.0.1", "15692", 15692)],
@@ -66,7 +69,7 @@ def test_prod_defaults_are_unchanged() -> None:
 @pytest.mark.parametrize("files, defaults", [(BASE, DEFAULT_BASE), (PROD, DEFAULT_PROD)])
 def test_overriding_one_port_changes_only_that_mapping(files: list[str], defaults: dict[str, list[Mapping]]) -> None:
     rendered = _ports(files, {"GRAFANA_HOST_PORT": "3300"})
-    assert rendered["grafana"] == [(None, "3300", 3000)]
+    assert rendered["grafana"] == [(defaults["grafana"][0][0], "3300", 3000)]
     assert {k: v for k, v in rendered.items() if k != "grafana"} == {k: v for k, v in defaults.items() if k != "grafana"}
 
 
@@ -100,8 +103,11 @@ def test_data_bind_address_can_still_publish_the_prod_data_tier_on_every_interfa
 
 def test_web_bind_address_applies_only_to_the_web_tier() -> None:
     rendered = _ports(PROD, {"WEB_BIND_ADDRESS": "10.0.0.9"})
-    for service in ("grafana", "api", "dashboard", "explore"):
+    for service in ("dashboard",):
         assert {m[0] for m in rendered[service]} == {"10.0.0.9"}
+    assert rendered["api"] == [("10.0.0.9", "8004", 8004), ("127.0.0.1", "8005", 8005)]
+    assert rendered["explore"] == [("10.0.0.9", "8006", 8006), ("127.0.0.1", "8007", 8007)]
+    assert rendered["grafana"] == DEFAULT_PROD["grafana"]
     assert rendered["postgres"] == DEFAULT_PROD["postgres"]
 
 
@@ -109,3 +115,18 @@ def test_internal_bind_address_moves_the_loopback_only_ports() -> None:
     rendered = _ports(PROD, {"INTERNAL_BIND_ADDRESS": "10.0.0.5"})
     assert rendered["valkey"] == [("10.0.0.5", "6379", 6379)]
     assert rendered["rabbitmq"][-1] == ("10.0.0.5", "15692", 15692)
+    assert rendered["grafana"] == DEFAULT_PROD["grafana"]
+    assert rendered["api"][-1] == ("10.0.0.5", "8005", 8005)
+    assert rendered["explore"][-1] == ("10.0.0.5", "8007", 8007)
+
+
+def test_grafana_bind_address_publishes_grafana_alone() -> None:
+    rendered = _ports(PROD, {"GRAFANA_BIND_ADDRESS": "10.0.0.5"})
+    assert rendered["grafana"] == [("10.0.0.5", "3000", 3000)]
+    assert {k: v for k, v in rendered.items() if k != "grafana"} == {k: v for k, v in DEFAULT_PROD.items() if k != "grafana"}
+
+
+def test_prod_publishes_only_the_web_pages_beyond_loopback_unasked() -> None:
+    rendered = _ports(PROD)
+    open_ports = sorted((svc, m[2]) for svc, maps in rendered.items() for m in maps if m[0] is None)
+    assert open_ports == [("api", 8004), ("dashboard", 8003), ("explore", 8006)]

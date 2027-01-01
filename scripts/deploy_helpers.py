@@ -125,12 +125,12 @@ BASE_URL_MARKER = "# Written by just deploy: the public Explore origin used in e
 # Every published host port: (variable, default, bind group in prod, bind group in the base
 # stack, what it publishes). docs/configuration.md "Host ports and bind addresses".
 PORTS = (
-    ("GRAFANA_HOST_PORT", 3000, "web", "web", "Grafana"),
+    ("GRAFANA_HOST_PORT", 3000, "grafana", "web", "Grafana"),
     ("API_HOST_PORT", 8004, "web", "web", "Catalog API"),
-    ("API_HEALTH_HOST_PORT", 8005, "web", "web", "Catalog API health"),
+    ("API_HEALTH_HOST_PORT", 8005, "internal", "web", "Catalog API health"),
     ("DASHBOARD_HOST_PORT", 8003, "web", "web", "Operations console"),
     ("EXPLORE_HOST_PORT", 8006, "web", "web", "Graph Explorer"),
-    ("EXPLORE_HEALTH_HOST_PORT", 8007, "web", "web", "Graph Explorer health"),
+    ("EXPLORE_HEALTH_HOST_PORT", 8007, "internal", "web", "Graph Explorer health"),
     ("POSTGRES_HOST_PORT", 5433, "data", "data", "PostgreSQL"),
     ("NEO4J_HTTP_HOST_PORT", 7474, "data", "data", "Neo4j Browser"),
     ("NEO4J_BOLT_HOST_PORT", 7687, "data", "data", "Neo4j Bolt"),
@@ -141,7 +141,12 @@ PORTS = (
     ("VICTORIA_METRICS_HOST_PORT", 8428, "internal", "data", "VictoriaMetrics"),
     ("VICTORIA_TRACES_HOST_PORT", 10428, "internal", "data", "VictoriaTraces"),
 )
-BIND_ADDRESSES = {"web": ("WEB_BIND_ADDRESS", ""), "data": ("DATA_BIND_ADDRESS", ""), "internal": ("INTERNAL_BIND_ADDRESS", "127.0.0.1")}
+BIND_ADDRESSES = {
+    "web": ("WEB_BIND_ADDRESS", ""),
+    "data": ("DATA_BIND_ADDRESS", ""),
+    "internal": ("INTERNAL_BIND_ADDRESS", "127.0.0.1"),
+    "grafana": ("GRAFANA_BIND_ADDRESS", "127.0.0.1"),
+}
 # docker-compose.prod.yml narrows these groups' defaults; the base stack publishes them on every interface.
 PROD_BIND_DEFAULTS = {"data": "127.0.0.1"}
 WILDCARDS = ("", "0.0.0.0", "::", "[::]")  # noqa: S104 - matching Compose's wildcard binds, not binding one
@@ -598,7 +603,7 @@ def check_memory(mem_bytes: int, mode: str, desktop: bool, available_bytes: int 
     if total < refuse:
         return Finding(
             "stop",
-            f"Docker has about {total} GB of memory (total, from docker info); the {stack} needs at least {refuse} GB ({recommended} GB recommended).{where}",
+            f"Docker has about {total} GB of memory (total, from docker info); the {stack} needs at least {refuse} GB ({recommended} GB recommended; the minimum has not been measured on a host that small).{where}",
             forcible=True,
         )
     if available_bytes is None:

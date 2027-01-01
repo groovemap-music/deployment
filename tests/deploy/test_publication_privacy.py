@@ -8,6 +8,7 @@ and bytecode, so it passed. These checks cover what it cannot.
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import re
 import shutil
@@ -22,13 +23,20 @@ GUIDE = ROOT / "docs" / "homelab.md"
 ROLLOUT_LOG = ROOT / "docs" / "rollout-log.md"
 GIT = shutil.which("git") or "git"
 
-# Lux's own values, assembled from parts so this file never contains the strings it hunts for (the same rule
-# the publication-hygiene script follows). Add any other real domain or address of an environment here.
-OWNER_DOMAINS = ("w8k" + "." + "us",)
-OWNER_ADDRESSES = (".".join(("192", "168", "20", "20")),)
+# Lux's own values, kept as SHA-256 digests of the casefolded value so that neither this file nor the history
+# it adds holds a private string. A digest only matches; it never prints a value. To add another real domain,
+# address, account or install path of an environment: `python3 -c "import hashlib,sys;print(hashlib.sha256(sys.argv[1].casefold().encode()).hexdigest())" '<value>'`.
+# Domains are matched on every run of two or more dot-separated labels in a host name, so a host under one is caught too.
+OWNER_DOMAIN_HASHES = frozenset({"26377aef3f31de1405ed267ae347d53a7c86beb240093e8aaf2165e49aa62625"})
+OWNER_ADDRESS_HASHES = frozenset({"9ac979c69190e87c3c3c5e1a7edd00b293ea61b9d6bd9b024406d58e9b03f3e4"})
 # The operator's account name and install path, likewise. Docs say `<admin-user>` and `<install-dir>`.
-OWNER_ACCOUNTS = ("dat" + "um",)
-OWNER_PATHS = ("/opt/" + "groove" + "map",)
+OWNER_ACCOUNT_HASHES = frozenset({"f5259fbfbce9732c4b7628a3244a5ae14e95460b33f80222fcf5dd4fdc21784e"})
+OWNER_PATH_HASHES = frozenset({"93d9f48960ba7f38e4d3bf75004713150d11a19650e715339f4a40f9afce215f"})
+
+
+def _digest(value: str) -> str:
+    return hashlib.sha256(value.casefold().encode()).hexdigest()
+
 
 # RFC 1918. Loopback, 0.0.0.0 and the RFC 5737 documentation ranges are fine anywhere.
 PRIVATE_NETWORKS = tuple(ipaddress.IPv4Network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
@@ -61,25 +69,45 @@ def _text(path: Path) -> str | None:
     return data.decode("utf-8", errors="replace")
 
 
-def owner_value_findings(name: str, text: str) -> list[str]:
+HOSTNAME = re.compile(r"(?<![\w-])[\w-]+(?:\.[\w-]+)+(?![\w-])")
+WORD = re.compile(r"(?<![\w-])\w+(?![\w-])")
+PATH = re.compile(r"(?<![\w.-])/[\w.-]+(?:/[\w.-]+)*")
+
+
+def _hash_findings(text: str, domains: frozenset[str], accounts: frozenset[str], paths: frozenset[str]) -> list[str]:
+    found: list[str] = []
+    for host in HOSTNAME.finditer(text):
+        labels = host.group(0).split(".")
+        if any(_digest(".".join(labels[i:j])) in domains for i in range(len(labels)) for j in range(i + 2, len(labels) + 1)):
+            found.append("names an owner domain")
+            break
+    if any(_digest(word.group(0)) in accounts for word in WORD.finditer(text)):
+        found.append("names the operator account")
+    for match in PATH.finditer(text):
+        segments = [seg.rstrip(".") for seg in match.group(0).split("/")[1:]]
+        if any(_digest("/" + "/".join(segments[i : i + n])) in paths for i in range(len(segments)) for n in range(1, len(segments) - i + 1)):
+            found.append("names the operator install path")
+            break
+    return found
+
+
+def owner_value_findings(
+    name: str,
+    text: str,
+    *,
+    domains: frozenset[str] = OWNER_DOMAIN_HASHES,
+    addresses: frozenset[str] = OWNER_ADDRESS_HASHES,
+    accounts: frozenset[str] = OWNER_ACCOUNT_HASHES,
+    paths: frozenset[str] = OWNER_PATH_HASHES,
+) -> list[str]:
     """Where a file names an owner domain (or a host under it), an owner address, the operator account or install path, or a private address outside the examples."""
-    findings: list[str] = []
-    lowered = text.casefold()
-    for domain in OWNER_DOMAINS:
-        if re.search(rf"(?<![\w-]){re.escape(domain)}(?![\w-])", lowered):
-            findings.append(f"{name}: names an owner domain")
-    for account in OWNER_ACCOUNTS:
-        if re.search(rf"(?<![\w-]){re.escape(account)}(?![\w-])", lowered):
-            findings.append(f"{name}: names the operator account")
-    for owner_path in OWNER_PATHS:
-        if re.search(rf"{re.escape(owner_path)}(?![\w-])", lowered):
-            findings.append(f"{name}: names the operator install path")
+    findings = [f"{name}: {what}" for what in _hash_findings(text, domains, accounts, paths)]
     for match in IPV4.finditer(text):
         try:
             network = ipaddress.IPv4Network(match.group(0), strict=False)
         except ValueError:
             continue
-        if match.group(1) in OWNER_ADDRESSES:
+        if _digest(match.group(1)) in addresses:
             findings.append(f"{name}: names an owner address")
         elif network in PRIVATE_NETWORKS:
             continue  # a whole RFC 1918 block names no one's LAN
@@ -97,25 +125,36 @@ def test_no_tracked_file_names_the_owners_domain_or_lan_address() -> None:
     assert not findings, "\n".join(["use example values (example.net, 192.168.1.0/24, <admin-user>, <install-dir>) for these:", *findings])
 
 
+# Stand-ins for the real values, so the check's matching is exercised without spelling any real one.
+FAKE = {
+    "domains": frozenset({_digest("owner-host.test")}),
+    "addresses": frozenset({_digest("192.168.1.77")}),
+    "accounts": frozenset({_digest("ownerlogin")}),
+    "paths": frozenset({_digest("/srv/ownerstack")}),
+}
+
+
 @pytest.mark.parametrize(
     "text",
     [
-        "Traefik serves `groovemap-neo4j." + OWNER_DOMAINS[0] + "`",
-        "NEO4J_X_FORWARD_ALLOW_HOSTS=neo4j." + OWNER_DOMAINS[0].upper(),
-        "https://" + OWNER_DOMAINS[0] + "/",
-        "resolves to `" + OWNER_ADDRESSES[0] + "`",
+        "Traefik serves `groovemap-neo4j.owner-host.test`",
+        "NEO4J_X_FORWARD_ALLOW_HOSTS=neo4j.OWNER-HOST.TEST",
+        "https://owner-host.test/",
+        "see owner-host.test.example for more",
+        "resolves to `192.168.1.77`",
         "the NAS at " + _ip(192, 168, 7, 4),
         "host " + _ip(10, 20, 30, 40) + " on the LAN",
         "LAN " + _ip(192, 168, 7, 0) + "/24",
-        "Run everything as `" + OWNER_ACCOUNTS[0] + "` in the checkout",
-        "psql -U " + OWNER_ACCOUNTS[0].upper(),
-        "Not touched: `" + OWNER_PATHS[0] + "`",
-        OWNER_PATHS[0] + "/.env",
+        "Run everything as `ownerlogin` in the checkout",
+        "psql -U OWNERLOGIN",
+        "Not touched: `/srv/ownerstack`",
+        "/srv/ownerstack/.env",
     ],
     ids=[
         "hostname",
         "env-uppercase",
         "apex-url",
+        "domain-inside-a-longer-host",
         "owner-address",
         "other-lan",
         "other-ten",
@@ -127,7 +166,7 @@ def test_no_tracked_file_names_the_owners_domain_or_lan_address() -> None:
     ],
 )
 def test_the_check_catches_what_the_review_found(text: str) -> None:
-    assert owner_value_findings("doc.md", text)
+    assert owner_value_findings("doc.md", text, **FAKE)
 
 
 @pytest.mark.parametrize(
@@ -137,13 +176,18 @@ def test_the_check_catches_what_the_review_found(text: str) -> None:
         "subnet: 172.28.0.0/16, gateway 172.28.0.1, any of 192.168.0.0/16 or 10.0.0.0/8",
         "DATA_BIND_ADDRESS=10.0.0.5 and 127.0.0.1 and 0.0.0.0",
         "image 1.2.3.4-alpine, version 0.166.0, 8.8.8.8, docs 192.0.2.7, build 10.20.30.40.1",
-        "not-w8k.usable.example",
-        "Run as `<admin-user>` in `<install-dir>`, or in " + OWNER_PATHS[0] + "-notes",
+        "not-owner-host.testable.example",
+        "Run as `<admin-user>` in `<install-dir>`, or in /srv/ownerstack-notes",
     ],
     ids=["example-values", "docker-subnet", "example-ten-loopback-any", "versions-and-public", "lookalike", "placeholders"],
 )
 def test_the_check_accepts_example_values(text: str) -> None:
-    assert owner_value_findings("doc.md", text) == []
+    assert owner_value_findings("doc.md", text, **FAKE) == []
+
+
+def test_the_stored_digests_are_well_formed_and_the_real_values_are_not_spelled_here() -> None:
+    for group in (OWNER_DOMAIN_HASHES, OWNER_ADDRESS_HASHES, OWNER_ACCOUNT_HASHES, OWNER_PATH_HASHES):
+        assert group and all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in group)
 
 
 def test_the_newcomer_guide_carries_no_host_runbooks() -> None:

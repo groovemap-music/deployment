@@ -387,6 +387,11 @@ services:
   # to it. See docs/homelab.md#grafana-now-runs-as-your-user.
   grafana:
     restart: always
+    # Loopback by default: the base file publishes this on every interface over plain HTTP, and
+    # Docker's published ports bypass host firewalls. Reach it through your reverse proxy on the same host or an SSH tunnel;
+    # GRAFANA_BIND_ADDRESS publishes it alone, without opening the other loopback-only ports.
+    ports: !override
+      - "${GRAFANA_BIND_ADDRESS:-127.0.0.1}:${GRAFANA_HOST_PORT:-3000}:3000"
     user: "${UID:-1000}:${GID:-1000}"
     environment:
       # Anonymous Viewer access is a dev-only convenience.
@@ -414,6 +419,11 @@ services:
 
   api:
     restart: always
+    # The health port is for the host's own probes, so it stays on loopback; only the web port follows
+    # WEB_BIND_ADDRESS (unset: every interface, set it to 127.0.0.1 behind a proxy).
+    ports: !override
+      - "${WEB_BIND_ADDRESS:+${WEB_BIND_ADDRESS}:}${API_HOST_PORT:-8004}:8004"
+      - "${INTERNAL_BIND_ADDRESS:-127.0.0.1}:${API_HEALTH_HOST_PORT:-8005}:8005"
     # Optional hard cap, sized from the lux measurement on gm-deployment-1d5o (catalog-api v0.9.0, idle ~351 MiB,
     # peak sampled ~381 MiB under a four-way concurrent rarity burst). Unset or 0 leaves the API unlimited; one
     # value sets both limits, so the container cannot spill into swap. Lives here so a recreate keeps it.
@@ -618,6 +628,11 @@ services:
     environment:
       <<: *otel-prod-env
     restart: always
+    # The health port is for the host's own probes, so it stays on loopback; only the web port follows
+    # WEB_BIND_ADDRESS (unset: every interface, set it to 127.0.0.1 behind a proxy).
+    ports: !override
+      - "${WEB_BIND_ADDRESS:+${WEB_BIND_ADDRESS}:}${EXPLORE_HOST_PORT:-8006}:8006"
+      - "${INTERNAL_BIND_ADDRESS:-127.0.0.1}:${EXPLORE_HEALTH_HOST_PORT:-8007}:8007"
 
   insights:
     restart: always

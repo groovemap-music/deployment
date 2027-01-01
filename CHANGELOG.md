@@ -6,6 +6,20 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
 `git pull`, `just env-init`, `just deploy`. Report vulnerabilities as described in
 [SECURITY.md](SECURITY.md).
 
+## 2026-12-31
+
+- **Production publishes only the pages people use on every interface.** In the production overlay, Grafana (3000) and the
+  API and explorer health ports (8005, 8007) now listen on `127.0.0.1`; before, they listened on every interface over plain
+  HTTP. The API (8004), the explorer (8006) and the console (8003) still follow `WEB_BIND_ADDRESS`; the console stays,
+  because it is the page a proxy fronts and it only signs in over HTTPS. **What to do:** to publish Grafana again, set
+  `GRAFANA_BIND_ADDRESS` to a trusted address (it moves Grafana alone). To publish a health port, set
+  `INTERNAL_BIND_ADDRESS`, which also moves RabbitMQ metrics, Valkey, VictoriaMetrics and VictoriaTraces, so prefer a proxy
+  or an SSH tunnel. **Anything on another machine that probes 8005 or 8007 (an uptime check, a scraper, a proxy) stops
+  reaching it;** probe through the proxy or run the check on the host. Probes on the host itself (`localhost:8005`) are
+  unchanged. Add `GRAFANA_BIND_ADDRESS` to `.env` only if you need it; unset is the safe default.
+- **The README no longer promises what was not run.** 32 GB is what the guide stands behind; 16 GB is an untested floor, and
+  the one-command install has not been run end to end on a clean host (the load was measured in stages).
+
 ## 2026-12-27
 
 - **`musicbrainz-graph-enricher` is `v0.8.0`: it no longer withdraws MusicBrainz data a dump still had.** `v0.7.0` swept at
