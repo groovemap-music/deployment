@@ -6,7 +6,7 @@ name: Homelab smoke
 # exit, the reviewed images pulled by digest, no secrets and no credentials.
 #
 # Runs on main, on bead branches (wt/**) and on pull requests that touch what the stack is made of
-# (Compose files, scripts, config, the homelab skill, the Justfile or this workflow), on any pull
+# (Compose files, scripts, config, the homelab skill, the Justfile, the secret-rotation guide and its two tests, or this workflow), on any pull
 # request labelled smoke-homelab, and on demand. About 20-30 minutes of a standard ubuntu-24.04
 # runner, which GitHub does not bill for a public repository.
 
@@ -21,6 +21,9 @@ on:
       - "config/**"
       - "skills/**"
       - "Justfile"
+      - "docs/maintenance.md"
+      - "tests/deploy/test_encryption_key_rotation.py"
+      - "tests/deploy/test_secret_rotation_procedure.py"
       - ".github/workflows/smoke-homelab.yml"
   workflow_dispatch:
     inputs:
@@ -87,7 +90,7 @@ jobs:
           elif jq -e 'index("smoke-homelab") != null' <<<"$LABELS" >/dev/null; then
             run=true
           elif git diff --name-only "$BASE"...HEAD |
-            grep -qE '^(docker-compose[^/]*\.yml|scripts/.*|config/.*|skills/.*|Justfile|\.github/workflows/smoke-homelab\.yml)$'; then
+            grep -qE '^(docker-compose[^/]*\.yml|scripts/.*|config/.*|skills/.*|Justfile|docs/maintenance\.md|tests/deploy/test_(encryption_key|secret)_rotation(_procedure)?\.py|\.github/workflows/smoke-homelab\.yml)$'; then
             run=true
           fi
           echo "run=$run" >>"$GITHUB_OUTPUT"
@@ -206,6 +209,26 @@ jobs:
             "SMOKE_HOMELAB_RUN=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
             "SMOKE_HOMELAB_EVIDENCE_DIR=$RUNNER_TEMP/smoke-homelab-evidence" \
             bash -c 'just setup && just smoke-homelab'
+
+      # The secret-rotation guide and scripts/migrate-encryption-key.sh are proved against a real PostgreSQL by two test
+      # files that skip when no image is on the machine (the main CI job has none). Here the stack's reviewed PostgreSQL
+      # image, by the same digest the smoke just used, is on the runner, so they run for real and a missing image fails
+      # instead of skipping. Throwaway containers and a throwaway Compose project; no secrets; no live environment.
+      - name: Prove the secret-rotation procedures against the stack PostgreSQL image
+        shell: bash
+        run: |
+          home="$(getent passwd "$OPERATOR" | cut -d: -f6)"
+          sudo -u "$OPERATOR" env -i HOME="$home" USER="$OPERATOR" LOGNAME="$OPERATOR" LANG=C.UTF-8 \
+            "PATH=$PATH" "UV_CACHE_DIR=$RUNNER_TEMP/smoke-homelab-uv-cache" \
+            bash -euo pipefail -c '
+              digest="$(python3 scripts/check-images.py --released-digests | sed -n "s/^POSTGRES_IMAGE //p")"
+              [[ -n "$digest" ]] || { echo "::error::no released PostgreSQL digest"; exit 1; }
+              image="ghcr.io/groovemap-music/postgres@sha256:$digest"
+              docker image inspect "$image" >/dev/null   # the smoke pulled it; a missing image is a failure, not a pull
+              GROOVEMAP_TEST_POSTGRES_IMAGE="$image" GROOVEMAP_REQUIRE_CONTAINER_TESTS=1 \
+                uv run pytest tests/deploy/test_encryption_key_rotation.py tests/deploy/test_secret_rotation_procedure.py \
+                --no-cov -p no:cacheprovider -q
+            '
 
       - name: Summarize
         if: always()

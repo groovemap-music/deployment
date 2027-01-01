@@ -3389,33 +3389,138 @@ every user out.
 
 `encryption_master_key.txt` derives the keys that protect stored Discogs tokens and two-factor secrets. A new
 value cannot read what the old one wrote, so **replacing or deleting the file makes every linked Discogs account
-and every two-factor setup unreadable**. Back it up with `.env`.
+and every two-factor setup unreadable**. Back it up with `.env`, and replace it only with the script below.
 
-**There is no supported way to replace `ENCRYPTION_MASTER_KEY` on a stack that holds such data yet.** A real rotation is
-tracked as `gm-deployment-who2`. Until it lands, keep the current key, keep it private, and do not delete the file.
+What is stored under the key (read from `catalog-api`, `api/auth.py` and `api/credential_encryption.py`; not run here):
 
-What `catalog-api` does after the key changes (read from its code, `api/auth.py`, `api/totp_lockout.py`,
-`api/routers/auth.py`, `api/api.py`; not run here):
+| Stored in | What | Derived key |
+| --- | --- | --- |
+| `oauth_tokens.access_token`, `access_secret` | each user's Discogs link | HKDF of the master key, info `oauth-tokens` |
+| `app_config` `discogs_consumer_key`, `discogs_consumer_secret` | the application's Discogs credentials | same |
+| `users.totp_secret` | two-factor secrets (also ones not yet confirmed) | HKDF, info `totp-secrets` |
+
+### Replacing the key
+
+`scripts/migrate-encryption-key.sh` re-encrypts all of that under a new master key **in one transaction**: every value
+is read with the old key and written with the new one, then read back, and only then does it commit. If any value
+cannot be read with the old key, nothing changes. It writes the new key to `<file>.new` before the database changes
+and moves it into place only after the script has seen the program confirm the commit (the previous file stays as
+`<file>.previous`). Keys are read from files and sent to the API container on standard input, so none appears in a
+process list. Any outcome the script cannot confirm (exit `3`) keeps `<file>.new`: it may be the only copy of the live key.
+
+**Where the API reads the key depends on the layout.** Production (`docker-compose.prod.yml`) reads
+`secrets/encryption_master_key.txt`. The homelab layout (`docker-compose.yml`) reads `ENCRYPTION_MASTER_KEY` from `.env`.
+Re-encrypting the database and then recreating the API with the old key locks everything, so finish the layout's step
+before the recreate.
+
+**Production layout** (`secrets/encryption_master_key.txt`):
+
+```bash
+bash -euo pipefail <<'SH'
+old="$(umask 077; mktemp)"; cp secrets/encryption_master_key.txt "$old"   # the old key, in a file only you can read
+./scripts/migrate-encryption-key.sh --old-master-key "$old" \
+    --new-key-file secrets/encryption_master_key.txt --dry-run "$(docker compose ps -q api)"
+./scripts/migrate-encryption-key.sh --old-master-key "$old" \
+    --new-key-file secrets/encryption_master_key.txt "$(docker compose ps -q api)"
+docker compose up -d --force-recreate --wait </dev/null
+echo "old key: $old (keep it until you have checked the stack)"
+SH
+```
+
+**Homelab layout** (`ENCRYPTION_MASTER_KEY` in `.env`). Nothing below prints the key:
+
+```bash
+bash -euo pipefail <<'SH'
+umask 077
+dir="$(mktemp -d)"; old="$dir/old.txt"; new="$dir/new.txt"
+# The old key, out of .env into a file (quotes and a trailing carriage return removed).
+python3 - "$old" <<'PY'
+import re, sys
+text = open(".env").read()
+match = re.search(r"(?m)^ENCRYPTION_MASTER_KEY=(.*)$", text)
+if not match:
+    sys.exit("ENCRYPTION_MASTER_KEY is not in .env")
+open(sys.argv[1], "w").write(match.group(1).strip().strip("\"'"))
+PY
+cp -p .env .env.before-rotation      # the old .env; it holds the old key, see "keep the old key" below
+./scripts/migrate-encryption-key.sh --old-master-key "$old" --new-key-file "$new" --dry-run "$(docker compose ps -q api)"
+./scripts/migrate-encryption-key.sh --old-master-key "$old" --new-key-file "$new" "$(docker compose ps -q api)"
+# The new key into .env, before the recreate (written beside it, then moved over it).
+python3 - "$new" <<'PY'
+import os, re, sys
+key = open(sys.argv[1]).read().strip()
+text = open(".env").read()
+text, count = re.subn(r"(?m)^ENCRYPTION_MASTER_KEY=.*$", lambda m: "ENCRYPTION_MASTER_KEY=" + key, text)
+if count != 1:
+    sys.exit("expected one ENCRYPTION_MASTER_KEY line in .env; the new key is still in " + sys.argv[1])
+fd = os.open(".env.tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+os.write(fd, text.encode())
+os.close(fd)
+os.replace(".env.tmp", ".env")
+PY
+docker compose up -d --force-recreate --wait </dev/null
+echo "old key: $old   new key: $new   (keep both until you have checked the stack)"
+SH
+```
+
+If the script stops after committing (exit `3`, or the `.env` step fails), the database is already under the new key:
+the new key is in `<new-key-file>` or its `.new`; put it into the layout's place by hand and recreate. Do not start
+the API again with the old key. After exit `3` the script prints the dry run that tells you which side you are on:
+run it with `<file>.new` as `--old-master-key`; if it reads everything the change was committed and `.new` is the live
+key, if it says the key cannot read the values the change was not committed and you delete `.new` and start over. Both blocks stop at the first failure and never reach the recreate after one, and
+every message says where the new key is.
+
+**The window.** Writers to the three tables wait while the script runs, but from its commit until the recreate the
+running API still has the **old** key and still **writes** under it. A Discogs link or a two-factor setup made in
+those moments is stored under the old key and is unreadable afterwards: keep the window short (run the recreate
+straight after), and afterwards ask anyone who linked Discogs or enabled two-factor in that time to do it again (or
+reset them with `--reset-two-factor`, below). Every read in the window (sign-in with two-factor, Discogs calls) fails.
+
+**Keep the old key.** A database backup made before the rotation holds values under the old key, and a restore needs
+it. Keep the old key (and `.env.before-rotation` or `<file>.previous`) somewhere safe for as long as you keep such a
+backup, and delete the copies beside the stack only when you accept losing those backups' Discogs and two-factor
+data. If the old key leaked, delete the copies once every backup that needs them is gone or re-taken.
+
+`--old-key <file>` is for the legacy layout instead: one Fernet key `OAUTH_ENCRYPTION_KEY` that protected OAuth
+tokens only. Do not give a master key to it (or the reverse): the tokens cannot be read, and the script stops with
+nothing changed. The exit status is `0` done, `1` a problem before the database was touched, `2` the database was
+left unchanged, `3` the outcome is unknown: read `<file>.new` before anything else.
+
+**An old key that is not a proper key.** catalog-api v0.21.0 and earlier derived its keys from whatever
+`urlsafe_b64decode(ENCRYPTION_MASTER_KEY)` returned, with no length check, so a value such as the placeholder
+`your-master-key-here` (15 bytes) encrypted real data. The script reads an **old** key that way too (it warns that it
+is not 32 bytes) and the values stay readable; the new key is always 32 random bytes. So a stack that ran on the
+placeholder rotates with `--old-master-key` given a file holding that placeholder, like any other.
+
+**If the old key cannot read some values** (it was replaced without this script, or the file is the wrong one): the
+script names the tables and ids and changes nothing. First check you have the right old key. Only when some values
+are lost for good, use `--discard-unreadable`: it deletes the unreadable Discogs tokens (those users link again),
+deletes unreadable app keys (an administrator re-runs `catalog-setup`) and switches two-factor sign-in off for those
+users; everything else is re-encrypted. Run it with `--dry-run` first: it lists what would go. It refuses to run when
+the old key reads none of the encrypted values (that is the wrong key, and it would delete every link), and with
+`--old-key` while two-factor secrets exist (that key never protected them).
+
+### After a key change that was not done with the script
+
+`catalog-api` (read from `api/auth.py`, `api/totp_lockout.py`, `api/routers/auth.py`, `api/api.py`):
 
 - **Discogs links.** A token or the app's consumer key that cannot be decrypted raises an error. Linking answers 503
   ("Discogs app credentials could not be decrypted ... re-run catalog-setup"), so an administrator must re-run
-  `catalog-setup` on the API container first, which stores the consumer key under the new key. A user can unlink with
-  `DELETE /api/oauth/revoke/discogs`, which deletes the stored token without decrypting it, then link again. So this path
-  is recoverable.
-- **Two-factor sign-in.** The stored secret cannot be decrypted, and the login check, `/api/auth/2fa/disable` and
-  `/api/auth/2fa/confirm` call the decryption without handling the error. A recovery code still signs a user in (those are
-  stored as hashes, not under the key), but `/2fa/disable` needs a valid authenticator code, which cannot be checked, and
-  `/2fa/setup` refuses while two-factor sign-in is on. **A user with two-factor sign-in on is stuck**, and an administrator
-  with it on cannot sign in to the console at all. The only thing that clears it today is the statement the disable
-  route itself runs, done by hand in PostgreSQL (`UPDATE users SET totp_secret = NULL, totp_enabled = FALSE,
-  totp_recovery_codes = NULL ...`); it is not a supported tool. This is reported on `gm-deployment-who2`.
+  `catalog-setup` on the API container first. A user can unlink with `DELETE /api/oauth/revoke/discogs`, which deletes
+  the stored token without decrypting it, then link again.
+- **Two-factor sign-in.** The login check, `/api/auth/2fa/disable` and `/api/auth/2fa/confirm` decrypt the secret
+  without handling the error, and `/2fa/setup` refuses while it is on. A recovery code still signs a user in, but
+  **a user with two-factor sign-in on is otherwise stuck**, and an administrator with it on cannot sign in to the
+  console. Use the supported reset:
 
-`scripts/migrate-encryption-key.sh` is **not** that rotation; do not run it with a master key as `--old-key`.
-It re-encrypts only the OAuth tokens (not the two-factor secrets, and not the consumer key), from the old single Fernet key
-`OAUTH_ENCRYPTION_KEY` to a new master key. Given a master key it cannot decrypt the tokens, prints
-`Warning: Could not migrate token` for each, still reports success and overwrites the key file, which can replace
-the live key. It also commits the database change **before** it saves the new key, so the directory of
-`--new-key-file` must already exist, or the tokens are re-encrypted under a key that was never written down.
+  ```bash
+  ./scripts/migrate-encryption-key.sh --reset-two-factor person@example.org "$(docker compose ps -q api)"
+  ```
+
+  It runs the statement `/api/auth/2fa/disable` runs after it has verified a code (clears the secret, the recovery
+  codes and the lockout, leaves two-factor off) for that one address, without a code, and touches nothing else. It
+  needs the database password, which the API container has, so it is an operator action; the user then signs in
+  with the password and sets two-factor up again.
 
 If the stack has **never** linked Discogs or enabled two-factor sign-in, the key protects nothing yet: delete
 `encryption_master_key.txt`, run `just secrets-bootstrap`, and recreate the stack.

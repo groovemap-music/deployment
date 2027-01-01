@@ -344,9 +344,10 @@ the directory on an existing deployment: the stack would come up on new, empty v
 > API. The release after v0.21.0 encrypts the stored Discogs credentials the first time it starts with the key and
 > keeps working with them; from then on they cannot be read without that key, so **back the key up with `.env`**.
 > If you once added the placeholder `your-master-key-here` by hand, catalog-api v0.21.0 and earlier accepted it and may
-> have stored data under it. It is not a valid key, so `scripts/migrate-encryption-key.sh` cannot re-encrypt from it (that
-> script only moves tokens from the legacy `OAUTH_ENCRYPTION_KEY`), and there is no supported key replacement yet
-> (`gm-deployment-who2`). The current API refuses such a value as a key (it must be URL-safe base64 of 32 bytes). See [the encryption key](maintenance.md#the-encryption-key) before changing anything. A bad value exported in your shell, or an `ENCRYPTION_MASTER_KEY` that is set but is
+> have stored data under it. The current API refuses such a value as a key (it must be URL-safe base64 of 32 bytes), but the values stored
+> under it can still be read: that release derived its keys from the decoded value with no length check, and
+> `scripts/migrate-encryption-key.sh` reads an old key the same way, so you can move them to a real key
+> ([replacing the key](maintenance.md#replacing-the-key)). See [the encryption key](maintenance.md#the-encryption-key) before changing anything. A bad value exported in your shell, or an `ENCRYPTION_MASTER_KEY` that is set but is
 > not a key, stops `just deploy` with a message naming the setting; it is never overwritten. Production
 > (`docker-compose.prod.yml`) is unchanged: it reads both from `secrets/`.
 
