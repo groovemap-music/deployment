@@ -272,9 +272,10 @@ If you move a port that a browser or link uses, update `APP_BASE_URL`,
 
 | Bind address | Default | Applies to |
 | --- | --- | --- |
-| `WEB_BIND_ADDRESS` | unset (all interfaces) | Grafana, API, dashboard, Explore |
+| `WEB_BIND_ADDRESS` | unset (all interfaces) | API, dashboard, Explore; also Grafana and both health ports in the base file only |
 | `DATA_BIND_ADDRESS` | `127.0.0.1` in the production overlay; unset (all interfaces) in the base file | PostgreSQL, Neo4j, RabbitMQ AMQP and management; Valkey, VictoriaMetrics and VictoriaTraces in the base file |
-| `INTERNAL_BIND_ADDRESS` | `127.0.0.1` | RabbitMQ metrics in both files; Valkey, VictoriaMetrics and VictoriaTraces in the production overlay |
+| `GRAFANA_BIND_ADDRESS` | `127.0.0.1` in the production overlay (the base file uses `WEB_BIND_ADDRESS`) | Grafana alone, so it can be published without the other loopback-only ports |
+| `INTERNAL_BIND_ADDRESS` | `127.0.0.1` | RabbitMQ metrics in both files; Valkey, VictoriaMetrics, VictoriaTraces, and the API and explorer health ports in the production overlay |
 
 Set `WEB_BIND_ADDRESS` or `DATA_BIND_ADDRESS` to an IP (for example
 `127.0.0.1`) to stop publishing on every interface. The production overlay

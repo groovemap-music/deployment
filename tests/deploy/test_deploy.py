@@ -534,7 +534,9 @@ def test_prod_data_ports_are_checked_and_advertised_on_loopback() -> None:
         "RABBITMQ_MANAGEMENT_HOST_PORT",
     ):
         assert prod[variable].address == "127.0.0.1", variable
-    assert prod["GRAFANA_HOST_PORT"].address == ""
+    assert prod["GRAFANA_HOST_PORT"].address == "127.0.0.1"
+    assert prod["API_HOST_PORT"].address == ""
+    assert prod["API_HEALTH_HOST_PORT"].address == prod["EXPLORE_HEALTH_HOST_PORT"].address == "127.0.0.1"
     urls = {label: url for label, url, _ in helpers.endpoints("prod", {}, {}, "lab")}
     assert urls["Neo4j Browser"] == "http://127.0.0.1:7474"
     assert urls["RabbitMQ management"] == "http://127.0.0.1:15672"
@@ -552,7 +554,7 @@ def _bind_groups(name: str) -> dict[str, str]:
     return {
         port: group.lower()
         for line in lines
-        for group, port in re.findall(r"\$\{(WEB|DATA|INTERNAL)_BIND_ADDRESS.*?\$\{([A-Z0-9_]+_HOST_PORT):-", line)
+        for group, port in re.findall(r"\$\{(WEB|DATA|INTERNAL|GRAFANA)_BIND_ADDRESS.*?\$\{([A-Z0-9_]+_HOST_PORT):-", line)
     }
 
 
@@ -568,7 +570,8 @@ def test_data_tier_is_every_service_published_on_the_data_or_internal_address() 
     for name, overlay in _load_compose(ROOT / "docker-compose.prod.yml")["services"].items():
         services[name] = {**services.get(name, {}), **overlay}
     published = {name for name, service in services.items() if re.search(r"(DATA|INTERNAL)_BIND_ADDRESS", str(service.get("ports", "")))}
-    assert published == set(helpers.DATA_TIER)
+    # api and explore also publish their health ports on INTERNAL_BIND_ADDRESS in production; their web ports are not data tier.
+    assert published == set(helpers.DATA_TIER) | {"api", "explore"}
 
 
 def _render(**services: dict[str, Any]) -> dict[str, Any]:

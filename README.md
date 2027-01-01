@@ -6,8 +6,8 @@ configuration promotion, and stack-level validation. Each service's source,
 Dockerfile, release version, and image publication remain in its own source
 repository. Environment-specific operational values and secrets remain private
 and untracked. The [rollout log](docs/rollout-log.md) for the maintainers' own
-host uses example values for its domain and addresses, and a test keeps the real
-ones out of tracked files.
+host uses example values for its domain and addresses. Git history is retained and
+may still hold earlier values, so the current files are what this repository vouches for.
 
 Current source is licensed under the [MIT License](LICENSE). Historical license
 states remain in retained Git history.
@@ -15,7 +15,7 @@ states remain in retained Git history.
 ## Run GrooveMap in your homelab
 
 GrooveMap is a self-hosted music knowledge graph built from the Discogs and MusicBrainz
-datasets. On a Docker host with at least 16 GB of memory (32 GB recommended) and 310 GB of
+datasets. On a Docker host with 32 GB of memory (16 GB is an untested floor: no host that small has loaded the data) and 310 GB of
 free disk (450 GB recommended with MusicBrainz), you need Docker (with Compose v2), git and python3 3.10 or newer, which Debian 12
 and Ubuntu 22.04 already ship. Nothing else to install:
 
@@ -27,9 +27,12 @@ bash scripts/deploy.sh
 
 The script checks the host, creates `.env` and `secrets/`, starts the stack, waits for the
 Discogs import (about 22 hours on the measured host), then starts MusicBrainz and prints your URLs. It is
-safe to interrupt and re-run. The images are multi-arch (`linux/amd64` and `linux/arm64`) and run natively on either, and the operations console
-needs HTTPS in front of it to sign in. PostgreSQL, Neo4j and RabbitMQ (with its management UI)
-are published on `127.0.0.1` only.
+safe to interrupt and re-run. This one-command path has not yet been run end to end on a clean host:
+the full load was measured in stages on a 125 GiB host (see the [homelab guide](docs/homelab.md)). The images are multi-arch (`linux/amd64` and `linux/arm64`) and run natively on either, and the operations console
+needs HTTPS in front of it to sign in. PostgreSQL, Neo4j and RabbitMQ (with its management UI),
+Grafana and both health ports are published on `127.0.0.1` only. The explorer (8006), API (8004) and
+console (8003) are published on every interface over plain HTTP: set `WEB_BIND_ADDRESS=127.0.0.1` in
+`.env` when a reverse proxy on the same host fronts them.
 
 Prefer to have an AI agent fit GrooveMap into your reverse proxy, storage and ports? In
 Claude Code, run `/plugin marketplace add groovemap-music/deployment` and then
