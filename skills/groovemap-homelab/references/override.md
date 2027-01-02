@@ -40,7 +40,7 @@ Valkey: a change on any service to `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_D
 `env_file`, which Compose inlines into the render), or to the source of a `postgres_*` or
 `valkey_*` secret. The hint says an existing store is reached "only through the supported
 external-stores mode" (`GROOVEMAP_POSTGRES` / `GROOVEMAP_VALKEY=external` in `.env`; see
-[shared-services.md](shared-services.md)) and cites `gm-deployment-e1uh` and `docs/homelab.md`:
+[shared-services.md](shared-services.md)) and points to `docs/homelab.md`:
 the deploy gate and the MusicBrainz latch probe follow that mode, so a service rewired in the
 override would leave the gate watching a database nothing writes to. The mode's overlays sit in
 the render on both sides of the comparison, so they never trip this rule.

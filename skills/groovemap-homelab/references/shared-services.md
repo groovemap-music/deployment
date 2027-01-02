@@ -10,7 +10,7 @@ it, creating anything on it or changing it. Never display its credentials, and n
 
 ## Current status: supported
 
-Tracking: epic `gm-deployment-e1uh`. The repository has the mode: `GROOVEMAP_POSTGRES=external`
+The repository has the mode: `GROOVEMAP_POSTGRES=external`
 and `GROOVEMAP_VALKEY=external` in `.env` select an existing server for each store, independently.
 The Discogs-before-MusicBrainz gate stays authoritative in it.
 
@@ -18,10 +18,10 @@ The Discogs-before-MusicBrainz gate stays authoritative in it.
 reviewed release set supports it. The floors sit beside `RELEASED_IMAGE_DIGESTS` in
 `scripts/check-images.py` as `EXTERNAL_STORE_FLOORS`, and the reviewed set meets both:
 
-| Store | Needs | Upstream work | Status |
-| --- | --- | --- | --- |
-| PostgreSQL | database-schema with `POSTGRES_PREPROVISIONED` (verify an operator-provisioned database, role and `pg_trgm` instead of creating them) | `gm-database-schema-2aty` | released in database-schema 0.6.0, promoted (floor met) |
-| Valkey | catalog-api and analytics-engine that apply `VALKEY_KEY_PREFIX` to every key (python-libraries `valkey_key`) and connect over TLS (`VALKEY_TLS`) | `gm-python-libraries-3sm` and its TLS settings (merged), `gm-catalog-api-rchs`, `gm-analytics-engine-bah5`, `gm-catalog-api-vd7n`, `gm-analytics-engine-m0sz` | released in catalog-api 0.6.0 and analytics-engine 0.5.0, promoted (floor met) |
+| Store | Needs | Status |
+| --- | --- | --- |
+| PostgreSQL | database-schema with `POSTGRES_PREPROVISIONED` (verify an operator-provisioned database, role and `pg_trgm` instead of creating them) | released and promoted (floor met) |
+| Valkey | catalog-api and analytics-engine that apply `VALKEY_KEY_PREFIX` to every key (python-libraries `valkey_key`) and connect over TLS (`VALKEY_TLS`) | released and promoted (floor met) |
 
 A floor is the first release with the capability. `.env` must run exactly the reviewed digests
 (`just env-init`), or `just deploy` still refuses. A store whose floor reads `unreleased`, or
@@ -64,8 +64,7 @@ These were the blockers to reuse, and the risks reuse adds; each now has a suppo
    `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DATABASE`, `POSTGRES_USERNAME`, `VALKEY_HOST` or
    `VALKEY_PORT` (or their `_FILE` variants) on any service, or a `postgres_*` or `valkey_*`
    secret's source, stops `just deploy` with exit 3. The hint says an existing store is reached
-   "only through the supported external-stores mode" and cites `gm-deployment-e1uh` and
-   `docs/homelab.md`. There is no opt-in. `POSTGRES_HOST_PORT` and `VALKEY_HOST_PORT` only
+   "only through the supported external-stores mode" and points to `docs/homelab.md`. There is no opt-in. `POSTGRES_HOST_PORT` and `VALKEY_HOST_PORT` only
    publish a port and stay allowed.
 
 Before anything starts, `just deploy` also refuses: external stores with `--dev`; unusable
@@ -107,7 +106,7 @@ that already has a `postgres_data` volume (a dedicated deployment whose data has
 
 ## What Valkey reuse requires
 
-- **Valkey 8.0 or newer** (or Redis 7.2 or newer; tested with Valkey 9.1) and
+- **Valkey 8.0 or newer** (or Redis 7.2 or newer; tested with the Valkey release in `docker-compose.yml`) and
   **authentication on**. GrooveMap authenticates with a password only.
 - **`maxmemory-policy noeviction` and AOF persistence.** GrooveMap stores state that must not
   be evicted. Do not change the setting on a shared instance: if it is wrong, reuse is out.
@@ -210,7 +209,7 @@ organization, then a token, which the operator writes to `secrets/grafana_viewer
 their secret store ([maintenance](../../../docs/maintenance.md#on-a-shared-grafana)). This stack
 runs no Grafana in shared mode, so never suggest creating or using a local Grafana login for it.
 
-**Tell the user** that the console needs operations-console v0.3.0 or newer (the reviewed set
-pins it) to show the shared services truthfully; an older one shows them as unreachable
+**Tell the user** that the console must be the release `just env-init` pins, or newer
+(`EXTERNAL_STORE_FLOORS` in `scripts/check-images.py` is the authority) to show the shared services truthfully; an older one shows them as unreachable
 (`just deploy` warns), and that
 shared endpoints needing authentication are not supported yet.

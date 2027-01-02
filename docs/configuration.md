@@ -153,7 +153,7 @@ into the rendered environment), or changes a `postgres_*` or `valkey_*` secret's
 existing PostgreSQL or Valkey is reached only through the supported
 [external-stores mode](#external-postgresql-and-valkey), whose overlays are part of the render
 on both sides of this comparison: the deploy gate and the MusicBrainz latch probe follow that
-mode, not an override. See `gm-deployment-e1uh` and [homelab.md](homelab.md#existing-postgresql-and-valkey).
+mode, not an override. See [homelab.md](homelab.md#existing-postgresql-and-valkey).
 `POSTGRES_HOST_PORT` and `VALKEY_HOST_PORT` only publish a port and stay allowed. Move published ports with the
 [host port and bind address variables](#host-ports-and-bind-addresses) in
 `.env` instead. Run `just discogs-import-status --prod -f docker-compose.override.yml`
@@ -698,7 +698,7 @@ tmpfs).
 
 ### PostgreSQL Configuration
 
-> These variables describe how a service reaches PostgreSQL. The stack sets them for its own `postgres`; to use an existing PostgreSQL, select the [external-stores mode](#external-postgresql-and-valkey) in `.env` instead of changing them (the override check refuses that; `gm-deployment-e1uh`, [Existing PostgreSQL and Valkey](homelab.md#existing-postgresql-and-valkey)). Reuse needs PgBouncer in session mode only.
+> These variables describe how a service reaches PostgreSQL. The stack sets them for its own `postgres`; to use an existing PostgreSQL, select the [external-stores mode](#external-postgresql-and-valkey) in `.env` instead of changing them (the override check refuses that; [Existing PostgreSQL and Valkey](homelab.md#existing-postgresql-and-valkey)). Reuse needs PgBouncer in session mode only.
 
 | Variable            | Description                                  | Default          | Required |
 | ------------------- | -------------------------------------------- | ---------------- | -------- |
@@ -796,7 +796,7 @@ POSTGRES_POOL_MAX_SIZE=20
 
 ### Valkey Configuration
 
-> These variables describe how a service reaches Valkey. The stack sets them for its own `valkey`; to use an existing Valkey, select the [external-stores mode](#external-postgresql-and-valkey) in `.env` instead of changing them (the override check refuses that; `gm-deployment-e1uh`, [Existing PostgreSQL and Valkey](homelab.md#existing-postgresql-and-valkey)). A separate logical database is not a security boundary.
+> These variables describe how a service reaches Valkey. The stack sets them for its own `valkey`; to use an existing Valkey, select the [external-stores mode](#external-postgresql-and-valkey) in `.env` instead of changing them (the override check refuses that; [Existing PostgreSQL and Valkey](homelab.md#existing-postgresql-and-valkey)). A separate logical database is not a security boundary.
 
 | Variable         | Description                            | Default     | Required                               |
 | ---------------- | -------------------------------------- | ----------- | -------------------------------------- |

@@ -682,7 +682,7 @@ def require_release_set(stores: Stores, stack: Stack, args: argparse.Namespace) 
         fail("the promoted release set is not ready: " + "; ".join(problems))
     limit = render["tableinator"].get("mem_limit") or render["tableinator"].get("deploy", {}).get("resources", {}).get("limits", {}).get("memory")
     if not limit or str(limit) == "0":
-        fail("tableinator has no memory limit in this render; the leak proof must run under the cap (gm-deployment-3qs7)")
+        fail("tableinator has no memory limit in this render; the leak proof must run under the cap")
     ok(f"the release floor is met and tableinator is capped at {limit}")
     require_rehearsal(stores, render, args.rehearsal_report)
 

@@ -93,7 +93,7 @@ LABEL_VERSION = "org.opencontainers.image.version"
 LABEL_REVISION = "org.opencontainers.image.revision"
 DIGEST = re.compile(r"@sha256:([0-9a-f]{64})\b")
 
-MUSICBRAINZ_SIZING = "unmeasured (gm-deployment-vc5s); no disk or memory figure is claimed until it records real numbers"
+MUSICBRAINZ_SIZING = "measured on one host (docs/homelab.md, Hardware and sizing); other hosts will differ"
 UNRELEASED_NOTE = (
     "Source merged to a repository after its release is not deployed until that release is promoted into "
     "RELEASED_IMAGE_VERSIONS (scripts/check-images.py) and `just env-init` moves .env to it."

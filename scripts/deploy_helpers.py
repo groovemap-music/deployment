@@ -178,12 +178,11 @@ STORE_CONNECTION = re.compile(
     r"^(?:[A-Z0-9]+_)*(?:POSTGRES_(?:HOST|PORT|DATABASE|USERNAME)|VALKEY_(?:HOST|PORT|HEALTH_ADDRESS)|PG(?:HOST|HOSTADDR|PORT|SERVICE))(?:_FILE)?$"
 )
 STORE_SECRET = re.compile(r"^(?:postgres|valkey)_")
-EXTERNAL_STORES_EPIC = "gm-deployment-e1uh"
 EXTERNAL_STORES_HINT = (
     "An existing PostgreSQL or Valkey is reached only through the supported external-stores mode (GROOVEMAP_POSTGRES=external or "
     "GROOVEMAP_VALKEY=external in .env, which adds docker-compose.external-*.yml), never through the override: the deploy gate and "
     "its probes follow that mode, so a service rewired here would leave the Discogs-before-MusicBrainz gate reading a database "
-    f"nothing writes to. Remove it. See docs/homelab.md, Existing PostgreSQL and Valkey ({EXTERNAL_STORES_EPIC}). This rule has no opt-in."
+    "nothing writes to. Remove it. See docs/homelab.md, Existing PostgreSQL and Valkey. This rule has no opt-in."
 )
 # Services the override adds need a sha256 digest, and may publish ports or join groovemap only
 # when named in this variable (in .env or the shell), comma-separated.

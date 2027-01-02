@@ -120,8 +120,9 @@ Run the read-only checks in [references/discovery.md](references/discovery.md). 
   a Grafana or read its credentials.
 
 **GrooveMap's images are tested with their own databases.** They are pinned by digest to
-PostgreSQL 19, Neo4j 2026.10 Community with APOC, RabbitMQ 4 with its own plugin set and
-dead-letter policy, and Valkey 9.1. `schema-init` owns the schemas, roles and extensions.
+the PostgreSQL, Neo4j Community (with APOC), RabbitMQ (with its own plugin set and
+dead-letter policy) and Valkey releases that `docker-compose.yml` and `just env-init` name; read
+them there, do not quote them. `schema-init` owns the schemas, roles and extensions.
 Neo4j Community has a single user database, so two applications would share one graph, and
 Neo4j and RabbitMQ are always dedicated. Existing PostgreSQL, PgBouncer, Valkey and Redis
 instances get the extra read-only discovery in
@@ -159,8 +160,7 @@ Then explain both options, recommend one, and wait for the answer:
   other application uses, TLS to both (or an explicit, risky cleartext opt-out on a network
   the user trusts), and operator-run changes on services GrooveMap does not own.
   **Reuse is refused unless the capability floors are met.** They are met by the reviewed release
-  set (database-schema 0.6.0 for PostgreSQL; catalog-api 0.6.0 and analytics-engine 0.5.0 for
-  Valkey), so reuse is supported; `just deploy` still stops with exit 3 if `.env` pins older
+  set (`EXTERNAL_STORE_FLOORS` in `scripts/check-images.py` lists them), so reuse is supported; `just deploy` still stops with exit 3 if `.env` pins older
   images or a setting, secret, TLS or server check fails. Status and
   procedure: [references/shared-services.md](references/shared-services.md).
 
@@ -178,7 +178,7 @@ What happens on each answer:
 
 - **Dedicated:** continue with step 3.
 - **Reuse, floor not met (only if the floors regress or `.env` pins older images):** explain that
-  `just deploy` refuses it and why, naming the floor and `gm-deployment-e1uh`. **Keep the deployment stopped**: write no
+  `just deploy` refuses it and why, naming the floor and pointing to `docs/homelab.md`. **Keep the deployment stopped**: write no
   override, set no store variable, start nothing. Offer dedicated instances, or waiting until
   the releases are promoted. Never work around it by editing connection variables in the
   override; the override check refuses that.
@@ -212,8 +212,8 @@ supported, with these consequences to state:
 - Someone with admin rights on the shared Grafana imports GrooveMap's dashboards and alert rules
   (every query is scoped to `service_namespace="groovemap"`, so they never mix in other stacks),
   ideally into an organization of their own, and creates the optional Viewer token there.
-- The reviewed operations-console v0.3.0 reads the configurable targets and shows the shared
-  services as Shared; a console pinned older shows them as unreachable (`just deploy` warns).
+- The operations console that `just env-init` pins reads the configurable targets and shows the
+  shared services as Shared; a console pinned older shows them as unreachable (`just deploy` warns).
 - Shared endpoints must accept unauthenticated access on an internal network.
 
 With approval, set only `GROOVEMAP_MONITORING=shared` and the `SHARED_*` values in `.env` (and
@@ -237,11 +237,11 @@ Present the plan before you write anything. Cover:
 - **Monitoring:** local, or shared with the `SHARED_*` values, the override's network attachment
   and who imports the dashboards on the shared Grafana (step 2b).
 - **Stores:** the answer from step 2a. If the user chose reuse and the capability floor is met
-  (`gm-deployment-e1uh`), list the external servers, the `.env` values and the operator's
+  (the floors in `docs/homelab.md`), list the external servers, the `.env` values and the operator's
   provisioning steps; otherwise the plan uses dedicated instances.
 - **Changes outside the checkout:** each one listed separately, each needing a yes.
-- **Expectations:** the first load runs for hours to about two days on the reference hardware,
-  longer on a small host.
+- **Expectations:** the first load takes about a day and a half on the measured host, longer on a
+  small one; the figures are in the timings of `docs/homelab.md#hardware-and-sizing`.
 
 ### 4. Write the configuration
 
@@ -291,19 +291,15 @@ Inside the checkout:
 
 Once the user approves starting containers:
 
-For an existing deployment with its first import still active, do not run a broad Ansible or
-Compose update. First capture a read-only config and identity snapshot (deployed commit, image
-pins and service identities, `just status`, gate/queue state, and `just recovery-manifest`). Keep
-the current extractor and consumer image IDs until the operator chooses a bounded rollout. In
-that approved window promote both Discogs consumers, `tableinator` and `graphinator`, to their
-reviewed v0.4.0 pins; keep the extractor and MusicBrainz pins unchanged. Do not restart the
-extractor or replace any data volume. See [the Lux upgrade procedure](../../docs/rollout-log.md#lux-upgrade-from-6af13ec160fe7d).
+If the deployment is an existing one whose first import is still active, do not run a broad
+Ansible or Compose update, and do not promote any image: that is the operator's decision, made
+from `docs/maintenance.md`. Stop and tell the user.
 
 ```bash
 just deploy --no-wait
 ```
 
-Use `--no-wait` because the full run waits about two days for the import and would block your
+Use `--no-wait` because the full run waits for the whole Discogs import and would block your
 session. Handle the exit code:
 
 - `0`: phase 1 is running. Go to step 6.
@@ -323,9 +319,12 @@ MusicBrainz on by itself. Ctrl-C or a reboot loses nothing, and re-running resum
 
 1. **Health:** `docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.override.yml ps`
    should show every long-running service `healthy` or `running`. Then probe the health
-   endpoints on the web bind address, for example `curl -fsS http://127.0.0.1:8007/health`
-   (Explore) and `curl -fsS http://127.0.0.1:8005/health` (API), using the remapped ports if
-   `EXPLORE_HEALTH_HOST_PORT` or `API_HEALTH_HOST_PORT` moved them. Check each proxied URL
+   endpoints, which in production listen on `INTERNAL_BIND_ADDRESS` (loopback), not the web bind
+   address: for example `curl -fsS http://127.0.0.1:8007/health` (Explore) and
+   `curl -fsS http://127.0.0.1:8005/health` (API), using the remapped ports if
+   `EXPLORE_HEALTH_HOST_PORT` or `API_HEALTH_HOST_PORT` moved them. Grafana is on
+   `GRAFANA_BIND_ADDRESS` (loopback by default), so a browser on another machine reaches it
+   through the proxy or an SSH tunnel. Check each proxied URL
    with `curl -sSI`. Fix proxy errors now, while the import runs.
 2. **URLs:** give the user their URLs: the proxied hostnames when a proxy is used, otherwise
    the endpoints `just deploy` printed. With local monitoring Grafana's admin password is in
@@ -345,8 +344,8 @@ MusicBrainz on by itself. Ctrl-C or a reboot loses nothing, and re-running resum
    (`docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.override.yml up -d --no-deps dashboard`).
    Never set it for them without asking: the session cookie then crosses the network
    unencrypted.
-4. **Expectations:** the Discogs import takes hours to about two days (releases alone take
-   about 40 hours on the reference hardware). To check progress, which is read-only:
+4. **Expectations:** the Discogs import took about 22 hours on the measured host (see
+   `docs/homelab.md#hardware-and-sizing`), longer on a small one. To check progress, which is read-only:
 
    ```bash
    just discogs-import-status --prod -f docker-compose.override.yml           # exit 0 complete, 3 in progress, 2 cannot determine
@@ -373,8 +372,9 @@ MusicBrainz on by itself. Ctrl-C or a reboot loses nothing, and re-running resum
 Upgrades bring new reviewed digests and Compose changes. The untracked override, `.env` and
 `secrets/` are untouched by `git pull`.
 
-1. Skim what changed (`git fetch && git log --oneline HEAD..@{u} -- docs/maintenance.md`) and
-   follow any manual step that `docs/maintenance.md` names for the new release.
+1. Read `CHANGELOG.md` (what changed and what to do about it), then skim what changed
+   (`git fetch && git log --oneline HEAD..@{u} -- docs/maintenance.md`) and follow any manual
+   step that `CHANGELOG.md` or `docs/maintenance.md` names for the new release.
    Moving to the 2026-12-26 release set, ask the user which old dumps to copy off the extractor
    volumes first (the new extractors delete them), and walk them through
    `docs/homelab.md#the-2026-12-26-release-set` before step 4.
@@ -384,7 +384,7 @@ Upgrades bring new reviewed digests and Compose changes. The untracked override,
    other line (`APP_BASE_URL`, bind addresses, port remaps, `COMPOSE_PROFILES`, the Neo4j
    sizing) is kept byte for byte. It keeps `.env.<timestamp>.bak` and reports what changed.
    Don't pass `--force` on an upgrade: it regenerates from the template and drops those values.
-   The reviewed PostgreSQL image is v19.0.3. A bundled PostgreSQL that holds 18 data needs the
+   A bundled PostgreSQL that holds data from an older major needs the
    checkout's `docs/postgres-upgrade.md` first, with the user's approval: `just deploy` stops with
    exit 3 until then. Don't run `docker compose up` in that state, which has no such check.
 4. `just deploy --no-wait`. On a loaded deployment it only brings the stack up to date, and it

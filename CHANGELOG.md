@@ -31,6 +31,14 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
   `embeddings` now has a memory limit (`EMBEDDINGS_MEMORY_LIMIT`, default 24g), and the index-build command in the
   maintenance guide takes its memory from `INDEX_MEM` instead of a pasted 10GB. homelab.md describes both monthly jobs.
 
+- **The `groovemap-homelab` agent skill repeats no version, size or time it cannot keep current.** It told an agent that the
+  Discogs import takes "hours to about two days" (about 22 hours on the measured host), to promote `tableinator` and `graphinator` to
+  old pins (which contradicted its own rule never to edit an image value), named Neo4j 2026.10 and Valkey 9.1, carried a
+  paragraph written for the owner's host, and gave users internal ticket ids. It now points at `docs/homelab.md` and the
+  Compose files, sends an upgrade through this changelog first, and says the health ports are on `INTERNAL_BIND_ADDRESS` and
+  Grafana on `GRAFANA_BIND_ADDRESS`. A test fails when the skill names a duration, version or ticket id the repository does not.
+  **What to do:** nothing; update the skill with `/plugin update`.
+
 ## 2026-12-31
 
 - **Production publishes only the pages people use on every interface.** In the production overlay, Grafana (3000) and the
