@@ -10,7 +10,7 @@ against GrooveMap. Check them against the version the user runs, and test the re
 | --- | --- | --- |
 | Explore (the app) | `groovemap-explore:8006` | Yes. Its origin is `APP_BASE_URL`. It proxies the browser's `/api/*` calls to the API itself |
 | Operations console | `groovemap-dashboard:8003` | Admins only. Prefer LAN or VPN access, or put an access layer in front |
-| Grafana | `groovemap-grafana:3000` | Optional. If exposed, set `GRAFANA_URL` so the console's deep links work |
+| Grafana | `groovemap-grafana:3000` | Optional. The host port is on `GRAFANA_BIND_ADDRESS` (loopback by default); a proxy on the host reaches it there. If exposed, set `GRAFANA_URL` so the console's deep links work |
 | Catalog API | `groovemap-api:8004` | Not needed by the web app. Expose only for a client that calls it directly |
 
 Never proxy PostgreSQL, Neo4j, RabbitMQ or Valkey.
@@ -48,8 +48,8 @@ EXPLORE_FORWARDED_ALLOW_IPS=<the address Explore sees the proxy connect from>
   ([override.md](override.md#subnet)).
 
 The proxy must append the address it saw to `X-Forwarded-For` and set `X-Forwarded-Proto`
-(Traefik and Caddy do; nginx needs the `proxy_set_header` lines shown below). Needs Graph Explorer
-v0.10.0 or later. See
+(Traefik and Caddy do; nginx needs the `proxy_set_header` lines shown below). Needs the Graph Explorer
+release `just env-init` pins. See
 [configuration](../../../docs/configuration.md#explore-behind-a-reverse-proxy).
 
 ### The console's requirements
@@ -62,8 +62,8 @@ with no proxy (see [configuration](../../../docs/configuration.md#console-sessio
 
 - pass `Cookie` and `Set-Cookie` unchanged;
 - pass `X-GrooveMap-Console`, `Sec-Fetch-Site`, `Origin` and `Authorization`;
-- keep the browser's `Host` header, port included. operations-console v0.6.0 and later refuse the live
-  feed (`/ws`, close code 1008) when the `Origin` host and port differ from `Host`, and never read
+- keep the browser's `Host` header, port included. The reviewed operations console refuses the live
+  feed (`/ws`, close code 1008) when the `Origin` host and port differ from `Host`, and never reads
   `X-Forwarded-Host`. In nginx that is `$http_host`, not `$host`, which drops a non-default port;
 - not frame the console, inject scripts into it, or replace its `Content-Security-Policy` and
   `X-Frame-Options: DENY` with weaker headers;

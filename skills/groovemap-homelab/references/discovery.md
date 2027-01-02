@@ -102,7 +102,7 @@ first; the agent never supplies or reads the password):
 
 | What | Command (run by the operator) | Look for |
 | --- | --- | --- |
-| PostgreSQL version | `SELECT version();` | 18 required |
+| PostgreSQL version | `SELECT version();` | 18 or newer (the dedicated stack runs a newer major, see `docs/homelab.md`) |
 | Available extensions | `SELECT name FROM pg_available_extensions WHERE name IN ('pg_trgm','vector');` | both present |
 | Connections | `SHOW max_connections;` and `SELECT count(*) FROM pg_stat_activity;` | headroom for GrooveMap's connection budget |
 | Role privileges | `SELECT rolcreatedb, rolcreaterole, rolsuper FROM pg_roles WHERE rolname = current_user;` | what `schema-init` could use |

@@ -277,16 +277,16 @@ def test_shared_services_states_the_status_and_every_requirement() -> None:
 
 
 def test_external_store_beads_are_named_consistently() -> None:
-    shared = SHARED_SERVICES.read_text()
+    # The repository's own guide names the beads; the skill no longer shows them to users, and
+    # what it still quotes must be one of them.
     homelab = HOMELAB_DOC.read_text()
     for bead in EXTERNAL_STORES_BEADS:
-        assert bead in shared, bead
         assert bead in homelab, bead
     for source in (SHARED_SERVICES, SKILL, SKILL_DIR / "references" / "override.md"):
         text = source.read_text()
         mentioned = set(re.findall(r"gm-(?:deployment|python-libraries|catalog-api|analytics-engine|database-schema)-[0-9a-z]+", text))
         assert mentioned <= set(EXTERNAL_STORES_BEADS), (source.name, sorted(mentioned - set(EXTERNAL_STORES_BEADS)))
-    for mentioning in (_frontmatter()[1], HOMELAB_DOC.read_text(), CONFIGURATION_DOC.read_text()):
+    for mentioning in (HOMELAB_DOC.read_text(), CONFIGURATION_DOC.read_text()):
         assert "gm-deployment-e1uh" in mentioning
 
 
@@ -316,9 +316,9 @@ def test_docs_give_the_external_stores_procedure_and_the_met_floors() -> None:
             "secrets/postgres_password.txt",
         ):
             assert name in page, name
-    for page in (homelab, shared):
-        assert "gm-database-schema-2aty" in page
-        assert "database-schema 0.6.0" in page
+    assert "gm-database-schema-2aty" in homelab
+    assert "database-schema 0.6.0" in homelab
+    assert "EXTERNAL_STORE_FLOORS" in SKILL.read_text()
     for setting in ("noeviction", "AOF", "PostgreSQL 18", "pg_trgm", "60 usable connections", "session"):
         assert setting in homelab, setting
     assert "store-check-postgres" in configuration and "store-check-valkey" in configuration
@@ -349,3 +349,61 @@ def test_docs_cover_transport_security_and_bare_compose_in_external_mode() -> No
     assert "Anyone on the network path could read the password" in homelab
     assert "`COMPOSE_FILE` in `.env`" in _flat(skill) and "Never edit or remove that line" in _flat(skill)
     assert "Never set an `EXTERNAL_*_ALLOW_PLAINTEXT` opt-out on your own" in _flat(skill)
+
+
+# --- the skill must not drift from the repository --------------------------------------
+#
+# The skill points at the repository's docs for versions, sizes and times. What it repeats is
+# checked here against the files that own the figure.
+
+_SKILL_DEPLOYMENT_TICKET = re.compile(r"\bgm-[a-z]+(?:-[a-z]+)*-[a-z0-9]{3,4}\b")
+
+
+def test_skill_names_no_internal_ticket_id_a_user_would_be_shown() -> None:
+    epic = re.search(r'^EXTERNAL_STORES_EPIC = "([^"]+)"', (ROOT / "scripts" / "deploy_helpers.py").read_text(), re.MULTILINE)
+    assert epic
+    external_stores_epic = epic[1]
+
+    found = set(_SKILL_DEPLOYMENT_TICKET.findall(_skill_text()))
+    # The one id `just deploy` itself prints in its refusal text, quoted where the skill
+    # explains that text; it never tells the agent to cite a ticket.
+    assert found <= {external_stores_epic}, sorted(found - {external_stores_epic})
+    assert external_stores_epic not in SKILL.read_text(), "SKILL.md must not hand the user an internal id"
+
+
+def test_skill_gives_no_duration_the_homelab_guide_does_not() -> None:
+    homelab = (ROOT / "docs" / "homelab.md").read_text()
+    text = _skill_text()
+    assert not re.search(r"two days|hours to about|2 days|\d+ days", text)
+    for figure in re.findall(r"about (\d+) hours", text):
+        assert f"about {figure} hours" in homelab, f"the skill says {figure} hours; docs/homelab.md does not"
+
+
+def test_skill_pins_only_versions_the_scripts_still_pin() -> None:
+    scripts = "\n".join(path.read_text() for path in sorted((ROOT / "scripts").glob("*.py")))
+    for version in sorted(set(re.findall(r"\bv\d+\.\d+\.\d+\b", _skill_text()))):
+        assert version in scripts, f"the skill names {version}, which no script pins"
+    # The pins live in `just env-init`: the skill must not tell the agent to promote one itself.
+    assert "promote both" not in _skill_text()
+    assert "Lux upgrade" not in _skill_text()
+    compose = (ROOT / "docker-compose.yml").read_text()
+    for name, tag in re.findall(r"\b(Neo4j|Valkey|RabbitMQ) (\d+(?:\.\d+)*)\b", _skill_text()):
+        assert tag in compose, f"the skill names {name} {tag}, which docker-compose.yml does not pin"
+
+
+def test_skill_sends_an_upgrade_through_the_changelog() -> None:
+    body = SKILL.read_text()
+    assert "`CHANGELOG.md`" in body.split("### 7. Upgrades", 1)[1]
+    assert (ROOT / "CHANGELOG.md").is_file()
+
+
+def test_skill_says_where_the_health_and_grafana_ports_listen() -> None:
+    prod = (ROOT / "docker-compose.prod.yml").read_text()
+    assert re.search(r'"\$\{INTERNAL_BIND_ADDRESS:-127\.0\.0\.1\}:\$\{API_HEALTH_HOST_PORT:-8005\}:8005"', prod)
+    assert re.search(r'"\$\{INTERNAL_BIND_ADDRESS:-127\.0\.0\.1\}:\$\{EXPLORE_HEALTH_HOST_PORT:-8007\}:8007"', prod)
+    assert re.search(r'"\$\{GRAFANA_BIND_ADDRESS:-127\.0\.0\.1\}:\$\{GRAFANA_HOST_PORT:-3000\}:3000"', prod)
+    text = _skill_text()
+    assert "health\n   endpoints on the web bind address" not in text
+    assert not re.search(r"health\s+endpoints\s+on\s+the\s+web\s+bind\s+address", text)
+    assert "`INTERNAL_BIND_ADDRESS`" in SKILL.read_text().split("### 6. After deploy", 1)[1]
+    assert "`GRAFANA_BIND_ADDRESS`" in SKILL.read_text().split("### 6. After deploy", 1)[1]

@@ -20,9 +20,8 @@ a script, a stack file) and read it. Look for:
    policy: do not suggest removing an exclusion that the operator chose.
    - An excluded **`musicbrainz`** schema is a valid choice: it is reconstructible. But a
      restore then has **no MusicBrainz data** until the MusicBrainz import is run again. That is
-     a long job (the Discogs import alone takes hours to about two days; MusicBrainz sizing is
-     unmeasured until `gm-deployment-vc5s`, so give no figure beyond "likely days and
-     on the order of 100 GB of disk"). The user should accept that downtime knowingly.
+     a long job (the timings for both imports are in `docs/homelab.md#hardware-and-sizing`; quote
+     them from there). The user should accept that downtime knowingly.
    - Every other GrooveMap schema must be in the backup (see section 3).
 3. **Restore verification.** Does the periodic restore test or verification job cover the
    GrooveMap database, or only the databases it was set up with? A backup that has never been
@@ -41,8 +40,8 @@ owns it; ask the same questions as in section 1.
 
 | Data | Rebuilt from dumps? |
 | --- | --- |
-| Discogs catalog (PostgreSQL, Neo4j) | Yes, by re-import (hours to about two days) |
-| `musicbrainz` schema | Yes, by re-import (long; unmeasured, `gm-deployment-vc5s`) |
+| Discogs catalog (PostgreSQL, Neo4j) | Yes, by re-import (about a day) |
+| `musicbrainz` schema | Yes, by re-import (long; timings in `docs/homelab.md#hardware-and-sizing`) |
 | RabbitMQ queues | Yes; in-flight work is re-queued by the import |
 | Valkey | Yes; a cache |
 | **User accounts and credentials** | **No** |

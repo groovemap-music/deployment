@@ -6,7 +6,7 @@ run in the checkout. Leave out the override when there is none.
 
 Never run `down -v`, `docker volume rm` or `docker system prune --volumes` to "start fresh"
 without the user's explicit approval. They delete the loaded data, and the first load takes
-days to rebuild.
+hours to rebuild (`docs/homelab.md#hardware-and-sizing`).
 
 ## `just deploy` exit codes
 
@@ -71,13 +71,11 @@ days to rebuild.
 - **The gate stays in progress after every queue drained:** empty queues are not completion
   evidence. Keep MusicBrainz disabled and check the effective image pins plus the SQL latch row
   for the newest version (all four signals and `refreshed_at`) and four graph completion markers.
-  discogs-sql-loader v0.3.0 did not write its latch;
-  discogs-graph-enricher v0.3.0 also has a CI-discovered race that can leave two graph markers
-  missing after a concurrent cache-version reset. The reviewed fix is released and promoted as
-  graph-enricher v0.4.0; the reviewed pin is now v0.6.1 at
-  `sha256:0e24f5dc94a6f5d58da35cfe351b877f137e6d928f0b485c4eb64ca22513c1ee`.
+  Older Discogs consumers did not write their latch, and an older graph enricher could leave
+  graph markers missing after a concurrent cache-version reset. The reviewed images fix both
+  and `just env-init` writes them; never edit a `*_IMAGE` value to change that.
 - **A completion latch or graph marker is missing:** do not restart the extractor, write a marker,
-  or replay broker messages manually. After both reviewed Discogs consumers (SQL loader v0.4.5, graph enricher v0.6.1) are healthy,
+  or replay broker messages manually. After both reviewed Discogs consumers (the SQL loader and the graph enricher) are healthy,
   recovery requires the operator's approval, a read-only baseline, an
   encrypted recovery bundle and confirmed database/storage headroom. The supported option is a
   full new Discogs reprocess through the authenticated Catalog API admin endpoint
@@ -116,8 +114,8 @@ days to rebuild.
   3 in progress, 2 cannot determine.
 - **Exit 2 (cannot determine):** usually the stack isn't running or a store isn't answering.
   Run `gm ps` and check `postgres`, `neo4j` and `rabbitmq`.
-- **Slow import:** expect about two days on the reference hardware, longer on smaller
-  hosts. Watch queue depths in the operations console or Grafana. A queue that drains
+- **Slow import:** expect about 22 hours on the measured host (`docs/homelab.md#hardware-and-sizing`), longer on
+  smaller hosts. Watch queue depths in the operations console or Grafana. A queue that drains
   slowly is still progressing.
 - **MusicBrainz didn't start after the import:** something has to run `just deploy` again. It
   turns the profile on when the gate reports complete. Never add `musicbrainz` to
