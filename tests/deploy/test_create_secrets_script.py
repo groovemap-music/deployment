@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -83,8 +84,11 @@ def _run_in_scratch(tmp_path: Path) -> Path:
 
 def test_generated_passwords_use_a_safe_alphabet(tmp_path: Path) -> None:
     seen: dict[str, set[str]] = {name: set() for name in GENERATED_PASSWORD_FILES}
-    for run in range(RUNS):
-        secrets_dir = _run_in_scratch(tmp_path / f"run{run}")
+    # Each run starts about a dozen processes, so the runs go side by side: the same 25 runs and the same
+    # checks, in a fraction of the time (the suite's per-test timeout is wall-clock, and a loaded host is slow).
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        run_dirs = list(pool.map(lambda run: _run_in_scratch(tmp_path / f"run{run}"), range(RUNS)))
+    for secrets_dir in run_dirs:
         for name in GENERATED_PASSWORD_FILES:
             value = (secrets_dir / name).read_text()
             assert re.fullmatch(r"[A-Za-z0-9]+", value), f"{name} has unsafe characters"
