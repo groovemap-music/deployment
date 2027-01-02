@@ -427,8 +427,7 @@ fi
 # --- 4. the stack ----------------------------------------------------------------------
 
 # `up --wait` exits 1 for any unhealthy container, and a MusicBrainz dump the loaders refused leaves
-# brainzgraphinator unhealthy until the next dump (docs/maintenance.md, "What in this repository
-# reacts to unhealthy"). Say which container it is, and how to bring up the rest.
+# brainzgraphinator unhealthy until the next dump (docs/maintenance.md#a-refused-musicbrainz-dump). Say which container it is, and how to bring up the rest.
 start_stack() {
   local rc=0 name unhealthy services quoted
   "${compose[@]}" up -d --wait || rc=$?
@@ -444,7 +443,7 @@ start_stack() {
       if [[ " $services " == *" brainzgraphinator "* ]]; then
         echo "  brainzgraphinator goes unhealthy when it refuses a MusicBrainz dump (for example a withdrawal share above"
         echo "  the limit). Nothing restarts it and it clears with the next dump that is applied in full; the rest of the"
-        echo "  stack is not affected. docs/maintenance.md explains the refusal and how to clear it. To start everything else:"
+        echo "  stack is not affected. docs/maintenance.md#a-refused-musicbrainz-dump explains the refusal and how to clear it. To start everything else:"
         local -a rest=()
         while IFS= read -r name; do
           [[ -n "$name" ]] && rest+=("$name")

@@ -1814,7 +1814,7 @@ prevented; it is now closed.
 | `groovemap_neo4j_store_size_bytes`, and the `Store sizes` panel | The `neo4j` compose service enables no JMX agent, so `CALL dbms.queryJmx('org.neo4j:*')` returns zero beans on `neo4j:2026-community` and the gauge is correctly omitted. Verifying it needs `NEO4J_server_jvm_additional` set on the `neo4j` service, which is outside this bead. The panel has never been seen with data. |
 | A completed extraction | Both extractors were stopped mid-file to protect the Docker VM's disk. Nothing here exercised a file-completion path: `groovemap_extraction_files_total`, `groovemap_extraction_errors_total`, the ingestion file-progress and errors-by-stage panels, and the two pipeline failure panels stayed empty. |
 | The production overlay | Only the development stack was run. The loopback binds and the `0.1` trace sampler in `docker-compose.prod.yml` are covered by tests and `just config-prod`, not by an execution. |
-| Published images | Nothing wave 2 built is on GHCR. This run proves the code, not a release; the digest table in `docs/maintenance.md` is unchanged and still records the wave-1 releases. |
+| Published images | Nothing wave 2 built is on GHCR. This run proves the code, not a release; the digest table in `docs/release-records.md` is unchanged and still records the wave-1 releases. |
 | Grafana's rendering of any panel | Every panel was checked by issuing its query against the datasource, not by loading the dashboard in a browser. A panel whose query returns series can still render wrongly. |
 
 **Follow-ups this run found.** None is a wave-2 regression, and none was changed

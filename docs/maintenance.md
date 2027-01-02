@@ -9,7 +9,7 @@ remain in their owning repositories.
 
 The images to run are the digests in `RELEASED_IMAGE_DIGESTS` in `scripts/check-images.py`; `just env-init`
 writes them into `.env`. What changed in each promotion, its rollback digests and any manual step are in
-[Release records](release-records.md), newest first in effect:
+[Release records](release-records.md); the newest is
 [the 2027-01-01 release set](release-records.md#promotion-of-the-2027-01-01-release-set-2027-01-01).
 The one step that cannot be undone is the pgvector update that arrives with `postgres` `v19.0.5`: read
 [pgvector 0.8.7 to 1.0.0 cannot be downgraded](release-records.md#postgres-v1905-pgvector-087-to-100-cannot-be-downgraded)
@@ -558,6 +558,49 @@ volume was created under an earlier 4.x release must have every feature flag
 from 4.0 through 4.2 enabled (`rabbitmqctl enable_feature_flag all`, which
 includes `khepri_db`) before its image is moved to a 4.3 digest. A fresh volume
 needs nothing. Valkey upgrades should be validated against a copy of `valkey_data`.
+
+## A refused MusicBrainz dump
+
+`brainzgraphinator` (`musicbrainz-graph-enricher` `v0.8.0` and later) withdraws graph data only for a dump it
+applied in full. When it refuses a sweep, its `/health` answers `503` with `unhealthy` and names the stream under
+`withdrawal_blocked`, and Docker marks the container `unhealthy` after three failed probes (about 90 seconds).
+It withdrew nothing for that stream and keeps consuming and writing. That is **no reason to roll back**, and
+**restarting does not clear it**: the refusal is persisted on the stream's `(:MusicBrainzEnricherState)` node, and a
+redelivered signal repeats the decision. Read the `reason` in the error log line "Refusing the withdrawal sweep" (it
+also carries `data_type`, `version` and the counts):
+
+| Reason | Ends when |
+| --- | --- |
+| `dead_lettered`, `no_record_count`, `record_count_shortfall` | the next dump of that stream that is applied in full sweeps (withdrawing what the refused dump would have, too) and lifts the block. Replay only dead letters that carry a `dump_version`. |
+| `withdrawal_share` | **not by itself** when the removal is genuine: raise `MB_WITHDRAWAL_MAX_SHARE` above the logged share in `.env` and restart before the next dump completes. |
+
+What reacts to `unhealthy`:
+
+- Nothing restarts the container: Docker never restarts one for a failing healthcheck, and its restart policy acts on an exit only.
+- `just status` reports `installed, unhealthy` as a finding and exits 0.
+- `just deploy` and a bare `docker compose up -d --wait` exit 1 while it lasts. `just deploy` names the unhealthy container and
+  prints the command for the rest; by hand, bring the other services up with
+  `docker compose up -d --wait --no-deps <services>`. The rest of the stack is not affected.
+
+The evidence, the first-dump case after the upgrade and the rollback to `v0.7.0` are in
+[Reading `withdrawal_blocked`](release-records.md#reading-withdrawal_blocked).
+
+## Procedures kept in the release records
+
+These are standing procedures that a release record introduced. They apply today, not only to the window they were written for.
+
+- **Check the application secrets before a deploy:** `just app-secrets-check` (development) or
+  `just app-secrets-check-files` (production overlay). `catalog-api` refuses to start on a `JWT_SECRET_KEY` under 32 bytes or
+  an `ENCRYPTION_MASTER_KEY` that is not 32 bytes of URL-safe base64. Fix the value, never the check. See
+  [Before the upgrade: will the secrets start `catalog-api` `v0.22.0`?](release-records.md#before-the-upgrade-will-the-secrets-start-catalog-api-v0220).
+- **Rolling `catalog-api` back after it encrypted Discogs credentials:** keep the same `ENCRYPTION_MASTER_KEY`. See
+  [Rolling back `catalog-api` after it encrypted Discogs credentials](release-records.md#rolling-back-catalog-api-after-it-encrypted-discogs-credentials).
+- **Ending the MusicBrainz extractor hold:** after the dead-letter check, `docker update --restart=always groovemap-extractor-musicbrainz`.
+  See [Dead letters, and ending the extractor hold](release-records.md#dead-letters-and-ending-the-extractor-hold).
+- **The pgvector update** that arrives with `postgres` `v19.0.5` cannot be downgraded: see
+  [the record](release-records.md#postgres-v1905-pgvector-087-to-100-cannot-be-downgraded).
+- **PostgreSQL 19 defaults** (production sets `jit=on`, as on 18; the other changed defaults and what each means here):
+  [Promotion of postgres v19.0.0](release-records.md#promotion-of-postgres-v1900-2026-11-30).
 
 ## Wave-2 image promotion (identity and activity)
 
