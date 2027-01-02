@@ -3634,8 +3634,8 @@ read-only, and record the answers next to the backup evidence above:
    protected-database list?
 2. Which schemas does the backup exclude? Keep the operator's policy. An excluded
    `musicbrainz` schema is reconstructible, but a restore then has no MusicBrainz data until the
-   import runs again: plan for a long re-import (days of loading and about 100 GB of disk, an
-   estimate; MusicBrainz sizing is unmeasured, `gm-deployment-vc5s`).
+   import runs again: plan for a long re-import (about 10 hours and 43 GB of PostgreSQL on the measured host, plus the
+   39.6 GB dump; see `docs/homelab.md`, Hardware and sizing).
 3. Does restore verification include the GrooveMap database, and when was it last restored to a
    scratch target?
 4. Dedicated stores (Neo4j, RabbitMQ, Valkey, and PostgreSQL when not external): is each volume

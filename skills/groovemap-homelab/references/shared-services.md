@@ -64,8 +64,7 @@ These were the blockers to reuse, and the risks reuse adds; each now has a suppo
    `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DATABASE`, `POSTGRES_USERNAME`, `VALKEY_HOST` or
    `VALKEY_PORT` (or their `_FILE` variants) on any service, or a `postgres_*` or `valkey_*`
    secret's source, stops `just deploy` with exit 3. The hint says an existing store is reached
-   "only through the supported external-stores mode" and cites `gm-deployment-e1uh` and
-   `docs/homelab.md`. There is no opt-in. `POSTGRES_HOST_PORT` and `VALKEY_HOST_PORT` only
+   "only through the supported external-stores mode" and points to `docs/homelab.md`. There is no opt-in. `POSTGRES_HOST_PORT` and `VALKEY_HOST_PORT` only
    publish a port and stay allowed.
 
 Before anything starts, `just deploy` also refuses: external stores with `--dev`; unusable

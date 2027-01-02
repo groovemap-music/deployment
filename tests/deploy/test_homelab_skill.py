@@ -184,15 +184,6 @@ def test_example_overrides_are_rendered_and_checked_by_just_check() -> None:
 REUSE_QUESTION = (
     "This homelab already has PostgreSQL and Valkey. Would you prefer GrooveMap to reuse compatible existing services, or run dedicated instances?"
 )
-EXTERNAL_STORES_BEADS = (
-    "gm-deployment-e1uh",
-    "gm-python-libraries-3sm",
-    "gm-catalog-api-rchs",
-    "gm-analytics-engine-bah5",
-    "gm-database-schema-2aty",
-    "gm-catalog-api-vd7n",
-    "gm-analytics-engine-m0sz",
-)
 SHARED_SERVICES = SKILL_DIR / "references" / "shared-services.md"
 HOMELAB_DOC = ROOT / "docs" / "homelab.md"
 CONFIGURATION_DOC = ROOT / "docs" / "configuration.md"
@@ -276,18 +267,10 @@ def test_shared_services_states_the_status_and_every_requirement() -> None:
     assert "Never `FLUSHDB`, `FLUSHALL` or `CONFIG SET`" in page
 
 
-def test_external_store_beads_are_named_consistently() -> None:
-    # The repository's own guide names the beads; the skill no longer shows them to users, and
-    # what it still quotes must be one of them.
-    homelab = HOMELAB_DOC.read_text()
-    for bead in EXTERNAL_STORES_BEADS:
-        assert bead in homelab, bead
-    for source in (SHARED_SERVICES, SKILL, SKILL_DIR / "references" / "override.md"):
-        text = source.read_text()
-        mentioned = set(re.findall(r"gm-(?:deployment|python-libraries|catalog-api|analytics-engine|database-schema)-[0-9a-z]+", text))
-        assert mentioned <= set(EXTERNAL_STORES_BEADS), (source.name, sorted(mentioned - set(EXTERNAL_STORES_BEADS)))
-    for mentioning in (HOMELAB_DOC.read_text(), CONFIGURATION_DOC.read_text()):
-        assert "gm-deployment-e1uh" in mentioning
+def test_no_external_store_guide_or_message_names_the_internal_epic() -> None:
+    for source in (SHARED_SERVICES, SKILL, SKILL_DIR / "references" / "override.md", HOMELAB_DOC, CONFIGURATION_DOC):
+        assert "gm-deployment-e1uh" not in source.read_text(), source.name
+    assert "gm-deployment-e1uh" not in (ROOT / "scripts" / "deploy_helpers.py").read_text()
 
 
 def test_docs_state_the_reuse_status_and_the_unchanged_approval_rules() -> None:
@@ -359,16 +342,21 @@ def test_docs_cover_transport_security_and_bare_compose_in_external_mode() -> No
 _SKILL_DEPLOYMENT_TICKET = re.compile(r"\bgm-[a-z]+(?:-[a-z]+)*-[a-z0-9]{3,4}\b")
 
 
-def test_skill_names_no_internal_ticket_id_a_user_would_be_shown() -> None:
-    epic = re.search(r'^EXTERNAL_STORES_EPIC = "([^"]+)"', (ROOT / "scripts" / "deploy_helpers.py").read_text(), re.MULTILINE)
-    assert epic
-    external_stores_epic = epic[1]
+def test_skill_names_no_internal_ticket_id() -> None:
+    assert not set(_SKILL_DEPLOYMENT_TICKET.findall(_skill_text()))
 
-    found = set(_SKILL_DEPLOYMENT_TICKET.findall(_skill_text()))
-    # The one id `just deploy` itself prints in its refusal text, quoted where the skill
-    # explains that text; it never tells the agent to cite a ticket.
-    assert found <= {external_stores_epic}, sorted(found - {external_stores_epic})
-    assert external_stores_epic not in SKILL.read_text(), "SKILL.md must not hand the user an internal id"
+
+def test_skill_volume_sizes_are_the_measured_ones() -> None:
+    homelab = (ROOT / "docs" / "homelab.md").read_text()
+    shares = (ROOT / "scripts" / "deploy_helpers.py").read_text()
+    for path in sorted(SKILL_DIR.rglob("*.md")):
+        for line in path.read_text().splitlines():
+            if "`postgres_data`" not in line and "`neo4j_data`" not in line:
+                continue
+            for size in re.findall(r"(\d+(?:\.\d+)?) GB", line):
+                assert f"{size} GB" in homelab or re.search(rf"\b{re.escape(size)}\b", shares), (
+                    f"{path.name}: {size} GB is not in docs/homelab.md or the disk shares"
+                )
 
 
 def test_skill_gives_no_duration_the_homelab_guide_does_not() -> None:

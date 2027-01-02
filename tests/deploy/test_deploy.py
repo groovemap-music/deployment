@@ -2212,8 +2212,8 @@ def test_override_may_not_point_a_service_at_an_external_store(service: str, var
     assert f"changes {variable} on {service}" in stops[0].message
     assert "only through the supported external-stores mode" in stops[0].hint
     assert "never through the override" in stops[0].hint
-    assert "gm-deployment-e1uh" in stops[0].hint
-    assert "docs/homelab.md" in stops[0].hint
+    assert "docs/homelab.md, Existing PostgreSQL and Valkey" in stops[0].hint
+    assert "gm-deployment" not in stops[0].hint
 
 
 def test_override_may_still_change_the_published_store_ports_and_other_variables() -> None:
@@ -2267,7 +2267,8 @@ def test_an_external_store_override_stops_a_resumed_first_load_before_any_start(
     )  # fmt: skip
     assert result.returncode == 3, result.stdout + result.stderr
     assert "changes POSTGRES_HOST on api" in result.stdout
-    assert "gm-deployment-e1uh" in result.stdout
+    assert "docs/homelab.md, Existing PostgreSQL and Valkey" in result.stdout
+    assert "gm-deployment-" not in result.stdout
     assert deploy.ups == []
     assert not any(call.startswith("gate") for call in deploy.calls)
     assert "COMPOSE_PROFILES" not in deploy.env_values

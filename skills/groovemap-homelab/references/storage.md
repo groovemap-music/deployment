@@ -4,8 +4,8 @@
 
 | Volume | Holds | Size |
 | --- | --- | --- |
-| `postgres_data` | PostgreSQL | about 48 GB with Discogs loaded |
-| `neo4j_data` | Neo4j's graph | about 28 GB with Discogs loaded |
+| `postgres_data` | PostgreSQL | 209 GB with Discogs loaded, 252 GB with MusicBrainz (measured) |
+| `neo4j_data` | Neo4j's graph | 59 GB measured, plus 2.1 GB of transaction logs |
 | `discogs_data` | the monthly Discogs dump the extractor keeps | about 11.3 GB |
 | `musicbrainz_data` | the MusicBrainz dump | 39.6 GB measured |
 | `victoria_metrics_data`, `victoria_traces_data`, `grafana_data`, `rabbitmq_data` | metrics, traces, broker | small to moderate |

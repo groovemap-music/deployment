@@ -335,8 +335,8 @@ the requirements in
 Volumes live under Docker's data root by default. To put the large ones elsewhere, redefine
 them in `docker-compose.override.yml`; the skill's
 [storage notes](../skills/groovemap-homelab/references/storage.md) and
-`assets/override-storage.yml` show how. The big three are `postgres_data` (about 48 GB with
-Discogs), `neo4j_data` (about 28 GB) and `discogs_data` (about 11.3 GB). The other volumes
+`assets/override-storage.yml` show how. The big three are `postgres_data` (209 GB with
+Discogs, 252 GB with MusicBrainz), `neo4j_data` (59 GB plus 2.1 GB of logs) and `discogs_data` (about 11.3 GB). The other volumes
 are logs and the observability stores. Set `COMPOSE_PROJECT_NAME` in `.env` on a fresh
 install so volume names do not depend on the checkout directory, and never change it or rename
 the directory on an existing deployment: the stack would come up on new, empty volumes.
@@ -507,7 +507,7 @@ compatible existing services, or run dedicated instances?" It recommends dedicat
 discovery alone never authorizes reusing anything.
 
 GrooveMap supports an existing PostgreSQL, an existing Valkey, or both, through an
-**external-stores mode** (`gm-deployment-e1uh`). The Discogs-before-MusicBrainz gate stays
+**external-stores mode**. The Discogs-before-MusicBrainz gate stays
 authoritative in it: the gate and deploy's probes read the external database the loaders write
 to, an external store that cannot be reached or is wrong gives "cannot determine" or a refusal,
 and neither ever enables MusicBrainz.
@@ -832,8 +832,8 @@ An external PostgreSQL or Valkey is backed up by its own operator, not by this s
 
 **Reusing a shared PostgreSQL does not add GrooveMap's database to its backups.** Check that the
 backup's protected-database list includes it, which schemas are excluded (an excluded
-`musicbrainz` schema is fine to keep, but a restore needs a MusicBrainz re-import, a long job that
-is unmeasured until `gm-deployment-vc5s`) and that restore verification covers it. The
+`musicbrainz` schema is fine to keep, but a restore needs a MusicBrainz re-import, a long job; about 10 hours
+on the measured host, see [Hardware and sizing](#hardware-and-sizing)) and that restore verification covers it. The
 [shared PostgreSQL checklist](maintenance.md#shared-postgresql-checklist) has the questions.
 `just recovery-manifest` lists the files to keep in an encrypted bundle (SOPS/age) with the
 generated secrets: see [Recovery bundle](maintenance.md#recovery-bundle). Never reset existing

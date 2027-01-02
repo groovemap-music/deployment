@@ -138,7 +138,7 @@ def test_a_fresh_host_is_not_installed_and_exits_zero(tmp_path: Path) -> None:
     assert "not installed" in line(out, "api")
     assert "not installed" in line(out, "extractor-musicbrainz")
     assert "waiting-on-gate" not in out
-    assert "MusicBrainz sizing: unmeasured (gm-deployment-vc5s)" in out
+    assert "MusicBrainz sizing: measured on one host (docs/homelab.md, Hardware and sizing)" in out
 
 
 def test_phase_one_importing_discogs_with_musicbrainz_waiting_on_the_gate(tmp_path: Path) -> None:
