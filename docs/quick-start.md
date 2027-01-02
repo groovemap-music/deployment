@@ -71,7 +71,7 @@ volumes relocated there; see [Hardware and sizing](homelab.md#hardware-and-sizin
 
 | Check | Minimum | Recommended | Source |
 | --- | --- | --- | --- |
-| Memory for Docker, production | 16 GB | 32 GB | Neo4j and PostgreSQL sized from the host ([Neo4j](configuration.md#neo4j-sizing-written-by-just-deploy), [PostgreSQL](configuration.md#postgresql-sizing-written-by-just-deploy)) beside the other services' measured 3.6 GiB peak; the budget at 16 GB leaves 0.75 GB and was not measured ([homelab](homelab.md#hardware-and-sizing)) |
+| Memory for Docker, production | 16 GB | 32 GB | Neo4j and PostgreSQL sized from the host ([Neo4j](configuration.md#neo4j-sizing-written-by-just-deploy), [PostgreSQL](configuration.md#postgresql-sizing-written-by-just-deploy)) beside the other services' measured 3.6 GiB peak; 16 GB is untested (no host that small has loaded the data), and the budget at 16 GB leaves 0.75 GB and was not measured ([homelab](homelab.md#hardware-and-sizing)) |
 | Memory for Docker, `--dev` | 8 GB | 16 GB | Neo4j's fixed 2 GiB heap and 1 GiB page cache in `docker-compose.yml` |
 | Free disk, new install, on each disk that holds data volumes (summed shares) | 310 GB | 450 GB | Measured on a full Discogs and MusicBrainz load: 252 GB PostgreSQL, 61 GB Neo4j, 39.6 GB MusicBrainz dump, ~11.3 GB Discogs dump ([homelab](homelab.md#hardware-and-sizing)); the minimum covers Discogs alone |
 
@@ -108,28 +108,29 @@ The gate is credential-free and does not start containers. See the
 
 ## 2. Configure immutable images
 
-Create an untracked environment file:
+Create the untracked environment file. `.env.example` holds placeholders, and
+`just env-init` fills every image digest from the reviewed set:
 
 ```bash
-cp .env.example .env
+just env-init
 ```
 
-Replace every `REPLACE_WITH_64_HEX_CHARACTERS` placeholder with the manifest
-digest of an approved source-repository release. The required form is:
+An existing `.env` is upgraded in place (only the `*_IMAGE` lines move to the reviewed
+digests, and keys the template has and the file lacks are appended); `--force` regenerates it
+and keeps a timestamped backup. The result has this form for every image variable:
 
 ```dotenv
 DATABASE_SCHEMA_IMAGE=ghcr.io/groovemap-music/database-schema@sha256:<digest>
 CATALOG_API_IMAGE=ghcr.io/groovemap-music/catalog-api@sha256:<digest>
 ```
 
-Apply the same pattern to all remaining image variables. Tags alone and
-`latest` are rejected. See [Container image standards](dockerfile-standards.md)
+Tags alone and `latest` are rejected. See [Container image standards](dockerfile-standards.md)
 for the complete ownership map.
 
 The reviewed release for each variable is recorded in `RELEASED_IMAGE_DIGESTS`
-in `scripts/check-images.py`, with the release tag beside each digest. Once
-`.env` promotes them, `just smoke-released` verifies it against that set before
-it starts anything.
+in `scripts/check-images.py`, with the release tag beside each digest, and that table is the only
+place to change one. `just smoke-released` verifies `.env` against that set before it starts
+anything.
 
 ## 3. Review the rendered configuration
 

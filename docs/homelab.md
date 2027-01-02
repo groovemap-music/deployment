@@ -8,7 +8,7 @@ Docker host to a fully loaded instance. The quick path comes first, the technica
 ## Quick path
 
 You need a Linux (or macOS) machine with Docker Engine and Docker Compose v2, git, python3 3.10
-or newer (Debian 12 and Ubuntu 22.04 ship it), at least 16 GB of memory for Docker (32 GB recommended) and about 310 GB of free disk (450 GB recommended with MusicBrainz). See
+or newer (Debian 12 and Ubuntu 22.04 ship it), at least 16 GB of memory for Docker (an untested floor: no host that small has loaded the data; 32 GB recommended) and about 310 GB of free disk (450 GB recommended with MusicBrainz). See
 [Hardware and sizing](#hardware-and-sizing) for the numbers.
 
 ```bash
@@ -75,7 +75,7 @@ ahead anyway; it also skips the memory minimum, so a relocated data volume does 
 
 | Check | Minimum | Recommended |
 | --- | --- | --- |
-| Memory for Docker, production | 16 GB | 32 GB |
+| Memory for Docker, production | 16 GB (untested) | 32 GB |
 | Memory for Docker, `--dev` | 8 GB | 16 GB |
 | Free disk, new install, summed over the disks the data volumes live on | 310 GB (Discogs only) | 450 GB (Discogs and MusicBrainz) |
 

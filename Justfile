@@ -177,8 +177,9 @@ app-secrets-check-files:
     {{operator_python}} scripts/check_app_secrets.py files --secrets-dir secrets
 
 # Writes .env from .env.example, filling every image digest from the reviewed release set in
-# scripts/check-images.py. Refuses to replace an existing .env unless --force is given, which
-# keeps the old file as a timestamped backup.
+# scripts/check-images.py. An existing .env is upgraded in place: only the *_IMAGE lines move to the
+# reviewed digests and missing template keys are appended. --force regenerates it from the template
+# and keeps the old file as a timestamped backup.
 [group('1-operator')]
 [doc('Write .env from .env.example with every image digest filled in; --force keeps a timestamped backup.')]
 env-init *args:

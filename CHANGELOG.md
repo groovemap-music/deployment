@@ -8,6 +8,13 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
 
 ## 2027-01-01
 
+- **The setup, promotion and configuration guides now teach `just env-init`.** README, quick start and the configuration
+  guide no longer tell you to copy `.env.example` and paste digests; the promotion steps change `RELEASED_IMAGE_DIGESTS`
+  first, because the next `just env-init` moves every `*_IMAGE` line back to that table. The configuration guide now says
+  Valkey TLS is supported (on by default for an external Valkey), drops stale sizes and versions, and describes the
+  MCP server's delegated tools for the release after v0.4.0. The guides say 16 GB of memory is untested, and the Neo4j
+  password step runs `cypher-shell -d system`. **What to do:** nothing.
+
 - **`just deploy` no longer builds the developer environment, and stops on a disk it cannot measure.** With `uv` installed,
   the installer and the operator recipes ran `uv run`, which downloaded 72 development packages first; they now pass
   `--no-project`. An engine that runs in a VM (Docker Desktop, Colima, OrbStack, every engine on macOS) has its free

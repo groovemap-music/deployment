@@ -95,7 +95,8 @@ data. Moving a loaded deployment is a migration, so plan it with the user:
 1. Back up first (`docs/maintenance.md` in the checkout, "Backups and restore drills").
 2. Stop the stack with `down` (never `down -v`).
 3. Copy each volume's contents to its new directory, preserving ownership. For example:
-   `docker run --rm -v <project>_postgres_data:/from -v /mnt/tank/groovemap/postgres:/to alpine cp -a /from/. /to/`.
+   `docker compose run --rm --no-deps --user 0 --cap-add FOWNER --cap-add DAC_OVERRIDE --entrypoint cp -v <project>_postgres_data:/from -v /mnt/tank/groovemap/postgres:/to data-volume-init -a /from/. /to/`
+   (`data-volume-init` is the stack's own pinned image, so nothing unpinned is pulled. It drops every capability but `CHOWN` and `DAC_READ_SEARCH`, so the two added ones are what let `cp -a` keep PostgreSQL's owner and modes: `FOWNER` to set modes on files it does not own, `DAC_OVERRIDE` to write into a directory owned by uid 70. Without them it ends with `preserving permissions ... Operation not permitted`.)
    List the real volume names with
    `docker volume ls --filter label=com.docker.compose.project=<project>`.
 4. Remove the old volume (`docker volume rm`) only after the user confirms the copy, then add

@@ -24,7 +24,8 @@ ROLLOUT_LOG = ROOT / "docs" / "rollout-log.md"
 GIT = shutil.which("git") or "git"
 
 # Lux's own values, kept as SHA-256 digests of the casefolded value so that neither this file nor the history
-# it adds holds a private string. A digest only matches; it never prints a value. To add another real domain,
+# it adds holds a private string. A digest only matches; it never prints a value. It only keeps a value from
+# being read at a glance: a short value, above all a LAN address, can be guessed from its digest. To add another real domain,
 # address, account or install path of an environment: `python3 -c "import hashlib,sys;print(hashlib.sha256(sys.argv[1].casefold().encode()).hexdigest())" '<value>'`.
 # Domains are matched on every run of two or more dot-separated labels in a host name, so a host under one is caught too.
 OWNER_DOMAIN_HASHES = frozenset({"26377aef3f31de1405ed267ae347d53a7c86beb240093e8aaf2165e49aa62625"})

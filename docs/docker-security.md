@@ -341,9 +341,9 @@ If you encounter permission errors:
 
    ```bash
    docker volume ls --filter name=discogs_data
-   docker run --rm -v <full-volume-name>:/data alpine ls -ln /data
-   docker run --rm -v <full-volume-name>:/data alpine \
-     chown -R "$(id -u):$(id -g)" /data
+   docker compose run --rm --no-deps --user 0 --entrypoint ls -v <full-volume-name>:/data data-volume-init -ln /data
+   docker compose run --rm --no-deps --user 0 --entrypoint chown \
+     -v <full-volume-name>:/data data-volume-init -R "$(id -u):$(id -g)" /data
    ```
 
    Use the `UID` and `GID` the stack runs with (default `1000:1000`; see

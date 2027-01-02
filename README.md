@@ -75,9 +75,14 @@ The [quick start](docs/quick-start.md) explains the complete local workflow.
 
 ## Configure an environment
 
-1. Copy `.env.example` to untracked `.env`.
-2. Review the pinned GHCR manifests and update them only when promoting another
-   approved release. Tags alone are not accepted.
+1. Run `just env-init`. It writes untracked `.env` from `.env.example` with every image
+   digest filled in from the reviewed set in `RELEASED_IMAGE_DIGESTS`
+   (`scripts/check-images.py`). Run again later, it moves only the `*_IMAGE` lines to
+   the reviewed digests and keeps everything else; `--force` starts over and keeps a
+   timestamped backup.
+2. Promote another approved release by changing `RELEASED_IMAGE_DIGESTS`, not `.env`
+   (see [Promote a service release](docs/maintenance.md#promote-a-service-release)).
+   Tags alone are not accepted.
 3. For production, run `just secrets-bootstrap` locally. It creates untracked
    `secrets/` files with restrictive permissions and never prints values.
 4. Review `just config` (development) or `just config-prod` (production) in full.
