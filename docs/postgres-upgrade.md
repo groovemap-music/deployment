@@ -26,7 +26,12 @@ layout carried a PostgreSQL 18 data directory across in groovemap-music/postgres
 
 ## The check `just deploy` makes
 
-The reviewed `POSTGRES_IMAGE` is v19.0.3, and `just env-init` writes it into an existing `.env`.
+The reviewed `POSTGRES_IMAGE` is v19.0.5, and `just env-init` writes it into an existing `.env`.
+The upgrade itself still runs v19.0.3, the image whose pgvector (0.8.7) matches what the 18 cluster holds, and its
+extension check and rehearsal were proven with that pair. v19.0.5 ships pgvector 1.0.0, so after the cutover
+follow [the pgvector update](maintenance.md#postgres-v1905-pgvector-087-to-100-cannot-be-downgraded): back up, let
+`just env-init` and `just deploy` move the image, then run `ALTER EXTENSION vector UPDATE` in each database that has the extension, and
+check it reads 1.0.0. The update has no downgrade script.
 Before it starts anything, `just deploy` renders the stack (`POSTGRES_DATA_VOLUME` and the override
 applied) and compares the major of the `postgres` image in that render (the image's `PG_MAJOR`) with
 the `PG_VERSION` of the data directory it mounts. It reads the volume, or the directory a relocated
@@ -48,7 +53,8 @@ down until the image or the volume is put back. So between `just env-init` and t
 `docker compose stop` and `start`, as the steps below do, never `up`. To keep the stack on
 PostgreSQL 18 for longer, run `just pg-upgrade rollback` (add `--dev` on the development stack): it
 sets `POSTGRES_DATA_VOLUME=postgres_data` and the v18.6.1 `POSTGRES_IMAGE`. `just env-init` moves
-the image to v19.0.3 again each time you run it. `just pg-upgrade run` does not depend on the image
+the image to v19.0.5 again each time you run it (it rewrites every `*_IMAGE` line, whatever `cutover` or `rollback` set),
+so after a rollback run `just deploy` without it, or the PostgreSQL 19 image meets the 18 volume and `just deploy` stops with exit 3. `just pg-upgrade run` does not depend on the image
 `.env` names: it runs the two reviewed digests itself.
 
 The check judges only the volume the stack selects. It does not notice that you selected an empty
@@ -134,7 +140,7 @@ one, so plan for 2 × 252 GB in that period.
 3. **The image pins.** `just status` shows the running `postgres` image. It must be v18.6.1. An
    older 18 image is upgraded to v18.6.1 first: set its digest, from the
    [release log](maintenance.md#promotion-of-postgres-v1861-2026-11-09), as `POSTGRES_IMAGE` after
-   `just env-init`, which writes v19.0.3, and then deploy.
+   `just env-init`, which writes v19.0.5, and then deploy.
 4. **Optional dry run.** In a short stop, `just pg-upgrade run --check-only --backup-record <file>`
    runs every refusal and `pg_upgrade --check`, copies nothing, and removes the empty volume it made.
 
@@ -208,8 +214,11 @@ stack, add `--dev` to every `just pg-upgrade` command.
      message names the new volume to inspect and remove before a retry. Never run the
      `delete_old_cluster.sh` that pg_upgrade leaves in the new volume.
 6. **Cut over:** `just pg-upgrade cutover`, then `just deploy`. Check with `just status` (postgres on
-   v19.0.3, healthy) and `docker compose ... exec postgres psql -U <user> -d groovemap -c 'SHOW server_version'`.
-   Resume the jobs you paused in step 2.
+   v19.0.3, or v19.0.5 if you ran `just env-init` between the cutover and the deploy, which is safe: the
+   data directory is the same major, so the deploy check passes and the 19 cluster starts on either image; healthy) and `docker compose ... exec postgres psql -U <user> -d groovemap -c 'SHOW server_version'`.
+   Resume the jobs you paused in step 2. The cluster still holds pgvector 0.8.7: once it runs on v19.0.5, follow
+   [the pgvector update](maintenance.md#postgres-v1905-pgvector-087-to-100-cannot-be-downgraded), which needs that
+   server running and has no downgrade script, so take the backup first.
 7. **Afterwards.** Keep the 18 volume (see below). Take a fresh backup of the 19 cluster once the
    stack is back. The rehearsal records that one written row is lost on rollback; every write after
    cutover is in the same position.

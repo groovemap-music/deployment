@@ -71,11 +71,17 @@ def test_only_the_two_reviewed_images_by_digest() -> None:
     assert upgrade.PG19.reference.endswith("@sha256:58daa94571f78c5a787a5bf5be7f1e54f50b64637265ddfa5ee887d2236ab5d4")
     for image in (upgrade.PG18, upgrade.PG19):
         assert image.reference.startswith("ghcr.io/groovemap-music/postgres@sha256:")
-    # v19.0.3 is the reviewed pin; v18.6.1, the upgrade's source and rollback, stays in the release log.
+    # v19.0.3 is the upgrade's pin; v18.6.1, the upgrade's source and rollback, stays in the release log.
     maintenance = (ROOT / "docs" / "maintenance.md").read_text()
     assert upgrade.PG18.reference.split("@")[1] in maintenance
-    assert images.RELEASED_IMAGE_DIGESTS["POSTGRES_IMAGE"] == upgrade.PG19.reference.split(":")[-1]
-    assert images.RELEASED_IMAGE_VERSIONS["POSTGRES_IMAGE"] == upgrade.PG19.version.removeprefix("v")
+    # The upgrade runs the last image that ships pgvector 0.8.7, the version the PostgreSQL 18 cluster holds, because
+    # the rehearsal and the extension check are proven with that pair. The reviewed POSTGRES_IMAGE moves on (v19.0.5
+    # ships pgvector 1.0.0): same PostgreSQL release, never older, and the pgvector step follows the cutover.
+    reviewed = tuple(int(n) for n in images.RELEASED_IMAGE_VERSIONS["POSTGRES_IMAGE"].split("."))
+    upgrade_image = tuple(int(n) for n in upgrade.PG19.version.removeprefix("v").split("."))
+    assert reviewed[:2] == upgrade_image[:2] == (19, 0)
+    assert reviewed >= upgrade_image
+    assert (upgrade.PG19.reference.split(":")[-1] in maintenance) or reviewed == upgrade_image
 
 
 @pytest.mark.parametrize("path", ["scripts/pg_upgrade.py", "scripts/rehearse_pg_upgrade.py"])

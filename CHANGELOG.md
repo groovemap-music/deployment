@@ -8,6 +8,21 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
 
 ## 2027-01-01
 
+- **Five images are promoted: the four services that survive a long outage, and `postgres` v19.0.5 with pgvector 1.0.0.**
+  `discogs-sql-loader` is `v0.8.2`, `discogs-graph-enricher` `v0.11.3`, `musicbrainz-graph-enricher` `v0.8.1` and
+  `musicbrainz-sql-loader` `v0.11.0`: a store that stays down for about 17 hours no longer leaves their messages unsettled, and
+  `urllib3` is 2.8.1. Two of them rewrite everything once on their first load, and **the two loads should not overlap**:
+  `discogs-graph-enricher` re-projects every artist, label, master and release in Neo4j, and `musicbrainz-sql-loader` rewrites
+  every MusicBrainz entity row, which can take up to about the current size of `musicbrainz.artists`, `labels`, `releases` and
+  `release_groups` again on the PostgreSQL volume until autovacuum reclaims it, so check free disk first. `musicbrainz-sql-loader`
+  `v0.11.0` needs `database-schema` `v0.19.0` and `musicbrainz-ingestion` `v0.4.0` or newer, which `just check` now enforces, and exits at
+  start-up naming what the schema lacks. `NEO4J_TLS_ENABLED`, `NEO4J_TLS_VERIFY` and `POSTGRES_PORT` are now read strictly (nothing in
+  this stack sets them). **pgvector cannot be downgraded:** **back up first**, swap the image with `just deploy`, run `ALTER EXTENSION vector UPDATE` in each
+  database that has the extension, and check `SELECT extversion FROM pg_extension WHERE extname = 'vector'` reads `1.0.0`. No `REINDEX`
+  is needed. Going back means restoring the backup under v19.0.3. `just pg-upgrade` still runs v19.0.3. Nothing is deployed by this
+  change: the [promotion record](docs/maintenance.md#promotion-of-the-2027-01-01-release-set-2027-01-01) has the digests, the breaking changes and the steps.
+  **What to do:** back up, `git pull`, `just env-init`, `just deploy`, then `ALTER EXTENSION vector UPDATE` in each database that has it and check the version reads `1.0.0` (the extension update needs the v19.0.5 server running).
+
 - **The setup, promotion and configuration guides now teach `just env-init`.** README, quick start and the configuration
   guide no longer tell you to copy `.env.example` and paste digests; the promotion steps change `RELEASED_IMAGE_DIGESTS`
   first, because the next `just env-init` moves every `*_IMAGE` line back to that table. The configuration guide now says

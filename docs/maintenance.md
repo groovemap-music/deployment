@@ -112,7 +112,7 @@ MusicBrainz, or vice versa, unless an independent incident calls for both.
 
 The tables in this section are the per-source cutover records and keep the versions they were written for.
 The current reviewed index digests are in `scripts/check-images.py`, and the latest promotion record is
-[the 2026-12-26 release set](#promotion-of-the-2026-12-26-release-set).
+[the 2027-01-01 release set](#promotion-of-the-2027-01-01-release-set-2027-01-01).
 
 Reviewed per-source producer images (Discogs `v0.4.0`, MusicBrainz `v0.3.0`):
 
@@ -163,6 +163,97 @@ Later image promotions below record their current rollback pins.
 These are records of what was published, not an instruction to deploy. Verify a
 digest against the registry before promoting it, and re-resolve it for any
 platform other than the one the release workflow published.
+
+### Promotion of the 2027-01-01 release set (2027-01-01)
+
+Five images move on top of [the 2026-12-27 promotions](#promotion-of-musicbrainz-graph-enricher-v080-2026-12-27), which stay
+otherwise as recorded. Each digest is the multi-arch index, re-read from GHCR on 2027-01-01 as the sha256 of the raw index
+(`docker buildx imagetools inspect --raw ghcr.io/groovemap-music/<image>:<tag> | shasum -a 256`), without pulling an image.
+Every index lists `linux/amd64` and `linux/arm64`, and on both `org.opencontainers.image.version` equals the tag and
+`org.opencontainers.image.revision` equals the source revision below. Nothing was pulled, and nothing was deployed: this
+changes what the repository recommends.
+
+| Image | Reviewed digest | Source revision | Previous pin and rollback |
+| --- | --- | --- | --- |
+| `discogs-sql-loader:v0.8.2` | `sha256:49a8f5dd8e43f3748db3364908d37fccdd69e19d516e704f5124472582b593ec` | `318c8aa0d7dc787c2a1b67a460a3c0a252eaa735` | `v0.8.1` — `sha256:6e3c70874b3035b126ba38c5c1ce88bedeab9d680f7f2161fb172c4140aa76c4` |
+| `discogs-graph-enricher:v0.11.3` | `sha256:0f249b74aeed2163c510a14e501d2f84c6bccda4b0137fc27e96dbfb9c49164d` | `f06c93805b24c59354817f398c817157516d68ea` | `v0.11.2` — `sha256:c04b27ff948d8a6c79fb740dc011286d054eb2c26c9a2c9a2ac279e5723e0e96` |
+| `musicbrainz-graph-enricher:v0.8.1` | `sha256:dbf4524e3ce17fc51e1e35f1341bac41e10c3e28f0563bb6f9018b72ad1c4008` | `23fb8afb005d19f5c50629ce284abe7e5f38f01b` | `v0.8.0` — `sha256:1604e1a6d51debfb7b8b12745aa87dccb6c1ef246e6f0a9b5e4a9e868ab9c8d7` |
+| `musicbrainz-sql-loader:v0.11.0` | `sha256:39172be319e96f0d563357cf1d9e7352b6d68e51cf22b5144991d0d368f0dd9a` | `f0e22c5bddab249486a17295cb31988e924dd337` | `v0.10.0` — `sha256:4db26861897d7361d5e3d1476fe47198429069dcb0cceeea0a28ea725ee2e0fd` |
+| `postgres:v19.0.5` | `sha256:80378c04e3f7426f8e51217b4607abcdd0303ef3056e544108c6a3fc43276748` | `69d1aa15832714be4b3081cd09ce7d056d130b7c` | `v19.0.3` — `sha256:58daa94571f78c5a787a5bf5be7f1e54f50b64637265ddfa5ee887d2236ab5d4`, **only from a backup** (see [pgvector](#postgres-v1905-pgvector-087-to-100-cannot-be-downgraded)) |
+
+The four services carry the fix for a long outage and `urllib3` 2.8.1. Until now, about 17 hours of a store being down with one
+delivery in flight (about 10 minutes with 100 in flight) overflowed the retry delay at the 1025th failure in a row, left the
+message unsettled and dropped the batch the engine had taken. Now the delay stays at its 60 s cap. The fix needs only a redeploy of each service; every previous pin above keeps the bug.
+
+**Every release in between was read** (`discogs-sql-loader` `v0.8.2`, `discogs-graph-enricher` `v0.11.3`,
+`musicbrainz-graph-enricher` `v0.8.1`, `musicbrainz-sql-loader` `v0.11.0`, `postgres` `v19.0.4` and `v19.0.5`; `v19.0.4` was never published).
+The breaking changes and how this deployment handles each:
+
+| Release | Breaking change | Handled |
+| --- | --- | --- |
+| `musicbrainz-sql-loader` `v0.11.0` | **A database without the loader's tables stops it at start-up** (exit 1, naming what is missing), and holds consumption at run time. `v0.10.0` dead-lettered records instead. | **Paired floor** (new): needs `database-schema` `0.19.0`, which the reviewed set already has. |
+| `musicbrainz-sql-loader` `v0.11.0` | **A record without `sha256` is dead-lettered** (`ValidationError`), and a record without `dump_version` never replaces a row that has one, so an older producer's updates are acknowledged and skipped without an error. | **Paired floor** (new): needs `musicbrainz-ingestion` `0.4.0`. The reviewed `v0.6.1` is newer. |
+| `musicbrainz-sql-loader` `v0.11.0` | **`POSTGRES_PORT`, or the port in `POSTGRES_HOST`, must be a whole number from 1 to 65535, or blank (5432).** `abc` used to become 5432 silently. `discogs-sql-loader` `v0.8.2` checks the same. | **Not applicable to the stack:** Compose sets `POSTGRES_HOST: postgres` and no port. Check an override or a shared `.env` that sets `POSTGRES_PORT`. |
+| `musicbrainz-sql-loader` `v0.11.0` | **The first load rewrites every entity row once** (each row's `data` gains `_children_sha256`), so the four entity tables can take up to about their current size again on disk, and the rewrite goes through the WAL. | **Docs.** See [the first two loads](#the-first-two-loads-of-the-2027-01-01-set). |
+| `discogs-graph-enricher` `v0.11.3` | **The first import re-projects every artist, label, master and release once** (`PROJECTION_VERSION` is 2), with all their prunes: the write cost of a full load. | **Docs.** See [the first two loads](#the-first-two-loads-of-the-2027-01-01-set). |
+| `discogs-graph-enricher` `v0.11.3`, `musicbrainz-graph-enricher` `v0.8.1` | **`NEO4J_TLS_ENABLED` and `NEO4J_TLS_VERIFY` are parsed strictly.** `true`, `1`, `yes`, `on`, `false`, `0`, `no`, `off` in any case; unset or blank keeps the default. `on` used to be ignored and left Bolt in plaintext, so it now turns TLS on; any other value stops the service at start-up. | **Not applicable to the stack:** Compose passes neither. Check an override or environment that sets either before the upgrade. |
+| `discogs-graph-enricher` `v0.11.3` | `MEMBER_OF` and `SUBLABEL_OF` edges carry which end lists them, and a Discogs prune deletes one only when no flag is left. Existing edges get their flags during the first import. | **Docs only.** Readers match the edges by type. The MusicBrainz enricher `v0.8.1` re-pins its statements to this release; `v0.8.0` keeps working beside it. |
+| `discogs-graph-enricher` `v0.11.3` | Needs `discogs-ingestion` `v0.6.1` or newer for `DISCOGS_RELOAD_VERSION` (a re-import); `v0.6.0` is enough for the records. | **Paired floor unchanged** (`0.6.0`). The reviewed `v0.6.1` meets both. |
+| `discogs-sql-loader` `v0.8.2`, `musicbrainz-graph-enricher` `v0.8.1` | None beyond the outage fix and `urllib3`. | Nothing. |
+| `postgres` `v19.0.5` | **pgvector goes from `0.8.7` to `1.0.0`, and `ALTER EXTENSION vector UPDATE` has no downgrade script.** HNSW iterative scans are on by default and the IVFFlat default `probes` is `sqrt(lists)`. | **Docs:** [the pgvector update](#postgres-v1905-pgvector-087-to-100-cannot-be-downgraded). PostgreSQL stays 19.0, so there is no `pg_upgrade`. |
+
+**Paired floors.** Two rows are added to `PAIRED_IMAGE_FLOORS`, none relaxed: `musicbrainz-sql-loader` `0.11.0` needs
+`database-schema` `0.19.0` and `musicbrainz-ingestion` `0.4.0`. Before `v0.11.0` the schema was a probe that logged a disabled guard;
+now it is a hard start-up check. `just check` refuses a reviewed set that breaks either.
+
+#### The first two loads of the 2027-01-01 set
+
+`discogs-graph-enricher` `v0.11.3` and `musicbrainz-sql-loader` `v0.11.0` each rewrite everything once, in different stores
+(Neo4j for the Discogs graph, PostgreSQL for the MusicBrainz entities). **Do not let the two first loads overlap:** start the second
+when the first has drained its queues and the disk has settled, so the write load and the disk need of one do not add to the other.
+
+- **`musicbrainz-sql-loader` `v0.11.0` needs `database-schema` `v0.19.0` and `musicbrainz-ingestion` `v0.4.0` or newer** (the reviewed
+  `v0.6.1` is newer). Apply the schema with the loaders stopped; the loader exits 1 naming what is missing otherwise.
+- **Disk for `musicbrainz-sql-loader`.** The first load rewrites every row of `musicbrainz.artists`, `labels`, `releases` and
+  `release_groups`. An update writes a new row version and leaves the old one until vacuum, so those four tables can take up to
+  about **their current size again** on the PostgreSQL volume, plus that rewrite in the WAL, until autovacuum reclaims it. Vacuum
+  makes the space reusable but does not return it to the operating system. Before the first load, measure those four tables
+  (`SELECT pg_size_pretty(sum(pg_total_relation_size(c.oid))) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'musicbrainz' AND c.relname IN ('artists', 'labels', 'releases', 'release_groups');`) and compare with free disk.
+  The release notes give no absolute number, and nothing here measured one. The disk floor stays as it is.
+- **`discogs-graph-enricher` `v0.11.3`.** The first import after the release logs "Re-projecting unchanged records an older
+  projection wrote" and writes every artist, label, master and release again, as a full load would; later imports skip unchanged
+  records. Existing `MEMBER_OF` and `SUBLABEL_OF` edges get their flags in the same import. The release notes give no disk figure.
+- **Order against the MusicBrainz enricher.** Coming from before `musicbrainz-graph-enricher` `v0.7.0`, start it and let its startup
+  split finish **before** `discogs-graph-enricher` `v0.11.3` runs that re-projection. From `v0.8.0` the two run beside each other in either order.
+- **`discogs-sql-loader` `v0.8.2` and `musicbrainz-graph-enricher` `v0.8.1` rewrite nothing extra.**
+
+#### `postgres` `v19.0.5`: pgvector 0.8.7 to 1.0.0 cannot be downgraded
+
+This is the one step in this promotion that cannot be undone in place. `v19.0.5` is the first published release with pgvector
+`1.0.0` (`v19.0.4` was never published: its `linux/arm64` build failed), and `v19.0.3` ships `0.8.7`. The image swap is harmless on its own:
+the existing vectors and HNSW indexes keep working until the extension is updated. **The extension update has no downgrade script.**
+Going back means restoring the backup under `v19.0.3`. In this order, on an existing database (a new one needs nothing):
+
+1. **Back up first**: `pg_dumpall`, or a copy of the stopped data directory. Check that you can read it back.
+2. **Swap the image**: pin the `v19.0.5` index digest, never the tag. `just env-init` writes it into `.env`, then `just deploy`.
+   PostgreSQL stays 19.0, so there is no `pg_upgrade` and no data migration.
+3. **Update the extension in every database that has it.** List them with `SELECT datname FROM pg_database WHERE datallowconn;`,
+   connect to each and run `ALTER EXTENSION vector UPDATE;`. `template1` counts when it has the extension; otherwise new databases
+   are created with the old version.
+4. **Check the version** in each: `SELECT extversion FROM pg_extension WHERE extname = 'vector';` must read `1.0.0`.
+5. **No `REINDEX` is needed.** The update script only adds `vector_dims(sparsevec)`, and pgvector's notes name no index format change.
+   The image's collation proof confirms it on an index built under the previous image: the same ten nearest neighbours after the
+   update, the index valid, and a new row taking. That proof ran in the source repository; nothing here reran it.
+
+What behaves differently, only for queries that order by distance: HNSW iterative index scans are on by default, which can slow a
+query with a distance filter (rewrite it with a materialized CTE and the filter outside, or run
+`ALTER DATABASE <name> SET hnsw.iterative_scan = off;`), and the IVFFlat default `probes` is now `sqrt(lists)`
+(`ALTER DATABASE <name> SET ivfflat.probes = 1;` restores the old value).
+
+**The PostgreSQL 18 to 19 upgrade still runs `v19.0.3`.** `just pg-upgrade` pins `v19.0.3`, the image whose pgvector matches the
+`0.8.7` an 18 cluster holds, and its extension check and rehearsal were proven with that pair. After its cutover, follow the steps
+above (`just env-init` then moves `POSTGRES_IMAGE` to `v19.0.5`). See [the upgrade runbook](postgres-upgrade.md).
 
 ### Promotion of musicbrainz-graph-enricher v0.8.0 (2026-12-27)
 
