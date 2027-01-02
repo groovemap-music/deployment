@@ -28,11 +28,15 @@ merging.
    prints the platforms and exits non-zero for a single-platform manifest or an index that lacks one.
    Record the platforms in `RELEASED_IMAGE_PLATFORMS` beside the digest; `just check` refuses a pin
    whose recorded platforms miss either.
-3. Update the corresponding image value in the environment's untracked `.env`.
-4. Run `just config` and, for production, `just config-prod`.
+3. Change the image's digest in `RELEASED_IMAGE_DIGESTS` in `scripts/check-images.py`, with its release tag and
+   platforms, and run `just check`. Do not edit the `*_IMAGE` line in `.env` by hand: `just env-init` moves
+   every `*_IMAGE` line back to that table, so a hand promotion is undone by the next upgrade, and `just deploy`
+   refuses digests that are not the reviewed ones for external stores.
+4. Run `just env-init` to write the reviewed digest into the environment's untracked `.env`, then `just config`
+   and, for production, `just config-prod`.
 5. Review the rendered diff and rollback digest.
 6. Obtain approval for the target environment.
-7. Apply the reviewed Compose change and verify health.
+7. Apply the reviewed Compose change (`just deploy`) and verify health.
 
 Never replace a digest with `latest` or a tag-only reference. Do not add a
 sibling build context to this repository.
@@ -245,7 +249,7 @@ The first dump after the upgrade can be refused once (`record_count_shortfall`) 
   (`always` in the production overlay), which acts on an exit only. There is no autoheal service. The service does not exit on a refusal.
   (A bad setting does exit it, with status 2, and a restart policy then loops: that is why the settings above never pass an empty value.)
 - **`just status` reports it and does not fail:** the row reads `installed, unhealthy`, a finding, and the exit status is 0.
-- **`just deploy` and `just up` fail while it lasts.** `just deploy` now names the unhealthy container when that happens and prints the
+- **`just deploy` and a bare `docker compose up -d --wait` fail while it lasts.** `just deploy` now names the unhealthy container when that happens and prints the
   `--no-deps` command below for everything else. Both run `docker compose up -d --wait`, which exits 1 with
   `container groovemap-brainzgraphinator is unhealthy` for an unchanged unhealthy container (reproduced with a disposable container that
   always fails its healthcheck, `Running` then `unhealthy`, exit status 1). Nothing else in the stack is affected; bring the other services up
@@ -2890,7 +2894,7 @@ JSON object with `"kind": "similar_artists_status"`:
 Read the status with:
 
 ```bash
-docker run --rm -v groovemap_similar_artists_spool:/spool:ro busybox cat /spool/status.json
+docker compose run --rm --no-deps --entrypoint cat similar-artists /spool/status.json
 ```
 
 A scheduler must count exit 0 **and** 75 as success. A run can overrun its window by about two
@@ -2900,7 +2904,7 @@ minutes (the block in progress finishes), so set the scheduler's timeout well ab
 ### Inspecting and clearing the spool
 
 ```bash
-docker run --rm -v groovemap_similar_artists_spool:/spool:ro busybox ls -lR /spool
+docker compose run --rm --no-deps --entrypoint ls similar-artists -lR /spool
 docker volume inspect groovemap_similar_artists_spool
 ```
 
@@ -3327,7 +3331,8 @@ While `pg_stat_statements.track_utility` is on, the `ALTER ROLE` text is stored 
 
 **Neo4j** (`neo4j_password.txt`). `NEO4J_AUTH` only takes effect on an empty `neo4j_data` volume, so change the
 password in Neo4j, authenticating with the current one from the file
-(`ALTER CURRENT USER SET PASSWORD FROM ... TO ...` is the documented form for the logged-in user):
+(`ALTER CURRENT USER SET PASSWORD FROM ... TO ...` is the documented form for the logged-in user). The Neo4j
+operations manual (2026.11.0) uses `cypher-shell -d system` for administration commands, so the block does too:
 
 ```bash
 bash -euo pipefail <<'SH'
@@ -3335,7 +3340,7 @@ bash -euo pipefail <<'SH'
 [ "${#NEW}" -ge 20 ] || { echo "NEW is too short"; exit 1; }
 OLD="$(cat secrets/neo4j_password.txt)"
 alter() {
-  CUR="$1" docker compose exec -T -e CUR neo4j sh -c 'NEO4J_PASSWORD="$CUR" cypher-shell -u neo4j' <<CYPHER
+  CUR="$1" docker compose exec -T -e CUR neo4j sh -c 'NEO4J_PASSWORD="$CUR" cypher-shell -u neo4j -d system' <<CYPHER
 ALTER CURRENT USER SET PASSWORD FROM '$1' TO '$2';
 CYPHER
 }
@@ -3381,6 +3386,8 @@ SH
 **Grafana** (`grafana_admin_password.txt`): Grafana keeps the admin password in its own database after the
 first start. `grafana cli admin reset-admin-password` takes the password as an argument, so use the page: sign in,
 open Profile > Change password, then write the same value into the file.
+
+The Neo4j and Grafana steps have not been run yet; `gm-deployment-oxn8` will run the Neo4j block.
 
 Afterwards run `docker compose ps` and check every service is healthy, then `unset NEW`.
 
@@ -3554,7 +3561,7 @@ Grafana, or the shared one when `GROOVEMAP_MONITORING=shared` (below).
 2. Add a token to it. Choose an expiry you will remember to rotate; Grafana shows the
    token once.
 3. Write it to `secrets/grafana_viewer_token.txt` without a trailing newline or shell
-   history (`pbpaste > secrets/grafana_viewer_token.txt` or an editor), mode 600.
+   history (`pbpaste > secrets/grafana_viewer_token.txt` on macOS, `xclip -selection clipboard -o > secrets/grafana_viewer_token.txt` on Linux, or an editor), mode 600.
    `just secrets-bootstrap` creates this file empty when it is missing and never
    overwrites it.
 4. Set `GRAFANA_URL` in the production environment to the Grafana address operators'

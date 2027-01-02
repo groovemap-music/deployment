@@ -21,16 +21,20 @@ container.
 
 ### 1. Environment File (.env) — Development
 
-The required approach for image promotion and host-side Compose interpolation
-is an untracked `.env` file:
+Image references and host-side Compose interpolation come from an untracked `.env`
+file. `just env-init` writes it from `.env.example` with every image digest filled in
+from the reviewed set (`RELEASED_IMAGE_DIGESTS` in `scripts/check-images.py`), and run
+again it upgrades the file in place, moving only the `*_IMAGE` lines and appending keys
+the template gained:
 
 ```bash
-# Copy the example file
-cp .env.example .env
-
-# Edit with your settings
+just env-init
+# then edit the settings you want to change
 nano .env
 ```
+
+Change a reviewed digest in `RELEASED_IMAGE_DIGESTS`, not in `.env`: the next
+`just env-init` sets every `*_IMAGE` line back to that table.
 
 Only values referenced as `${NAME}` in the Compose files are interpolated from
 this file. Entries such as `RABBITMQ_HOST` and `POSTGRES_HOST` are useful when
@@ -435,7 +439,7 @@ host has applied it or that every third-party image emits the same log fields.
 
 Each service that writes `/logs` gets a per-service tmpfs there, owned by `${UID}:${GID}`
 (Neo4j: `7474:7474`), mode `0750`, `noexec,nosuid`. Application services are capped at **64 MiB**
-of RAM; Neo4j gets a **1 GiB** cap because the pinned 2026.10.0 image ships 20 MB log files with
+of RAM; Neo4j gets a **1 GiB** cap because the pinned Neo4j image ships 20 MB log files with
 up to seven archives (HTTP keeps five). That allows about 760 MiB across the five log streams,
 including HTTP even though it is disabled by default; with its optional GC log's five archives,
 the conservative budget is 880 MiB. Content is lost when the container is recreated; the durable
@@ -504,7 +508,8 @@ named volumes (`discogs_data` and `musicbrainz_data`).
 
 - Must be writable by the service user (`${UID}:${GID}` from `.env`); the
   `data-volume-init` one-shot hands `discogs_data` and `musicbrainz_data` to that user
-- Requires ~76GB free space for full dataset
+- Needs about 11.3 GB for the Discogs dump (measured); the MusicBrainz dump takes another 39.6 GB in
+  its own volume. See [Hardware and sizing](homelab.md#hardware-and-sizing)
 - Contains downloaded XML files and metadata cache
 
 **Directory layout**: the Discogs extractor keeps every dump file directly under
@@ -653,7 +658,7 @@ The base file turns that into two
 | unset | `none` | `none` | No source is trusted: every forwarded header is refused |
 | set | its value | `127.0.0.1,none` | Forwarded headers are honoured for those hostnames only |
 
-- **The host list is the real control.** On 2026.10.2 Neo4j sees every HTTP client as
+- **The host list is the real control.** On the pinned Neo4j image, Neo4j sees every HTTP client as
   `127.0.0.1`, behind a proxy or not, so `allow_proxies` cannot name the proxy: a proxy or
   network address never matches, and `127.0.0.1` admits every client. A client that reaches
   port 7474 directly can therefore still send a forwarded header naming an allowed host. Every
@@ -805,8 +810,9 @@ only pings `VALKEY_HEALTH_ADDRESS` (default `valkey:6379`).
 **Connection Details**:
 
 - Protocol: RESP, spoken by the `valkey-py` client
-- TLS: not supported; the shared client always builds a plain `valkey://` URL, so keep Valkey
-  on the internal network
+- TLS: supported. The bundled Valkey is plain `valkey://` on the internal network. For an
+  external Valkey, `EXTERNAL_VALKEY_TLS` defaults to `true` (`valkeys://`, verified against
+  `secrets/valkey_ca.crt`); see [External Valkey](#external-postgresql-and-valkey)
 - Default port: 6379 (override with `VALKEY_PORT`)
 - Database: 0 (default)
 - Authentication: when `VALKEY_PASSWORD` is set it is embedded in the connection URL (`valkey://:<password>@host:port/0`); omitted entirely when unset. Supports the `_FILE` secret convention (`VALKEY_PASSWORD_FILE`).
@@ -1852,9 +1858,16 @@ Internal health port: 8002 (`HEALTH_PORT`). It is not published to the host; use
 ```bash
 API_BASE_URL="http://api:8004"   # Base URL for the GrooveMap API (default: http://localhost:8004)
 
-# Optional — delegated Catalog API app token; without it the delegated tools decline
+# Optional — Catalog API app token (see the release note below)
 GROOVEMAP_CATALOG_APP_TOKEN="<app-token>"
+# Optional — offers the consent and outcome tools (see the release note below)
+GROOVEMAP_MCP_ENABLE_DELEGATED_TOOLS=on
 ```
+
+**Delegated tools, from the mcp-server release after v0.4.0** (through v0.4.0 the token alone turned
+the delegated tools on): `GROOVEMAP_CATALOG_APP_TOKEN` signs `nlq_query` only. The consent and outcome
+tools (`get_consent`, `set_consent`, `record_recommendation_outcome`) also need `GROOVEMAP_MCP_ENABLE_DELEGATED_TOOLS=on`; without it the server does not list them at all, and with it on but no token the server refuses to start. `API_BASE_URL` may not carry a query
+string, nor `user:password@` together with the token.
 
 **Notes**: The MCP server is not part of this Compose stack. It has no direct database dependencies — all data is fetched via the API service over HTTP. It supports `stdio` (default when run directly, for local use with Claude Desktop/Cursor/Zed) and `streamable-http` (the image's default command, for hosted deployments) transports.
 
@@ -2037,8 +2050,9 @@ NEO4J_TLS_ENABLED=true
 POSTGRES_HOST=postgres.example.com
 ```
 
-The shared Valkey client has no TLS option, so keep Valkey on the internal
-network rather than across an untrusted one.
+The shared Valkey client supports TLS, and it is on by default for an external Valkey
+(`EXTERNAL_VALKEY_TLS`). Keep the bundled Valkey on the internal network; reach another host's
+Valkey over TLS only.
 
 ### Access Control
 
@@ -2115,7 +2129,3 @@ See [Troubleshooting Guide](troubleshooting.md) for more solutions.
 - [Database Resilience](database-resilience.md) - Connection patterns
 - [Logging Guide](https://github.com/groovemap-music/catalog-api/blob/main/docs/logging-guide.md) - Logging configuration details
 - [Performance Guide](performance-guide.md) - Performance tuning settings
-
-______________________________________________________________________
-
-**Last Updated**: 2026-10-26

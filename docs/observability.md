@@ -1131,7 +1131,7 @@ Watch the free space for as long as they run, and stop them as soon as the
 evidence you came for is in:
 
 ```bash
-docker run --rm --privileged -v /var/lib/docker:/d:ro alpine df -h /d
+docker compose run --rm --no-deps --user 0 --entrypoint df -v /var/lib/docker:/d:ro data-volume-init -h /d
 docker compose stop extractor-discogs extractor-musicbrainz
 ```
 

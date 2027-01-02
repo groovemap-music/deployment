@@ -49,10 +49,11 @@ def test_env_files_carry_placeholders_rather_than_reviewed_digests() -> None:
     assert released and all(digest != "1" * 64 for digest in released.values())
 
 
-def test_quick_start_tells_the_operator_to_replace_the_placeholders() -> None:
+def test_quick_start_has_just_env_init_fill_the_digests() -> None:
     guide = (REPO_ROOT / "docs/quick-start.md").read_text()
 
-    assert "REPLACE_WITH_64_HEX_CHARACTERS" in guide, "quick-start must name the placeholder it asks operators to replace"
+    assert "just env-init" in guide, "quick-start must have `just env-init` fill the placeholders"
+    assert "cp .env.example .env" not in guide, "quick-start must not teach the hand copy"
     # A pasted digest here reads as "already done" and rots at the next release.
     assert not DIGEST_LITERAL.search(guide), "quick-start must not advertise a promoted digest"
     assert "RELEASED_IMAGE_DIGESTS" in guide and "just smoke-released" in guide, (
@@ -67,3 +68,24 @@ def test_testing_guide_keeps_the_never_copy_warning() -> None:
     assert "must never be copied into an environment `.env` file" in guide
     assert "non-published dummy digests" in guide
     assert "RELEASED_IMAGE_DIGESTS" in guide and "just smoke-released" in guide, "the guide must say where the reviewed digests do live"
+
+
+def test_storage_copy_command_carries_the_capabilities_cp_needs() -> None:
+    """`data-volume-init` keeps only CHOWN and DAC_READ_SEARCH, which cannot copy PostgreSQL files intact.
+
+    `cp -a` of a 0700/0600 uid-70 tree then ends with "preserving permissions ... Operation not permitted" (rc 1),
+    and "Permission denied" into a directory uid 70 owns. FOWNER sets the modes and DAC_OVERRIDE writes into that
+    directory. Checked on the pinned RabbitMQ image with the service's settings, with both added: rc 0, owner 70:70
+    and modes kept.
+    """
+    compose = (REPO_ROOT / "docker-compose.yml").read_text()
+    service = compose.split("\n  data-volume-init:\n    image:", 1)[1].split("\n\n", 1)[0]
+    kept = re.search(r"cap_add:\n((?:\s+- \w+\n?)+)", service)
+    assert kept and re.findall(r"- (\w+)", kept.group(1)) == ["CHOWN", "DAC_READ_SEARCH"], (
+        "the storage guide's reason for the added capabilities assumes exactly these two"
+    )
+
+    guide = _normalize((REPO_ROOT / "skills/groovemap-homelab/references/storage.md").read_text())
+    command = re.search(r"(docker compose run [^`]*--entrypoint cp [^`]*)`", guide)
+    assert command, "the storage guide must copy volumes with the stack's own image"
+    assert "--cap-add FOWNER" in command.group(1) and "--cap-add DAC_OVERRIDE" in command.group(1)
