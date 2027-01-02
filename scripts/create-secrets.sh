@@ -50,6 +50,13 @@ existing_install=0
 mkdir -p "$SECRETS_DIR"
 chmod 700 "$SECRETS_DIR"
 
+# A folder copied from secrets.example/ (cp -r) holds world-readable files, and the refusal below
+# tells the user to write the real values into those same files: so make them private first, even
+# when this run is about to stop. Only regular files: chmod would follow a symlink to its target.
+for path in "$SECRETS_DIR"/* "$SECRETS_DIR"/.[!.]*; do
+  [ -f "$path" ] && [ ! -L "$path" ] && chmod 600 "$path"
+done
+
 # The secrets.example/ placeholders all read your-<what>-here. A file still holding one was copied
 # from that public directory, so its "secret" is known to anyone who can read this repository.
 PLACEHOLDER='your-[a-z0-9-]+-here'

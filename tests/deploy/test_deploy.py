@@ -465,10 +465,70 @@ def test_network_and_non_bind_mounts_are_unmeasurable(driver_opts: dict[str, str
 @pytest.mark.parametrize(("local", "desktop"), [(False, False), (True, True)])
 def test_an_unmeasurable_host_warns_with_the_sizes(local: bool, desktop: bool) -> None:
     (finding,) = run_disk_check(mounts(), Disks(), local=local, desktop=desktop)
-    assert finding.level == "warn"
-    assert "Could not measure free disk space" in finding.message
+    # A remote engine is the operator's to judge (warn); a local VM disk is stopped on, --force goes ahead.
+    assert finding.level == ("stop" if desktop else "warn")
+    assert "measure free disk space" in finding.message
     assert "310 GB" in finding.message
     assert "450 GB" in finding.message
+
+
+def test_a_vm_engine_is_measured_from_inside_the_vm_when_it_can_be() -> None:
+    findings = helpers.check_volumes(
+        helpers.resolve_locations(mounts(), "/var/lib/docker", True, True), "/var/lib/docker", True, True, False, Disks(), 500 * 10**9
+    )
+    assert [finding.level for finding in findings] == ["ok"]
+    assert "VM disk" in findings[0].message
+
+
+def test_a_vm_engine_that_cannot_be_measured_stops_unless_forced() -> None:
+    """macOS with Colima or OrbStack: /var/lib/docker is inside the VM, so it used to warn and start the load."""
+    (finding,) = run_disk_check(mounts(), Disks(), desktop=True)
+    assert finding.level == "stop"
+    assert "--force" in finding.hint
+
+
+def test_the_vm_disk_is_read_with_df_in_an_image_already_on_the_engine() -> None:
+    calls: list[list[str]] = []
+
+    def runner(argv: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        if argv[1:3] == ["image", "ls"]:
+            return subprocess.CompletedProcess(argv, 0, "<none>:<none>\ndistroless:1\nalpine:3\n", "")
+        if argv[-3:] == ["distroless:1", "-Pk", "/"]:
+            return subprocess.CompletedProcess(argv, 127, "", "no df")
+        return subprocess.CompletedProcess(argv, 0, "Filesystem 1024-blocks Used Available Capacity Mounted on\noverlay 100 40 60 40% /\n", "")
+
+    assert helpers.Docker(runner).vm_disk_free() == 60 * 1024
+    runs = [call for call in calls if call[1] == "run"]
+    assert all("--pull" in call and call[call.index("--pull") + 1] == "never" for call in runs)
+    assert helpers.Docker(lambda argv, **_k: subprocess.CompletedProcess(argv, 0, "", "")).vm_disk_free() is None
+
+
+def test_the_vm_disk_probe_tries_images_with_a_shell_before_distroless_ones_and_goes_past_four() -> None:
+    tried: list[str] = []
+    listing = [f"gcr.io/distroless/static-{n}:1" for n in range(8)] + ["groovemap-music/postgres:19", "valkey/valkey:9.2.2-alpine"]
+
+    def runner(argv: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if argv[1:3] == ["image", "ls"]:
+            return subprocess.CompletedProcess(argv, 0, "\n".join(listing) + "\n", "")
+        tried.append(argv[-3])
+        return subprocess.CompletedProcess(argv, 127, "", "no df")
+
+    assert helpers.Docker(runner).vm_disk_free() is None
+    assert tried[:2] == ["groovemap-music/postgres:19", "valkey/valkey:9.2.2-alpine"]
+    assert len(tried) == len(listing)  # all ten, under the limit of twelve
+
+    tried.clear()
+    listing[:] = [f"gcr.io/distroless/static-{n}:1" for n in range(20)] + ["alpine:3"]
+    helpers.Docker(runner).vm_disk_free()
+    assert tried[0] == "alpine:3" and len(tried) == 12
+
+
+def test_disk_check_on_a_mac_engine_does_not_look_for_the_data_root_on_this_host(capsys: pytest.CaptureFixture[str]) -> None:
+    docker = helpers.Docker(FakeRunner(docker_info(DockerRootDir="/var/lib/docker", OperatingSystem="Colima")))
+    assert helpers.disk_check(mounts(), force=False, docker=docker, environ={}, linux=False) == 3
+    assert "/var/lib/docker:" not in capsys.readouterr().out
+    assert helpers.disk_check(mounts(), force=True, docker=docker, environ={}, linux=False) == 0
 
 
 def test_docker_desktop_still_measures_a_host_bind_mount() -> None:
@@ -476,7 +536,14 @@ def test_docker_desktop_still_measures_a_host_bind_mount() -> None:
     config["services"]["postgres"]["volumes"] = [{"type": "bind", "source": "/tank/pg", "target": "/var/lib/postgresql/data"}]
     findings = run_disk_check(config, Disks(**{"/tank": 300}), desktop=True)
     assert [finding.level for finding in findings if "Could not" not in finding.message] == ["ok"]
-    assert any("Could not measure" in finding.message and "postgres_data" not in finding.message for finding in findings)
+    # The VM disk behind the other volumes is unmeasured, and that stops the check (--force goes ahead).
+    (unmeasured,) = [finding for finding in findings if "Could not measure" in finding.message]
+    assert "postgres_data" not in unmeasured.message
+    assert unmeasured.level == "stop"
+    # With the VM disk measured there is nothing left to stop on.
+    locations = helpers.resolve_locations(config, "/docker", True, True)
+    measured = helpers.check_volumes(locations, "/docker", True, True, False, Disks(**{"/tank": 300}), 500 * 10**9)
+    assert [finding.level for finding in measured] == ["ok", "ok"]
 
 
 def test_a_path_that_cannot_be_read_is_reported_not_raised() -> None:
@@ -506,9 +573,9 @@ def test_disk_check_command_reads_the_render_and_honours_force(tmp_path: Path, c
     render.write_text(json.dumps(config))
     docker = helpers.Docker(FakeRunner(docker_info(DockerRootDir="/docker")))
     low = Disks(**{"/docker": 500, "/tank": 10})
-    assert helpers.disk_check(config, force=False, docker=docker, environ={}, probe=low) == 3
+    assert helpers.disk_check(config, force=False, docker=docker, environ={}, probe=low, linux=True) == 3
     assert "[stop]" in capsys.readouterr().out
-    assert helpers.disk_check(config, force=True, docker=docker, environ={}, probe=low) == 0
+    assert helpers.disk_check(config, force=True, docker=docker, environ={}, probe=low, linux=True) == 0
     assert "going ahead below the disk minimums" in capsys.readouterr().out
     assert helpers.main(["disk-check", str(tmp_path / "missing.json")], docker=docker, environ={}) == 1
     assert helpers.disk_check(None, force=False, docker=helpers.Docker(FakeRunner(info={})), environ={}) == 1
@@ -1568,7 +1635,11 @@ class Deploy:
         helper_source = deploy_helpers.read_text()
         binding = 'MEMINFO = Path("/proc/meminfo")'
         assert helper_source.count(binding) == 1
-        deploy_helpers.write_text(helper_source.replace(binding, f"MEMINFO = Path({str(fake_meminfo)!r})"))
+        helper_source = helper_source.replace(binding, f"MEMINFO = Path({str(fake_meminfo)!r})")
+        # These end-to-end runs model a Linux engine whatever host runs the tests (a Mac's engine lives in a VM).
+        host_check = 'on_linux = platform.system() == "Linux" if linux is None else linux'
+        assert helper_source.count(host_check) == 1
+        deploy_helpers.write_text(helper_source.replace(host_check, "on_linux = True"))
         (root / "scripts" / "discogs_import_status.py").write_text(FAKE_GATE)
         bin_dir = root / "bin"
         bin_dir.mkdir()

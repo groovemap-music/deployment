@@ -55,7 +55,9 @@ workflow.
 - git and python3 3.10 or newer. The deploy helpers use only the Python standard library, so
   the distro's `python3` is enough. `just` is an optional convenience: every operator recipe
   (`just deploy`, `env-init`, `discogs-import-status`, `embeddings-*`) also runs without `uv`, on
-  `python3`. With `uv` installed they use it instead. Set `DEPLOY_PYTHON` to pick another
+  `python3`. With `uv` installed they use it without building the project's developer
+  environment (`--no-project`) and ask it for a Python 3.10 or newer (`--python ">=3.10"`): uv uses one
+  already on the host and fetches one only when none is new enough. Set `DEPLOY_PYTHON` to pick another
   interpreter. Only maintainer recipes (`check`, `test`, `typecheck`, `audit`, `smoke-*`) need
   `uv`, and they stop with a message saying so. `discogs-import-status` exits 0 when the import is
   complete, 3 while it is still running (normal progress, not a failure: use `--wait` or run it
@@ -153,9 +155,13 @@ to the disk it lives on, including bind mounts and `driver_opts: {o: bind, devic
 volumes from `docker-compose.override.yml` (see [Data on a large disk](#data-on-a-large-disk)).
 Volumes that share a filesystem share its free space, so each disk needs the sum of its
 volumes' shares of the sizes above. The per-volume shares are in
-[configuration](configuration.md#disk-check-per-volume-shares). Docker Desktop's VM disk, a
-remote `DOCKER_HOST` and network filesystems cannot be measured from the host; deploy warns
-with the sizes instead, and you check those yourself.
+[configuration](configuration.md#disk-check-per-volume-shares). An engine that runs in a VM
+(Docker Desktop, Colima, OrbStack; every engine on macOS) keeps its data on the VM's disk, which
+deploy measures with `df` in a throwaway container from an image already on the engine (it pulls
+nothing). If no image can do that, deploy stops and names the sizes: check the VM's disk size
+(Docker Desktop: Settings > Resources), then add `--force`. A remote `DOCKER_HOST` and network
+filesystems cannot be measured from the host; deploy warns with the sizes instead, and you check
+those yourself.
 
 ### Architecture support
 
@@ -765,9 +771,9 @@ These describe current behavior. A follow-up is planned; no dates are promised.
   ([details](configuration.md#console-session-cookie-and-https)).
 - **`just env-init --force` drops host-specific values.** Plain `just env-init` keeps them; see
   [Upgrading](#upgrading-an-existing-deployment).
-- **The disk check cannot measure everything.** Docker Desktop's VM disk, a remote `DOCKER_HOST`,
-  network filesystems and non-local volume drivers get a warning with the sizes, not a
-  measurement. See [Hardware and sizing](#hardware-and-sizing).
+- **The disk check cannot measure everything.** A remote `DOCKER_HOST`, network filesystems and
+  non-local volume drivers get a warning with the sizes, not a measurement; a VM disk that no
+  image on the engine can measure stops deploy until you check it and add `--force`. See [Hardware and sizing](#hardware-and-sizing).
 - **Later cycles re-attach automatically.** The manual commands are for dry runs and forced
   re-runs. See [Later cycles](#later-cycles).
 - **Existing PostgreSQL and Valkey need the reviewed images and server prerequisites.** The

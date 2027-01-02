@@ -1460,6 +1460,10 @@ def postgres_data_finding(config: Mapping[str, Any] | None, docker: Docker, mode
 # --- talking to Docker (impure) --------------------------------------------------------
 
 
+# Image names known to carry a shell and `df`: the stack's PostgreSQL and Valkey, then the usual small bases.
+DF_IMAGE_HINTS = ("postgres", "valkey", "alpine", "busybox", "debian", "ubuntu")
+
+
 @dataclass
 class Docker:
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run
@@ -1490,6 +1494,26 @@ class Docker:
     def lines(self, *args: str) -> list[str]:
         completed = self.run(*args)
         return [line for line in completed.stdout.splitlines() if line.strip()] if completed is not None and completed.returncode == 0 else []
+
+    def vm_disk_free(self, attempts: int = 12) -> int | None:
+        """Free bytes on the disk behind the engine's data root when the engine runs in a VM, else None.
+
+        `df` in a throwaway container (no network, no pull) reads the VM disk that also holds
+        /var/lib/docker. It needs an image already on the engine with a `df` in it; without one
+        this returns None rather than pulling anything. The stack's own images that have a shell
+        (PostgreSQL, Valkey) are tried first; distroless images have no `df`, so they come last.
+        """
+        images = [line for line in self.lines("image", "ls", "--format", "{{.Repository}}:{{.Tag}}") if "<none>" not in line]
+        images.sort(key=lambda image: not any(name in image.lower() for name in DF_IMAGE_HINTS))  # stable: the rest keep their order
+        for image in images[:attempts]:
+            completed = self.run("run", "--rm", "--pull", "never", "--network", "none", "--entrypoint", "df", image, "-Pk", "/")
+            if completed is None or completed.returncode != 0:
+                continue
+            rows = completed.stdout.strip().splitlines()[1:]
+            fields = rows[-1].split() if rows else []
+            if len(fields) >= 4 and fields[3].isdigit():
+                return int(fields[3]) * 1024
+        return None
 
     def groovemap_containers(self, all_states: bool) -> list[str]:
         return self.lines("ps", *(["-a"] if all_states else []), "--filter", f"name=^{CONTAINER_PREFIX}", "--format", "{{.Names}}\t{{.Ports}}")
@@ -1560,6 +1584,9 @@ class Location:
     reason: str = ""
 
 
+VM_REASON = "the Docker engine keeps its data inside a VM disk image"
+
+
 def resolve_locations(config: Mapping[str, Any] | None, root_dir: str, local: bool, desktop: bool) -> list[Location]:
     """Find each data volume's host path in `docker compose config --format json`.
 
@@ -1616,10 +1643,10 @@ def _locate(volume: DataVolume, mount: Mapping[str, Any], definition: Mapping[st
         if options.get("type", "none") != "none" or "bind" not in str(options.get("o", "")).split(","):
             return Location(volume, None, f"it is mounted as {options.get('type', 'none')} ({options.get('o', '')})")
         if desktop:
-            return Location(volume, None, f"{options.get('device')} is a path inside Docker Desktop's VM")
+            return Location(volume, None, f"{VM_REASON}: {options.get('device')} is a path inside it")
         return Location(volume, str(options.get("device", "")) or None, "" if options.get("device") else "no device path")
     if desktop:
-        return Location(volume, None, "Docker Desktop keeps its data inside its VM disk image")
+        return Location(volume, None, VM_REASON)
     if not root_dir:
         return Location(volume, None, "Docker did not report its data root")
     return Location(volume, root_dir)
@@ -1637,14 +1664,31 @@ def probe_path(path: str, walk_up: bool = True) -> tuple[int, int]:
     return target.stat().st_dev, int(shutil.disk_usage(target).free)
 
 
+VM_DISK = -1  # the placed-disk key for the VM disk image of an engine that runs in a VM
+
+
 def check_volumes(
-    locations: Sequence[Location], root_dir: str, local: bool, desktop: bool, existing: bool, probe: Callable[[str], tuple[int, int]]
+    locations: Sequence[Location],
+    root_dir: str,
+    local: bool,
+    desktop: bool,
+    existing: bool,
+    probe: Callable[[str], tuple[int, int]],
+    vm_free: int | None = None,
 ) -> list[Finding]:
-    """One finding per filesystem holding data volumes, plus one for what cannot be measured."""
+    """One finding per filesystem holding data volumes, plus one for what cannot be measured.
+
+    `desktop` means the engine keeps its data in a VM (Docker Desktop, Colima, OrbStack ...), where
+    the data root is not a path on this host. `vm_free` is that VM disk's free space, when measured;
+    without it those volumes cannot be measured, which stops the check (--force goes ahead).
+    """
     placed: dict[int, tuple[str, int, list[DataVolume]]] = {}
     unmeasured: dict[str, list[DataVolume]] = {}
 
     def place(volume: DataVolume, path: str | None, reason: str) -> None:
+        if path is None and vm_free is not None and reason.startswith(VM_REASON):
+            placed.setdefault(VM_DISK, ("the engine's VM disk", vm_free, []))[2].append(volume)
+            return
         if path is not None:
             try:
                 device, free = probe(path)
@@ -1660,11 +1704,21 @@ def check_volumes(
     if not local:
         place(DOCKER_ROOT_SHARE, None, "the Docker engine is remote")
     elif desktop:
-        place(DOCKER_ROOT_SHARE, None, "Docker Desktop keeps its data inside its VM disk image")
+        place(DOCKER_ROOT_SHARE, None, VM_REASON)
     else:
         place(DOCKER_ROOT_SHARE, root_dir or None, "Docker did not report its data root")
     findings = [check_free(free, path, volumes, existing) for path, free, volumes in placed.values()]
-    findings += [check_unmeasured(volumes, reason) for reason, volumes in unmeasured.items()]
+    for reason, volumes in unmeasured.items():
+        finding = check_unmeasured(volumes, reason)
+        if reason.startswith(VM_REASON):
+            # A load this size started on a VM disk nobody measured fills it hours in (Docker Desktop's default is 64 GB).
+            finding = Finding(
+                "stop",
+                finding.message,
+                "Check the VM's disk size (Docker Desktop: Settings > Resources) and re-run with --force, or have one image"
+                " on the engine so deploy can measure the disk itself.",
+            )
+        findings.append(finding)
     return findings
 
 
@@ -2095,18 +2149,23 @@ def disk_check(
     docker: Docker,
     environ: Mapping[str, str],
     probe: Callable[[str], tuple[int, int]] | None = None,
+    linux: bool | None = None,
 ) -> int:
     """Check free space behind every data volume of the rendered stack; 0 to go ahead, 3 to stop."""
     info, error = docker.info()
     if info is None:
         print(f"error: Docker Engine is not reachable: {error}", file=sys.stderr)
         return 1
-    desktop = "Docker Desktop" in str(info.get("OperatingSystem", ""))
     local = local_engine(environ)
+    # On a Mac (or Windows) a local engine runs in a VM: DockerRootDir names a path inside it, not on this host.
+    on_linux = platform.system() == "Linux" if linux is None else linux
+    desktop = "Docker Desktop" in str(info.get("OperatingSystem", "")) or (local and not on_linux)
     root_dir = str(info.get("DockerRootDir", ""))
     existing = bool(docker.groovemap_containers(all_states=True))
     probe = probe or (lambda path: probe_path(path, walk_up=path != root_dir))
-    findings = check_volumes(resolve_locations(config, root_dir, local, desktop), root_dir, local, desktop, existing, probe)
+    locations = resolve_locations(config, root_dir, local, desktop)
+    vm_free = docker.vm_disk_free() if local and desktop else None
+    findings = check_volumes(locations, root_dir, local, desktop, existing, probe, vm_free)
     findings += [
         Finding(
             "ok", f"{volume.name} is not checked: {volume.service} is {_omitted_as(config, volume)}, so its disk is the operator's responsibility"

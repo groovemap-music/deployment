@@ -532,3 +532,17 @@ def test_the_security_guide_does_not_tell_operators_to_replace_a_store_password_
     text = (REPO_ROOT / "docs" / "docker-security.md").read_text()
     assert "updating the file in `secrets/` and restarting" not in text
     assert "maintenance.md#secrets" in text
+
+
+def test_a_refused_copy_of_secrets_example_is_private_before_the_user_edits_it(tmp_path: Path) -> None:
+    """The refusal says to write the real value into the same files, so they must not stay world-readable."""
+    secrets_dir = tmp_path / "secrets"
+    shutil.copytree(SECRETS_EXAMPLE, secrets_dir)
+    for path in secrets_dir.iterdir():
+        path.chmod(0o644)
+
+    result = _bootstrap(tmp_path)
+
+    assert result.returncode == 3
+    assert {_mode(path) for path in secrets_dir.iterdir()} == {0o600}
+    assert _mode(secrets_dir) == 0o700
