@@ -26,7 +26,12 @@ layout carried a PostgreSQL 18 data directory across in groovemap-music/postgres
 
 ## The check `just deploy` makes
 
-The reviewed `POSTGRES_IMAGE` is v19.0.3, and `just env-init` writes it into an existing `.env`.
+The reviewed `POSTGRES_IMAGE` is v19.0.5, and `just env-init` writes it into an existing `.env`.
+The upgrade itself still runs v19.0.3, the image whose pgvector (0.8.7) matches what the 18 cluster holds, and its
+extension check and rehearsal were proven with that pair. v19.0.5 ships pgvector 1.0.0, so after the cutover
+follow [the pgvector update](maintenance.md#postgres-v1905-pgvector-087-to-100-cannot-be-downgraded): back up, let
+`just env-init` move the image, run `ALTER EXTENSION vector UPDATE` in each database that has the extension, and
+check it reads 1.0.0. The update has no downgrade script.
 Before it starts anything, `just deploy` renders the stack (`POSTGRES_DATA_VOLUME` and the override
 applied) and compares the major of the `postgres` image in that render (the image's `PG_MAJOR`) with
 the `PG_VERSION` of the data directory it mounts. It reads the volume, or the directory a relocated
@@ -134,7 +139,7 @@ one, so plan for 2 × 252 GB in that period.
 3. **The image pins.** `just status` shows the running `postgres` image. It must be v18.6.1. An
    older 18 image is upgraded to v18.6.1 first: set its digest, from the
    [release log](maintenance.md#promotion-of-postgres-v1861-2026-11-09), as `POSTGRES_IMAGE` after
-   `just env-init`, which writes v19.0.3, and then deploy.
+   `just env-init`, which writes v19.0.5, and then deploy.
 4. **Optional dry run.** In a short stop, `just pg-upgrade run --check-only --backup-record <file>`
    runs every refusal and `pg_upgrade --check`, copies nothing, and removes the empty volume it made.
 

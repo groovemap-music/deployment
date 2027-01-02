@@ -379,7 +379,10 @@ just env-init      # or: python3 scripts/env-init.py
 just deploy        # or: bash scripts/deploy.sh
 ```
 
-> **PostgreSQL 19.** The reviewed `POSTGRES_IMAGE` is now v19.0.3, and `just env-init` writes it.
+> **PostgreSQL 19.** The reviewed `POSTGRES_IMAGE` is now v19.0.5, and `just env-init` writes it.
+> v19.0.5 ships pgvector 1.0.0 (v19.0.3 shipped 0.8.7), and updating the extension cannot be undone: back up, swap the
+> image, run `ALTER EXTENSION vector UPDATE` in each database that has it, and check it reads 1.0.0. The steps are in
+> [the promotion record](maintenance.md#postgres-v1905-pgvector-087-to-100-cannot-be-downgraded).
 > An install whose bundled PostgreSQL holds 18 data needs
 > [the PostgreSQL 18 to 19 upgrade](postgres-upgrade.md) in a maintenance window. Until then
 > `just deploy` stops with exit 3 before starting anything; `just pg-upgrade rollback` puts the
@@ -531,7 +534,7 @@ PostgreSQL:
 - **PostgreSQL 18 or newer** (the schema uses `uuidv7()`).
 - **pgvector on the server**: run `ghcr.io/groovemap-music/postgres`, built from
   [groovemap-music/postgres](https://github.com/groovemap-music/postgres), or an equivalent
-  PostgreSQL 18 or newer with pgvector. The image the dedicated stack runs is v19.0.3 (the official
+  PostgreSQL 18 or newer with pgvector. The image the dedicated stack runs is v19.0.5 (the official
   `postgres:19-alpine` plus pgvector); a PostgreSQL 18 data directory cannot start on it, so a
   server on PostgreSQL 18 runs the v18.6.1 release (`postgres:18-alpine` plus pgvector) until its
   administrator upgrades it. Keep the libc your data directory was initialised with: both releases
