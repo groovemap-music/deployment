@@ -227,3 +227,40 @@ def _interpolate(value: str, allow_hosts: str | None, allow_private_ips: str | N
     value = value.replace("${NEO4J_X_FORWARD_ALLOW_HOSTS:+127.0.0.1,}", "127.0.0.1," if allow_hosts else "")
     assert "${" not in value, value
     return value
+
+
+# The only variables the rabbitmq image/server reads from the environment that this stack sets
+# (rabbitmq.com/docs/configure, "Supported Environment Variables"): the seeded user, password and
+# vhost, and extra Erlang arguments for node settings that have no variable of their own.
+# default_queue_type is a rabbitmq.conf or per-vhost setting; RABBITMQ_DEFAULT_QUEUE_TYPE is not read
+# (gm-deployment-lm0v: checked on RabbitMQ 4.4.0, a tagless declaration still came up classic).
+RABBITMQ_READ_ENVIRONMENT = {
+    "RABBITMQ_DEFAULT_USER",
+    "RABBITMQ_DEFAULT_PASS",
+    "RABBITMQ_DEFAULT_VHOST",
+    "RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS",
+}
+
+
+class _ComposeTagLoader(yaml.SafeLoader):
+    """SafeLoader that reads Compose's merge tags (!reset, !override) as plain values."""
+
+
+_ComposeTagLoader.add_multi_constructor("!", lambda _loader, _suffix, _node: None)
+
+
+class TestRabbitmqEnvironmentIsRead:
+    """A RABBITMQ_* variable the broker ignores promises behaviour that does not happen."""
+
+    def test_broker_sets_only_variables_the_server_reads(self) -> None:
+        env = _base_compose()["services"]["rabbitmq"]["environment"]
+        unread = {key for key in env if key.startswith("RABBITMQ_")} - RABBITMQ_READ_ENVIRONMENT
+        assert not unread, f"the rabbitmq service sets variables the server does not read: {sorted(unread)}"
+
+    def test_no_compose_file_sets_the_unread_default_queue_type(self) -> None:
+        for path in REPO_ROOT.glob("docker-compose*.yml"):
+            # Overlays use Compose-only tags such as !reset, which yaml.safe_load rejects.
+            compose = yaml.load(path.read_text(), Loader=_ComposeTagLoader)  # noqa: S506 - SafeLoader subclass
+            for name, service in (compose.get("services") or {}).items():
+                env = service.get("environment") or {}
+                assert "RABBITMQ_DEFAULT_QUEUE_TYPE" not in env, f"{path.name}:{name} sets a variable RabbitMQ does not read"

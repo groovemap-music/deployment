@@ -500,6 +500,19 @@ ownership. It only changes the owner of mismatched entries (never deleting or `c
 - `just deploy` still counts the three old MusicBrainz log volumes as evidence that MusicBrainz
   ran here. If you remove them, the MusicBrainz containers or the `loader_extraction_latch` row
   remain as evidence.
+### The RabbitMQ container is recreated (the unread default queue type is gone)
+
+`docker-compose.yml` no longer sets `RABBITMQ_DEFAULT_QUEUE_TYPE: quorum` on `rabbitmq`. RabbitMQ never
+read it: the default queue type is `default_queue_type` in `rabbitmq.conf` or a per-vhost setting, and a
+queue declared without `x-queue-type` came up classic (checked on RabbitMQ 4.4.0). Nothing changes for
+GrooveMap's queues, because every consumer declares its own type: quorum for work queues, classic for
+dead-letter queues.
+
+Changing the service's environment makes the next `just deploy` **recreate the RabbitMQ container**, so
+the consumers and extractors reconnect. No action is needed. The queues and their messages stay on the
+`rabbitmq_data` volume: on a throwaway volume, a quorum queue with a published message was read back
+after the container was recreated without the variable.
+
 ## Existing PostgreSQL and Valkey
 
 The agent skill discovers existing PostgreSQL, PgBouncer, Valkey and Redis instances read-only

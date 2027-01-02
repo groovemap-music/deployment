@@ -91,10 +91,12 @@ services:
         hard: 65536
     environment:
       RABBITMQ_DEFAULT_PASS: groovemap
-      # Set default queue type to quorum for RabbitMQ 4.2+
-      RABBITMQ_DEFAULT_QUEUE_TYPE: quorum
       RABBITMQ_DEFAULT_USER: groovemap
       RABBITMQ_DEFAULT_VHOST: /
+      # No default queue type is set here. The server has no RABBITMQ_DEFAULT_QUEUE_TYPE variable
+      # (default_queue_type is a rabbitmq.conf / per-vhost setting), so one would be ignored and
+      # a queue declared without x-queue-type stays classic. Every GrooveMap consumer declares its
+      # own type: quorum for work queues, classic for dead-letter queues.
       # disk_free_limit: RabbitMQ blocks publishers when free disk falls below it. The
       # default of 50 MB only trips with the host nearly full. This default is 2 GiB so a
       # small self-hosted disk is not left in a permanent alarm; a host that shares its

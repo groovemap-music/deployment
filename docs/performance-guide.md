@@ -77,7 +77,8 @@ improve throughput while increasing redelivery work and shutdown latency.
 
 The base broker sets:
 
-- quorum queues by default;
+- quorum work queues and classic dead-letter queues, each declared with its own `x-queue-type` by the
+  consumer (the broker sets no default queue type);
 - `max_message_size` to 128 MiB for large MusicBrainz records;
 - `nofile` soft and hard limits to 65,536; and
 - the management UI with its legacy stats collector disabled (ADR 0017), and
