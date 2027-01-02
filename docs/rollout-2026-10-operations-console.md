@@ -31,7 +31,7 @@ differs. Every constraint states its reason.
 > `musicbrainz-ingestion` `v0.3.0` and `graph-explorer` `v0.2.2`. T1 to T3 and F1 to F4 are
 > satisfied by that set; T4 and F5 to F7 are deployment and operator steps. Disposable
 > `smoke-released`, `smoke-media` and `smoke-erasure` runs on unmodified Compose files passed
-> ([record](maintenance.md#promotion-of-the-lagging-service-images-2026-10-31)). The Discogs
+> ([record](release-records.md#promotion-of-the-lagging-service-images-2026-10-31)). The Discogs
 > consumers stay at `v0.3.0`; their `HEALTH_PORT` override and exit-1 commits are unreleased
 > (O5). Applying the set to a live environment is still the approval-gated procedure below. The
 > text below is the original plan and keeps its historical version numbers.
@@ -530,7 +530,7 @@ merged to `main`):
    `MUSICBRAINZ_SQL_LOADER_IMAGE`, `DISCOGS_GRAPH_ENRICHER_IMAGE` and
    `DISCOGS_SQL_LOADER_IMAGE` with the 64-character digests from `$PRIVATE/digests.txt`, keeping
    the trailing comment format `# <repository> v<version>  gitleaks:allow`.
-2. Update [Recorded release digests](maintenance.md#recorded-release-digests): the rows for those
+2. Update [Recorded release digests](release-records.md#recorded-release-digests): the rows for those
    seven variables, the versions named above each table, and the rollback targets (the digests
    the target environment's `.env` holds today: `grep -E '^[A-Z_]+_IMAGE=' "$LIVE/.env"` on the
    target host, see 4.2 for `LIVE`).

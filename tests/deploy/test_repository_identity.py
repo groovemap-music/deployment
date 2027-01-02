@@ -145,3 +145,20 @@ def test_quick_start_lists_only_the_published_application_and_backend_ports() ->
 
     for internal_port in (8000, 8001, 8002, 8008, 8009):
         assert f"localhost:{internal_port}" not in quick_start
+
+
+def test_guide_anchors_named_outside_markdown_exist() -> None:
+    """Scripts, Compose files and the skill name `docs/maintenance.md#anchor` or `docs/release-records.md#anchor`
+    in text no link checker reads, for example the message `just deploy` prints for a refused MusicBrainz dump."""
+    anchors = {name: _heading_anchors(ROOT / "docs" / name) for name in ("maintenance.md", "release-records.md")}
+    found = 0
+    suffixes = {".sh", ".py", ".yml", ".yaml", ".txt"}
+    for path in [*ROOT.glob("scripts/*"), *ROOT.glob("docker-compose*.yml"), *ROOT.glob("skills/**/*"), *ROOT.glob("secrets.example/*")]:
+        if path.suffix not in suffixes and path.suffix != ".md":
+            continue
+        for name, fragment in re.findall(r"docs/(maintenance\.md|release-records\.md)#([a-z0-9_-]+)", path.read_text()):
+            found += 1
+            assert fragment in anchors[name], f"{path.relative_to(ROOT)} names docs/{name}#{fragment}, which is not a heading"
+    assert found, "expected at least the refused-dump anchor in scripts/deploy.sh"
+    assert "a-refused-musicbrainz-dump" in anchors["maintenance.md"]
+    assert "docs/maintenance.md#a-refused-musicbrainz-dump" in (ROOT / "scripts/deploy.sh").read_text()

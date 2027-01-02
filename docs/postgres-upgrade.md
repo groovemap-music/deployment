@@ -29,7 +29,7 @@ layout carried a PostgreSQL 18 data directory across in groovemap-music/postgres
 The reviewed `POSTGRES_IMAGE` is v19.0.5, and `just env-init` writes it into an existing `.env`.
 The upgrade itself still runs v19.0.3, the image whose pgvector (0.8.7) matches what the 18 cluster holds, and its
 extension check and rehearsal were proven with that pair. v19.0.5 ships pgvector 1.0.0, so after the cutover
-follow [the pgvector update](maintenance.md#postgres-v1905-pgvector-087-to-100-cannot-be-downgraded): back up, let
+follow [the pgvector update](release-records.md#postgres-v1905-pgvector-087-to-100-cannot-be-downgraded): back up, let
 `just env-init` and `just deploy` move the image, then run `ALTER EXTENSION vector UPDATE` in each database that has the extension, and
 check it reads 1.0.0. The update has no downgrade script.
 Before it starts anything, `just deploy` renders the stack (`POSTGRES_DATA_VOLUME` and the override
@@ -139,7 +139,7 @@ one, so plan for 2 × 252 GB in that period.
    add it to the override (see The two volumes).
 3. **The image pins.** `just status` shows the running `postgres` image. It must be v18.6.1. An
    older 18 image is upgraded to v18.6.1 first: set its digest, from the
-   [release log](maintenance.md#promotion-of-postgres-v1861-2026-11-09), as `POSTGRES_IMAGE` after
+   [release log](release-records.md#promotion-of-postgres-v1861-2026-11-09), as `POSTGRES_IMAGE` after
    `just env-init`, which writes v19.0.5, and then deploy.
 4. **Optional dry run.** In a short stop, `just pg-upgrade run --check-only --backup-record <file>`
    runs every refusal and `pg_upgrade --check`, copies nothing, and removes the empty volume it made.
@@ -217,7 +217,7 @@ stack, add `--dev` to every `just pg-upgrade` command.
    v19.0.3, or v19.0.5 if you ran `just env-init` between the cutover and the deploy, which is safe: the
    data directory is the same major, so the deploy check passes and the 19 cluster starts on either image; healthy) and `docker compose ... exec postgres psql -U <user> -d groovemap -c 'SHOW server_version'`.
    Resume the jobs you paused in step 2. The cluster still holds pgvector 0.8.7: once it runs on v19.0.5, follow
-   [the pgvector update](maintenance.md#postgres-v1905-pgvector-087-to-100-cannot-be-downgraded), which needs that
+   [the pgvector update](release-records.md#postgres-v1905-pgvector-087-to-100-cannot-be-downgraded), which needs that
    server running and has no downgrade script, so take the backup first.
 7. **Afterwards.** Keep the 18 volume (see below). Take a fresh backup of the 19 cluster once the
    stack is back. The rehearsal records that one written row is lost on rollback; every write after

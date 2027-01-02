@@ -1817,7 +1817,7 @@ image's default** (`true`, `0.05`, `100`); an empty value never reaches the imag
 Any other value stops the service at startup (exit status 2, one log line per setting), and with `restart: on-failure` it loops until the
 value is fixed. A refused sweep is not a failure: the service reports `unhealthy` with the stream under `withdrawal_blocked` and keeps
 consuming. What that means, and what ends it, is in
-[Reading `withdrawal_blocked`](maintenance.md#reading-withdrawal_blocked).
+[Reading `withdrawal_blocked`](release-records.md#reading-withdrawal_blocked).
 
 ### Brainztableinator
 

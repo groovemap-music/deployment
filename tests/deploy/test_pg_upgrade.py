@@ -71,8 +71,8 @@ def test_only_the_two_reviewed_images_by_digest() -> None:
     assert upgrade.PG19.reference.endswith("@sha256:58daa94571f78c5a787a5bf5be7f1e54f50b64637265ddfa5ee887d2236ab5d4")
     for image in (upgrade.PG18, upgrade.PG19):
         assert image.reference.startswith("ghcr.io/groovemap-music/postgres@sha256:")
-    # v19.0.3 is the upgrade's pin; v18.6.1, the upgrade's source and rollback, stays in the release log.
-    maintenance = (ROOT / "docs" / "maintenance.md").read_text()
+    # v19.0.3 is the upgrade's pin; v18.6.1, the upgrade's source and rollback, stays in the release records.
+    maintenance = (ROOT / "docs" / "release-records.md").read_text()
     assert upgrade.PG18.reference.split("@")[1] in maintenance
     # The upgrade runs the last image that ships pgvector 0.8.7, the version the PostgreSQL 18 cluster holds, because
     # the rehearsal and the extension check are proven with that pair. The reviewed POSTGRES_IMAGE moves on (v19.0.5
