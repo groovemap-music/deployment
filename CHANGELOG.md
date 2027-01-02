@@ -17,11 +17,11 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
   `release_groups` again on the PostgreSQL volume until autovacuum reclaims it, so check free disk first. `musicbrainz-sql-loader`
   `v0.11.0` needs `database-schema` `v0.19.0` and `musicbrainz-ingestion` `v0.4.0` or newer, which `just check` now enforces, and exits at
   start-up naming what the schema lacks. `NEO4J_TLS_ENABLED`, `NEO4J_TLS_VERIFY` and `POSTGRES_PORT` are now read strictly (nothing in
-  this stack sets them). **pgvector cannot be downgraded:** **back up first**, swap the image, run `ALTER EXTENSION vector UPDATE` in each
+  this stack sets them). **pgvector cannot be downgraded:** **back up first**, swap the image with `just deploy`, run `ALTER EXTENSION vector UPDATE` in each
   database that has the extension, and check `SELECT extversion FROM pg_extension WHERE extname = 'vector'` reads `1.0.0`. No `REINDEX`
   is needed. Going back means restoring the backup under v19.0.3. `just pg-upgrade` still runs v19.0.3. Nothing is deployed by this
   change: the [promotion record](docs/maintenance.md#promotion-of-the-2027-01-01-release-set-2027-01-01) has the digests, the breaking changes and the steps.
-  **What to do:** `git pull`, `just env-init`, then the pgvector steps above before `just deploy` on an existing database.
+  **What to do:** back up, `git pull`, `just env-init`, `just deploy`, then `ALTER EXTENSION vector UPDATE` in each database that has it and check the version reads `1.0.0` (the extension update needs the v19.0.5 server running).
 
 - **The setup, promotion and configuration guides now teach `just env-init`.** README, quick start and the configuration
   guide no longer tell you to copy `.env.example` and paste digests; the promotion steps change `RELEASED_IMAGE_DIGESTS`
