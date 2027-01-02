@@ -182,7 +182,8 @@ In order, it:
    a `*_HOST_PORT` the host checks asked you to move, say) is completed the same way, keeping
    every line you wrote. A `.env` that pins only some of the images is an older one: deploy stops
    with exit code 3 and asks you to run `just env-init`, which moves every pin to the reviewed digests.
-3. Sizes Neo4j and PostgreSQL for the machine and fills `APP_BASE_URL` with a LAN default if it is unset.
+3. Sizes Neo4j and PostgreSQL for the machine, sets `SIMILAR_ARTISTS_THREADS` to its core count (at most 8), and fills
+   `APP_BASE_URL` with a LAN default if it is unset. Link previews follow `APP_BASE_URL` too.
 4. If `docker-compose.override.yml` exists, runs the [override check](#the-override-and-its-safety-check).
 5. Starts the production stack (`-f docker-compose.yml -f docker-compose.prod.yml`, plus the
    override last) without the `musicbrainz` profile, and waits for the Discogs import with
@@ -227,6 +228,19 @@ catalog-api re-attaches and projects by itself after each completed Discogs extr
 an operator. The manual `catalog-identity-reattach` and `catalog-identity-projection` commands
 remain for a dry run, a forced re-run, or a stack that sets the switch to `false`
 ([maintenance](maintenance.md#post-import-identity-maintenance)).
+
+## After the first load: two jobs you run yourself
+
+`just deploy` does not run these. Without them the similar-artist lists stay empty.
+
+| Job | Command | Cost |
+| --- | --- | --- |
+| Embeddings (monthly, after a new dump) | `just embeddings-run` | About 16 GiB of memory at peak on the 9M-artist catalog (limit `EMBEDDINGS_MEMORY_LIMIT`, default 24g), so not on a 16 GB host; about 40 minutes on the measured host |
+| Similar artists (nightly, in windows) | `just similar-artists-run` | Up to `SIMILAR_ARTISTS_THREADS` cores (deploy sets it to yours) and 16 GiB; about 34 hours of compute at 8 threads, spread over many windows |
+
+Both read the database the import filled, so start them once the first load is done. The setup and the
+index build for the embeddings are in [maintenance](maintenance.md#monthly-embedding-refresh), the windows in
+[maintenance](maintenance.md#nightly-similar-artists-job). The index build's memory is set by hand for your host.
 
 ## Service map
 

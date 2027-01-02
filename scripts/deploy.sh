@@ -426,8 +426,38 @@ fi
 
 # --- 4. the stack ----------------------------------------------------------------------
 
+# `up --wait` exits 1 for any unhealthy container, and a MusicBrainz dump the loaders refused leaves
+# brainzgraphinator unhealthy until the next dump (docs/maintenance.md, "What in this repository
+# reacts to unhealthy"). Say which container it is, and how to bring up the rest.
 start_stack() {
-  "${compose[@]}" up -d --wait
+  local rc=0 name unhealthy services quoted
+  "${compose[@]}" up -d --wait || rc=$?
+  ((rc == 0)) && return 0
+  name="$(helper project-name ${project:+--project-name "$project"} 2>/dev/null || true)"
+  unhealthy="$(docker ps --filter health=unhealthy ${name:+--filter "label=com.docker.compose.project=$name"} \
+    --format '{{.Label "com.docker.compose.service"}}' 2>/dev/null || true)"
+  if [[ -n "$unhealthy" ]]; then
+    services="${unhealthy//$'\n'/ }"
+    {
+      echo ""
+      echo "deploy: these containers are unhealthy, which is why the start exited $rc: $services"
+      if [[ " $services " == *" brainzgraphinator "* ]]; then
+        echo "  brainzgraphinator goes unhealthy when it refuses a MusicBrainz dump (for example a withdrawal share above"
+        echo "  the limit). Nothing restarts it and it clears with the next dump that is applied in full; the rest of the"
+        echo "  stack is not affected. docs/maintenance.md explains the refusal and how to clear it. To start everything else:"
+        local -a rest=()
+        while IFS= read -r name; do
+          [[ -n "$name" ]] && rest+=("$name")
+        done < <("${compose[@]}" config --services 2>/dev/null | grep -vxF "$unhealthy" || true)
+        if ((${#rest[@]})); then
+          printf -v quoted '%q ' "${compose[@]}" up -d --wait --no-deps "${rest[@]}"
+          printf '    %s\n' "${quoted% }"
+        fi
+      fi
+      echo "  Why a container is unhealthy: ${compose[*]} logs <service>"
+    } >&2
+  fi
+  return "$rc"
 }
 
 enable_musicbrainz() {

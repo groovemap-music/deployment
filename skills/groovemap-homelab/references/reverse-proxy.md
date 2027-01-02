@@ -28,12 +28,12 @@ DATA_BIND_ADDRESS=127.0.0.1
 ### Explore: trust the proxy so each visitor keeps their own address
 
 Explore sets the visitor's address for catalog-api from the connection it accepts. Behind a proxy
-that is the proxy, so list it, or every visitor shares one rate limit and one address in the logs, and
-link previews point at groovemap.music. Add to `.env`:
+that is the proxy, so list it, or every visitor shares one rate limit and one address in the logs. Add to `.env`:
 
 ```bash
 EXPLORE_FORWARDED_ALLOW_IPS=<the address Explore sees the proxy connect from>
-EXPLORE_PUBLIC_URL=https://groovemap.example.com   # same origin as APP_BASE_URL, no trailing path
+# Optional: link previews already follow APP_BASE_URL. Set it only if people share a different origin.
+# EXPLORE_PUBLIC_URL=https://groovemap.example.com
 ```
 
 - **Proxy in Docker:** its container address on the network it shares with Explore. Pin it with

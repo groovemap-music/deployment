@@ -16,6 +16,14 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
   size (Docker Desktop: Settings > Resources), then re-run with `--force` if deploy stops. Separately,
   `scripts/create-secrets.sh` now makes every file in `secrets/` owner-only before it refuses a copied placeholder.
 
+- **`just deploy` names an unhealthy container, and a self-hosted copy uses your address.** When the start fails because a
+  container is unhealthy (a refused MusicBrainz dump leaves `brainzgraphinator` so until the next dump), deploy now says which
+  one and prints the `--no-deps` command for the rest. Link previews follow `APP_BASE_URL` instead of groovemap.music;
+  **to keep another address, set `EXPLORE_PUBLIC_URL`.** Deploy warns when a mail key is present and `RESEND_SENDER_EMAIL` is
+  unset (mail then comes from noreply@groovemap.music). Deploy writes `SIMILAR_ARTISTS_THREADS` from your core count (at most 8),
+  `embeddings` now has a memory limit (`EMBEDDINGS_MEMORY_LIMIT`, default 24g), and the index-build command in the
+  maintenance guide takes its memory from `INDEX_MEM` instead of a pasted 10GB. homelab.md describes both monthly jobs.
+
 ## 2026-12-31
 
 - **Production publishes only the pages people use on every interface.** In the production overlay, Grafana (3000) and the

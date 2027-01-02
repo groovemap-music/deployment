@@ -184,7 +184,8 @@ The following groups are interpolated by the executable stack:
 | `DISCOGS_TRIGGER_TOKEN`, `MUSICBRAINZ_TRIGGER_TOKEN` | Development stack only (default: a published dev value, like `INSIGHTS_INTERNAL_SECRET`). Production reads the two `secrets/*_trigger_token.txt` files instead |
 | `RABBITMQ_DISK_FREE_LIMIT_BYTES` | RabbitMQ `disk_free_limit` in bytes (default `2147483648`, 2 GiB, so small self-hosted disks are not left in a permanent alarm). Publishers block below it. A host shared with other databases sets it higher; lux sets `53687091200` (50 GiB). Smoke scripts lower it for small runner disks |
 | `SOURCE_DUMP_ID`, `SOURCE_DUMP_DATE`, `EMBEDDING_PIPELINE_POSTGRES_USERNAME`, `EMBEDDING_PIPELINE_POSTGRES_PASSWORD` | One-shot `embeddings` job only; see [Embeddings job](#embeddings-job) |
-| `RESEND_SENDER_EMAIL`, `RESEND_SENDER_NAME` | Production overlay email sender (defaults `noreply@groovemap.music`, `GrooveMap`) |
+| `RESEND_SENDER_EMAIL`, `RESEND_SENDER_NAME` | Production overlay email sender (defaults `noreply@groovemap.music`, `GrooveMap`). Set `RESEND_SENDER_EMAIL` to an address your mail provider has verified before you add a Resend key; `just deploy` says so when a key is present and it is unset |
+| `EMBEDDINGS_MEMORY_LIMIT` | Memory limit (and swap limit) of the monthly `embeddings` job (default `24g`; the measured peak on 9M artists is 15.8 GiB) |
 | `NEO4J_HEAP_SIZE`, `NEO4J_PAGECACHE_SIZE`, `NEO4J_MEMORY_LIMIT`, `NEO4J_TRANSACTION_MEMORY_MAX` | Production overlay sizing (defaults `8g`, `16g`, `48G`, `8G`); see [Neo4j sizing written by `just deploy`](#neo4j-sizing-written-by-just-deploy) |
 | `POSTGRES_SHARED_BUFFERS`, `POSTGRES_EFFECTIVE_CACHE_SIZE`, `POSTGRES_MAINTENANCE_WORK_MEM` | Production overlay PostgreSQL memory (defaults `6GB`, `18GB`, `1GB`); see [PostgreSQL sizing written by `just deploy`](#postgresql-sizing-written-by-just-deploy) |
 | `TABLEINATOR_MEMORY_LIMIT` | Optional production overlay hard cap on the SQL loader, for example `30g`. Sets both `mem_limit` and `memswap_limit`, so the container cannot spill into swap. Unset leaves it unlimited. Set it here, not with `docker update`, which a recreate drops |
@@ -1471,7 +1472,7 @@ Compose also passes two settings from `.env`. An unset or empty value gives the 
 | `.env` variable | Reaches Explore as | Default | Purpose |
 | --- | --- | --- | --- |
 | `EXPLORE_FORWARDED_ALLOW_IPS` | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Reverse proxies whose `X-Forwarded-For` Explore believes. See [Behind a reverse proxy](#explore-behind-a-reverse-proxy). |
-| `EXPLORE_PUBLIC_URL` | `PUBLIC_URL` | `https://groovemap.music` | Public origin written into the page's link-preview tags (`og:url`, `og:image`). Set it to your own `https://` address, with no trailing path, or shared links preview as groovemap.music. |
+| `EXPLORE_PUBLIC_URL` | `PUBLIC_URL` | `APP_BASE_URL`, else `https://groovemap.music` | Public origin written into the page's link-preview tags (`og:url`, `og:image`). It follows `APP_BASE_URL`, which `just deploy` fills in; set it only when the address people share differs from it, as an `https://` origin with no trailing path. |
 
 The `EXPLORE_` prefix keeps the first one apart from catalog-api's own `FORWARDED_ALLOW_IPS`, which
 this compose file does not take from `.env`. These two settings need Graph Explorer v0.10.0 or later;
