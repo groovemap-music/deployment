@@ -8,6 +8,7 @@ asserts uv is not resolvable. Exit codes of the Discogs import gate (0 complete,
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -127,3 +128,15 @@ def test_every_operator_recipe_uses_the_runner() -> None:
     assert "{{operator_python}} scripts/env-init.py" in justfile
     recipe = justfile.split("discogs-import-status *args:")[1].split("\n\n")[0]
     assert "uv run" not in recipe
+
+
+@pytest.mark.parametrize("script", ["deploy.sh", "operator-python.sh"])
+def test_the_runners_never_build_the_developer_environment(script: str) -> None:
+    """The helpers are stdlib-only: `uv run` without --no-project syncs 72 dev packages on an operator's host."""
+    text = (ROOT / "scripts" / script).read_text()
+    # uv without the project ignores requires-python and takes the first python on PATH (macOS's own 3.9), so
+    # the minimum is passed, and it is the same MIN_PYTHON the version check below it uses.
+    assert 'PYTHON=(uv run --no-project --python ">=$MIN_PYTHON" --quiet python)' in text
+    assert "PYTHON=(uv run --quiet" not in text
+    assert len(re.findall(r'MIN_PYTHON="3\.\d+"', text)) == 1
+    assert "(3, 10)" not in text

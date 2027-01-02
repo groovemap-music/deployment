@@ -6,6 +6,16 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
 `git pull`, `just env-init`, `just deploy`. Report vulnerabilities as described in
 [SECURITY.md](SECURITY.md).
 
+## 2027-01-01
+
+- **`just deploy` no longer builds the developer environment, and stops on a disk it cannot measure.** With `uv` installed,
+  the installer and the operator recipes ran `uv run`, which downloaded 72 development packages first; they now pass
+  `--no-project`. An engine that runs in a VM (Docker Desktop, Colima, OrbStack, every engine on macOS) has its free
+  disk measured with `df` in a throwaway container from an image already present (nothing is pulled); if none can be
+  measured, deploy stops instead of warning and starting a 310 GB load. **What to do:** on macOS check the VM's disk
+  size (Docker Desktop: Settings > Resources), then re-run with `--force` if deploy stops. Separately,
+  `scripts/create-secrets.sh` now makes every file in `secrets/` owner-only before it refuses a copied placeholder.
+
 ## 2026-12-31
 
 - **Production publishes only the pages people use on every interface.** In the production overlay, Grafana (3000) and the

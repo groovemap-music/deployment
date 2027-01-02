@@ -113,12 +113,12 @@ done
 if [[ -n "${DEPLOY_PYTHON:-}" ]]; then
   read -r -a PYTHON <<<"$DEPLOY_PYTHON"
 elif command -v uv >/dev/null 2>&1; then
-  PYTHON=(uv run --quiet python)
+  PYTHON=(uv run --no-project --python ">=$MIN_PYTHON" --quiet python)
 else
   PYTHON=(python3)
 fi
 
-if ! "${PYTHON[@]}" -c 'import sys; sys.exit(sys.version_info < (3, 10))' >/dev/null 2>&1; then
+if ! "${PYTHON[@]}" -c "import sys; sys.exit(sys.version_info < tuple(map(int, '$MIN_PYTHON'.split('.'))))" >/dev/null 2>&1; then
   found="$("${PYTHON[@]}" -c 'import platform; print(platform.python_version())' 2>/dev/null || true)"
   echo "deploy: Python $MIN_PYTHON or newer is needed (${PYTHON[*]}: ${found:-not found})." >&2
   echo "Install python3 $MIN_PYTHON+ (Debian 12 and Ubuntu 22.04 ship it), or point DEPLOY_PYTHON at one." >&2
