@@ -443,7 +443,7 @@ identifier path survives it as far as a barcode a person can look up. It is a ve
 script rather than a runbook step, so both claims can be re-made on demand.
 
 The required identifier-capable images are recorded in
-[Maintenance](maintenance.md#recorded-release-digests). Run the disposable smoke
+[Maintenance](release-records.md#recorded-release-digests). Run the disposable smoke
 against those reviewed digests to verify the lookup path; this does not promote
 them to a live environment.
 
@@ -455,7 +455,7 @@ Compose files, images, fixture, project name, or assertion.
 
 **What the operator provides**: an untracked `.env` in which every `*_IMAGE` variable is an
 approved `ghcr.io/groovemap-music/<repository>@sha256:<manifest-digest>` reference.
-[Maintenance](maintenance.md) records the promoted digests. The script refuses to start if a
+[Release records](release-records.md) records the promoted digests. The script refuses to start if a
 variable still holds an `.env.example` placeholder, a `config/validation.env` digest, or
 anything not pinned by digest — a media assertion against images no environment runs would
 prove nothing. `.env` is untracked and must never be committed.
@@ -530,7 +530,7 @@ claim can be re-made on demand.
 **What the operator provides**: an untracked `.env` in which every `*_IMAGE` variable is an
 approved `ghcr.io/groovemap-music/<repository>@sha256:<manifest-digest>` reference, the same
 requirement [`just smoke-media`](#the-canonical-media-and-identifier-assertion) has.
-[Maintenance](maintenance.md) records the promoted digests. `scripts/smoke-erasure.sh` refuses
+[Release records](release-records.md) records the promoted digests. `scripts/smoke-erasure.sh` refuses
 to start if a variable still holds an `.env.example` placeholder, a `config/validation.env`
 digest, or anything not pinned by digest, and refuses an `.env` that declares no `*_IMAGE`
 assignment at all — an assertion against images no environment runs would prove nothing.

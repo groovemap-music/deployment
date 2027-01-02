@@ -129,7 +129,7 @@ Each of these must hold, or do not start:
 - **The release set to deploy is promoted here, with a merged commit.** The 2026-11-06 run used
   `database-schema` `v0.7.0`, `discogs-sql-loader` `v0.4.5`, `discogs-graph-enricher` `v0.6.1`,
   `catalog-api` `v0.7.0` and `analytics-engine` `v0.6.0`; a later reset uses the set the latest
-  [promotion record](maintenance.md) names. Three things depend on that set:
+  [promotion record](release-records.md) names. Three things depend on that set:
   - The leak fix: `discogs-sql-loader` `v0.4.4` or later.
   - **Person names:** the loader and enricher must both strip names through
     `common.person_names.strip_person_name` (`gm-discogs-sql-loader-kj93` and
@@ -357,7 +357,7 @@ that set, `v0.12.0` runs nothing before the start time), and its rarity
 transaction blocks vacuum for the whole database. The extractor logs `already processed, skipping`, which is expected, and waits. On `discogs-ingestion` `v0.6.1` and later that
 line means it published nothing: a restart or check on a finished version is never announced again, and it fetches only the
 version's `CHECKSUM`. (Earlier releases could announce it again on a restart: see
-[the final lux set](maintenance.md#what-discogs-ingestion-v061-changes-for-this-repository).)
+[the final lux set](release-records.md#what-discogs-ingestion-v061-changes-for-this-repository).)
 
 **The ledger poll is off for the load.** While writes continue, it would rebuild the Identity Ledger
 on a partial catalog every 6 hours, in one transaction (about 6 to 7 minutes each at full size), and

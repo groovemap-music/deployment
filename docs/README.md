@@ -18,7 +18,8 @@ architecture overview.
 
 ## Operations and assurance
 
-- [Maintenance](maintenance.md)
+- [Maintenance](maintenance.md): the current recommended set, secrets, backups and restore, upgrades
+- [Release records](release-records.md): the dated promotion records, kept as written
 - [Rollout log: the maintainers' reference host](rollout-log.md): every upgrade window on lux, the homelab server the sizing was measured on, with its plan and rollout record. Not needed to install or upgrade your own host.
 - [Catalog reset and fresh ingest](catalog-reset.md): the one-off reset of imported data on lux, what is kept, rollback and proof.
 - [PostgreSQL 18 to 19 upgrade](postgres-upgrade.md): `pg_upgrade --copy` of the dedicated stack's data into a new volume, verification, cutover, rollback and the dump/restore fallback, with rehearsed timings.

@@ -80,7 +80,7 @@ verification below:
   its durable completion marker at 2/4 after all queues drain. Promote the reviewed graph-enricher
   v0.6.1 pin (`sha256:0e24f5dc94a6f5d58da35cfe351b877f137e6d928f0b485c4eb64ca22513c1ee`; v0.4.0 carried the fix) together
   with the SQL loader v0.4.5 pin; the combined Linux smoke passed the full gate on the v0.4.0
-  pins (the run on v0.4.5 and v0.6.1 is recorded in the [promotion record](maintenance.md#promotion-of-the-reset-release-set-2026-11-05)). A pin-only upgrade
+  pins (the run on v0.4.5 and v0.6.1 is recorded in the [promotion record](release-records.md#promotion-of-the-reset-release-set-2026-11-05)). A pin-only upgrade
   still cannot recreate signals already acknowledged by v0.3.0. See
   [late Discogs recovery](#late-discogs-recovery).
 - **A manual wait for the RabbitMQ DLQ initializer.** `up --wait` now succeeds: the queue services
@@ -325,7 +325,7 @@ has been run on lux by this repository.
   completion. Until it exits 0, keep MusicBrainz off.
 
 **Rollback of a consumer.** Set its pin back to the digest in
-[the promotion record](maintenance.md#promotion-of-database-schema-v063-and-discogs-sql-loader-v043-2026-11-04) (or the `.env.<timestamp>.bak` that `env-init` left, which holds what lux actually ran) and recreate only that service with
+[the promotion record](release-records.md#promotion-of-database-schema-v063-and-discogs-sql-loader-v043-2026-11-04) (or the `.env.<timestamp>.bak` that `env-init` left, which holds what lux actually ran) and recreate only that service with
 `up -d --no-deps`. database-schema states that the new shape serves the old loaders unchanged, so
 an older service image keeps working (same section as above, "Rolling back is a code rollback").
 That is the schema repository's statement; loader `v0.4.0` and enricher `v0.4.0` on schema
@@ -405,13 +405,13 @@ operator approval for each stage; the `graphinator` stage needs its own go-ahead
 not continue the load.
 
 **Rollback.** Set the pin back to the rollback digest in the
-[promotion record](maintenance.md#promotion-of-discogs-sql-loader-v044-and-discogs-graph-enricher-v060-2026-11-05) (or the `.env.<timestamp>.bak` pin) and recreate only that
+[promotion record](release-records.md#promotion-of-discogs-sql-loader-v044-and-discogs-graph-enricher-v060-2026-11-05) (or the `.env.<timestamp>.bak` pin) and recreate only that
 service with `up -d --no-deps`. The newly written Neo4j properties stay; `v0.5.0` ignores them.
 
 ## Lux reset: the release set on a fresh database
 
 Applies to the reset: a new, empty PostgreSQL and Neo4j, then the Discogs load. Pins, all from the
-[promotion record](maintenance.md#promotion-of-the-reset-release-set-2026-11-05): `database-schema`
+[promotion record](release-records.md#promotion-of-the-reset-release-set-2026-11-05): `database-schema`
 `v0.7.0` (`sha256:da6e53bb865f3172161e07fcca34d8fecef587facdf566ae6efff378e9ebc771`), `catalog-api`
 `v0.7.0` (`sha256:143d5dd329adfe42a2ba9fe8785df45430603e07aac807af0cc8471263ec927a`),
 `discogs-sql-loader` `v0.4.5` (`sha256:dc74e541b444a943f0e155fc07dd779047ab74f892e9074478eee954e0fe434f`),
@@ -470,7 +470,7 @@ back only together with the schema it matches.
 
 ## Lux upgrade: the 2026-11-07 release set
 
-Pins and revisions are in the [promotion record](maintenance.md#promotion-of-the-2026-11-07-release-set).
+Pins and revisions are in the [promotion record](release-records.md#promotion-of-the-2026-11-07-release-set).
 Nothing here has been run on lux by this repository, and each stage needs explicit operator approval.
 Same rules as the earlier windows: do not use `just deploy`, a plain `docker compose up` or the homelab
 playbook, which end in a whole-stack `up`; use `up -d --no-deps <service>` only. Keep
@@ -510,12 +510,12 @@ a restarted loader resumes from its queues, which hold the backlog.
    `1073741824 1073741824`. Do not use `docker update`, which the next recreate drops. Applying it on lux needs
    operator approval.
 8. Extractors: `extractor-discogs` (`discogs-ingestion` `v0.4.1`) and, if the MusicBrainz stack runs on lux,
-   `extractor-musicbrainz` (`v0.4.1`, which re-encodes the dump with a multi-threaded xz, `MUSICBRAINZ_XZ_THREADS`, default 6; see the [v0.4.1 record](maintenance.md#promotion-of-musicbrainz-ingestion-v041-2026-11-07)), `brainztableinator` (SQL loader `v0.6.1`, which serializes concurrent releases that resolve to one Discogs release; see the [v0.6.1 record](maintenance.md#promotion-of-musicbrainz-sql-loader-v061-2026-11-07)) and `brainzgraphinator`
+   `extractor-musicbrainz` (`v0.4.1`, which re-encodes the dump with a multi-threaded xz, `MUSICBRAINZ_XZ_THREADS`, default 6; see the [v0.4.1 record](release-records.md#promotion-of-musicbrainz-ingestion-v041-2026-11-07)), `brainztableinator` (SQL loader `v0.6.1`, which serializes concurrent releases that resolve to one Discogs release; see the [v0.6.1 record](release-records.md#promotion-of-musicbrainz-sql-loader-v061-2026-11-07)) and `brainzgraphinator`
    (graph enricher `v0.5.0`). Recreate between runs, never mid-extraction, and `brainztableinator` only after
    step 3 (stop it before `schema-init` if it is running).
 
 **Schema `v0.9.0` supersedes `v0.8.0` in this order** (see its
-[record](maintenance.md#promotion-of-database-schema-v090-2026-11-07)). Step 3's `schema-init` now runs
+[record](release-records.md#promotion-of-database-schema-v090-2026-11-07)). Step 3's `schema-init` now runs
 `v0.9.0`, which drops `musicbrainz.relationships_natural_key`: apply it before MusicBrainz is enabled, and
 enable MusicBrainz only with `musicbrainz-sql-loader` `v0.6.0` or later (reviewed: `v0.6.1`), because an older writer's upsert fails once the
 constraint is gone. The drop is instant on an empty table. If the MusicBrainz stack is already running with an
@@ -529,7 +529,7 @@ time docker compose up --no-deps --exit-code-from schema-init schema-init; echo 
 **Schema `v0.10.0`, `analytics-engine` `v0.7.0` and `catalog-api` `v0.10.0`.** Deploy in this order:
 schema `v0.10.0` first (`label_longevity.is_placeholder`), then `analytics-engine` `v0.7.0`, then `catalog-api`
 `v0.10.0`. The pins, digests and rollback targets are in the
-[record](maintenance.md#promotion-of-database-schema-v0100-analytics-engine-v070-and-catalog-api-v0100-2026-11-07).
+[record](release-records.md#promotion-of-database-schema-v0100-analytics-engine-v070-and-catalog-api-v0100-2026-11-07).
 
 **Rollback.** Set a pin back to the rollback digest in the record and recreate only that service with
 `up -d --no-deps`. Never roll the schema back; `v0.8.0` is additive, so `catalog-api` `v0.7.0` and the
@@ -538,7 +538,7 @@ schema `v0.10.0` first (`label_longevity.is_placeholder`), then `analytics-engin
 ## Lux upgrade: the 2026-11-09 set
 
 Pins, revisions and rollback digests are in the
-[promotion record](maintenance.md#promotion-of-the-2026-11-09-set-database-schema-v0130-discogs-sql-loader-v060-musicbrainz-sql-loader-v070-and-discogs-graph-enricher-v070).
+[promotion record](release-records.md#promotion-of-the-2026-11-09-set-database-schema-v0130-discogs-sql-loader-v060-musicbrainz-sql-loader-v070-and-discogs-graph-enricher-v070).
 Nothing here has been run on lux by this repository, and each stage needs explicit operator approval. Same
 rules as the earlier windows: do not use `just deploy`, a plain `docker compose up` or the homelab playbook, which
 end in a whole-stack `up`; use `up -d --no-deps <service>` only. Keep `TABLEINATOR_MEMORY_LIMIT=30g` in lux's `.env`.
@@ -576,13 +576,13 @@ reference only, and the `v0.5.0` and `v0.6.1` loaders and the `v0.6.2` enricher 
 ## Lux upgrade: the seen-list keeper loaders (2026-12-06)
 
 Pins, revisions and rollback digests are in the
-[promotion record](maintenance.md#promotion-of-the-seen-list-keeper-loaders-2026-12-06-discogs-sql-loader-v071-and-musicbrainz-sql-loader-v090).
+[promotion record](release-records.md#promotion-of-the-seen-list-keeper-loaders-2026-12-06-discogs-sql-loader-v071-and-musicbrainz-sql-loader-v090).
 
 **Status: deployed on lux 2026-12-06** at deployment `f6746a5`. It did not go through the loader-only steps below. A full
 homelab deploy (`deploy-groovemap.yml`, after homelab PR #352) ran the playbook, which recreated the same two loaders
 (`tableinator`, `brainztableinator`) at 21:17:41Z and re-ran the one-shot inits. The playbook was harmless that time only
 because the two loader pins were the only ones that differed. The full record, with the checks, is in
-[Lux upgrade to deployment `f6746a5`](maintenance.md#lux-upgrade-to-deployment-f6746a5-2026-12-06).
+[Lux upgrade to deployment `f6746a5`](release-records.md#lux-upgrade-to-deployment-f6746a5-2026-12-06).
 
 **Preferred path for a future loader-only window.** Same rules as the earlier windows: do not use `just deploy`, a
 plain `docker compose up` or the homelab playbook, which end in a whole-stack `up` or re-run the one-shot inits and
@@ -609,7 +609,7 @@ with `up -d --no-deps`. The schema is untouched, so nothing else moves.
 ## Lux upgrade: the 2026-12-07 release set
 
 Pins, revisions and rollback digests are in the
-[promotion record](maintenance.md#promotion-of-the-2026-12-07-release-set). The steps below are the plan; the
+[promotion record](release-records.md#promotion-of-the-2026-12-07-release-set). The steps below are the plan; the
 [rollout record](#rollout-record-2026-12-09) at the end of this section is what ran.
 
 **What changes.** Nine services move to patch releases: `api` (`catalog-api` `v0.17.1`), `extractor-discogs`
@@ -665,7 +665,7 @@ healthy again, and every consumer drops and reconnects. Plan it as a whole-stack
   (`homelab-deploy --headless --preset groovemap-recovery-only`).
 
 **Rollback.** Put the previous pins back (the rollback digests in the
-[promotion record](maintenance.md#promotion-of-the-2026-12-07-release-set)) by moving `groovemap_ref` back to
+[promotion record](release-records.md#promotion-of-the-2026-12-07-release-set)) by moving `groovemap_ref` back to
 `f6746a5` in a homelab PR and redeploying with `--preset groovemap-only`. The schema is untouched, so there is nothing to
 undo there. Rolling back also returns `rabbitmq` and `neo4j` to their previous digests, which is another short broker
 and graph restart.
@@ -692,7 +692,7 @@ Deployed on 2026-12-09 at about 03:23Z with `homelab-deploy --headless --preset 
 ## Lux upgrade: the 2026-12-08 follow-up releases
 
 Pins, revisions and rollback digests are in the
-[promotion record](maintenance.md#promotion-of-the-2026-12-08-follow-up-releases). The steps below are the plan; the
+[promotion record](release-records.md#promotion-of-the-2026-12-08-follow-up-releases). The steps below are the plan; the
 [rollout record](#rollout-record-2026-12-09-the-follow-up-releases) at the end of this section is what ran.
 
 **What changes.** `api` moves to `catalog-api` `v0.18.0` and `explore` to `graph-explorer` `v0.9.2`. Lux also gets the
@@ -735,7 +735,7 @@ Neo4j forwarded-host fix (gm-deployment-i7bs), so `neo4j` is recreated. No relea
 flags before the deploy; see [configuration](configuration.md#api).
 
 **Rollback.** Put the previous pins back (the rollback digests in the
-[promotion record](maintenance.md#promotion-of-the-2026-12-08-follow-up-releases)) by moving `groovemap_ref` back to
+[promotion record](release-records.md#promotion-of-the-2026-12-08-follow-up-releases)) by moving `groovemap_ref` back to
 `bdd0ba0` in a homelab PR and redeploying with `--preset groovemap-only`. The schema is untouched. Remove
 `NEO4J_X_FORWARD_ALLOW_PRIVATE_IPS` from `groovemap_host_env` only if you also want the old Neo4j behaviour back.
 
@@ -768,10 +768,10 @@ One window takes lux from deployment `1865c88` straight to the final release set
 later commit that carries this plan, as long as it pins the same images. There is no stop at `c23c614` or any other
 commit in between, and the rollback is `b592ee8`. Nothing below has run yet. Every step that changes lux needs the
 operator's approval. What each release changes is in the promotion records:
-[the 2026-12-26 release set](maintenance.md#promotion-of-the-2026-12-26-release-set) with
-[its four patch releases](maintenance.md#the-final-lux-set-four-patch-releases),
-[catalog-api v0.22.0, discogs-graph-enricher v0.11.2 and discogs-sql-loader v0.8.1](maintenance.md#promotion-of-catalog-api-v0220-discogs-graph-enricher-v0112-and-discogs-sql-loader-v081-2026-12-27)
-and [musicbrainz-graph-enricher v0.8.0](maintenance.md#promotion-of-musicbrainz-graph-enricher-v080-2026-12-27).
+[the 2026-12-26 release set](release-records.md#promotion-of-the-2026-12-26-release-set) with
+[its four patch releases](release-records.md#the-final-lux-set-four-patch-releases),
+[catalog-api v0.22.0, discogs-graph-enricher v0.11.2 and discogs-sql-loader v0.8.1](release-records.md#promotion-of-catalog-api-v0220-discogs-graph-enricher-v0112-and-discogs-sql-loader-v081-2026-12-27)
+and [musicbrainz-graph-enricher v0.8.0](release-records.md#promotion-of-musicbrainz-graph-enricher-v080-2026-12-27).
 "Read in the code" below means read at the release tag in the service's own repository. "Not tested" means nobody
 has run it on lux or anywhere else.
 
@@ -1207,7 +1207,7 @@ way:
    `docker compose up -d --wait` creates or recreates every changed service before it waits.
 2. Expect it to fail: Compose prints `container groovemap-brainzgraphinator is unhealthy`, `deploy.sh` exits 1, and the
    play reports the deploy as failed. Nothing else is wrong.
-3. Wait for everything else, the way [Reading `withdrawal_blocked`](maintenance.md#reading-withdrawal_blocked)
+3. Wait for everything else, the way [Reading `withdrawal_blocked`](release-records.md#reading-withdrawal_blocked)
    documents: `docker compose up -d --wait --no-deps $(docker compose ps --services --status running | grep -vx brainzgraphinator)`.
    Only running services are named, so the one-shot `schema-init` is not run again. Expect exit 0 and every listed
    service `healthy`. If it still fails, the failure is not the block: read which container it names and ask.

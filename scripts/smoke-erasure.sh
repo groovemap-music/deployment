@@ -27,7 +27,7 @@ compose=(
 [[ -f "$env_file" ]] || {
   echo "smoke-erasure: $env_file is missing. The operator provides it: copy .env.example and" >&2
   echo "               replace every image placeholder with an approved digest-pinned GHCR" >&2
-  echo "               reference (docs/maintenance.md records the promoted digests)." >&2
+  echo "               reference (docs/release-records.md records the promoted digests)." >&2
   exit 2
 }
 
@@ -59,7 +59,7 @@ done < <(grep -E '^[A-Z0-9_]+_IMAGE=' "$env_file")
 [[ "$image_assignments" -gt 0 ]] || {
   echo "smoke-erasure: $env_file declares no *_IMAGE assignment, so no image was checked." >&2
   echo "               Copy .env.example and set every image variable to an approved" >&2
-  echo "               digest-pinned GHCR reference (docs/maintenance.md records the" >&2
+  echo "               digest-pinned GHCR reference (docs/release-records.md records the" >&2
   echo "               promoted digests)." >&2
   exit 2
 }

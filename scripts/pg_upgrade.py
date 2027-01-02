@@ -87,7 +87,7 @@ class Image:
 
 
 REPOSITORY = "ghcr.io/groovemap-music/postgres"
-# The two reviewed releases (docs/maintenance.md release log), by digest, never by tag.
+# The two reviewed releases (docs/release-records.md), by digest, never by tag.
 PG18 = Image("v18.6.1", f"{REPOSITORY}@sha256:7887f0365c4c36f007bd9238e69051483ed1617fc93f1e2b672b2cccdb10ae10", 18)  # gitleaks:allow
 PG19 = Image("v19.0.3", f"{REPOSITORY}@sha256:58daa94571f78c5a787a5bf5be7f1e54f50b64637265ddfa5ee887d2236ab5d4", 19)  # gitleaks:allow
 TARGET_SERVER_VERSION = "19.0"

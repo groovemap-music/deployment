@@ -20,7 +20,7 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
   this stack sets them). **pgvector cannot be downgraded:** **back up first**, swap the image with `just deploy`, run `ALTER EXTENSION vector UPDATE` in each
   database that has the extension, and check `SELECT extversion FROM pg_extension WHERE extname = 'vector'` reads `1.0.0`. No `REINDEX`
   is needed. Going back means restoring the backup under v19.0.3. `just pg-upgrade` still runs v19.0.3. Nothing is deployed by this
-  change: the [promotion record](docs/maintenance.md#promotion-of-the-2027-01-01-release-set-2027-01-01) has the digests, the breaking changes and the steps.
+  change: the [promotion record](docs/release-records.md#promotion-of-the-2027-01-01-release-set-2027-01-01) has the digests, the breaking changes and the steps.
   **What to do:** back up, `git pull`, `just env-init`, `just deploy`, then `ALTER EXTENSION vector UPDATE` in each database that has it and check the version reads `1.0.0` (the extension update needs the v19.0.5 server running).
 
 - **The setup, promotion and configuration guides now teach `just env-init`.** README, quick start and the configuration
@@ -78,14 +78,14 @@ follow [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-
   and passes three new settings: `MB_WITHDRAWAL`, `MB_WITHDRAWAL_MAX_SHARE` and `MB_WITHDRAWAL_SHARE_FLOOR`. Empty or unset
   gives the defaults. `unhealthy` with `withdrawal_blocked` is a refused sweep, not a fault: restarting does not clear it and it is
   no reason to roll back. While it lasts `just deploy` stops at `docker compose up --wait`. Read the
-  [promotion record](docs/maintenance.md#promotion-of-musicbrainz-graph-enricher-v080-2026-12-27) before you upgrade.
+  [promotion record](docs/release-records.md#promotion-of-musicbrainz-graph-enricher-v080-2026-12-27) before you upgrade.
 - **`just catalog-reset` needs an explicit admin role.** `scripts/catalog_reset.py` no longer defaults to a real account:
   export `CATALOG_RESET_ADMIN_USER=<admin-user>` (the superuser role on the shared PostgreSQL server) or pass
   `--admin-user`, in every new shell. Without one it exits 2. The [runbook](docs/catalog-reset.md) sets it.
 - **`catalog-api` is `v0.22.0`, `discogs-graph-enricher` `v0.11.2` and `discogs-sql-loader` `v0.8.1`.** `catalog-api`
   now refuses to start with a `JWT_SECRET_KEY` under 32 bytes, the documentation placeholder, or a malformed
   `ENCRYPTION_MASTER_KEY`; it also needs the key to link Discogs. Deploy it with the base stack that carries such values,
-  and keep the key. Read the [promotion record](docs/maintenance.md#promotion-of-catalog-api-v0220-discogs-graph-enricher-v0112-and-discogs-sql-loader-v081-2026-12-27)
+  and keep the key. Read the [promotion record](docs/release-records.md#promotion-of-catalog-api-v0220-discogs-graph-enricher-v0112-and-discogs-sql-loader-v081-2026-12-27)
   before you upgrade. `just check` now also refuses a reviewed set that pairs `catalog-api` `0.21.0` or newer with a `discogs-graph-enricher`
   older than `0.11.1`, and the enricher or loader with a `discogs-ingestion` older than `0.6.0`.
   Before upgrading, run `just app-secrets-check` (or `just app-secrets-check-files` on the production overlay): it says

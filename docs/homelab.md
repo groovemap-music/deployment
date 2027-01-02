@@ -382,7 +382,7 @@ just deploy        # or: bash scripts/deploy.sh
 > **PostgreSQL 19.** The reviewed `POSTGRES_IMAGE` is now v19.0.5, and `just env-init` writes it.
 > v19.0.5 ships pgvector 1.0.0 (v19.0.3 shipped 0.8.7), and updating the extension cannot be undone: back up, swap the
 > image, run `ALTER EXTENSION vector UPDATE` in each database that has it, and check it reads 1.0.0. The steps are in
-> [the promotion record](maintenance.md#postgres-v1905-pgvector-087-to-100-cannot-be-downgraded).
+> [the promotion record](release-records.md#postgres-v1905-pgvector-087-to-100-cannot-be-downgraded).
 > An install whose bundled PostgreSQL holds 18 data needs
 > [the PostgreSQL 18 to 19 upgrade](postgres-upgrade.md) in a maintenance window. Until then
 > `just deploy` stops with exit 3 before starting anything; `just pg-upgrade rollback` puts the
@@ -401,7 +401,7 @@ values it drops, and the backup still has them.
 ### The 2026-12-26 release set
 
 Every GrooveMap image moves in this set; the full list of breaking changes and how each is handled is in
-[the promotion record](maintenance.md#promotion-of-the-2026-12-26-release-set). Before you redeploy:
+[the promotion record](release-records.md#promotion-of-the-2026-12-26-release-set). Before you redeploy:
 
 - **Copy any dump you want to keep.** The extractors now delete old dumps after a complete run: Discogs keeps
   the two newest complete versions (`DISCOGS_KEEP_VERSIONS`), MusicBrainz only the newest
