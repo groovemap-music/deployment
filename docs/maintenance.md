@@ -2750,14 +2750,16 @@ version runs for over an hour, and an interrupted one (dropped SSH session, kill
 an `INVALID` index behind that must be dropped before the build can be retried. `nohup` keeps the
 psql client alive after the terminal closes, and the log records the outcome:
 
-Set the build memory for this host first; the figure below is the lux one and is **not** a value to paste
-on a smaller host (`maintenance_work_mem` is per build, on top of PostgreSQL's own `shared_buffers`, so leave
-room for both; the table under "Memory and `/dev/shm`" shows what a too-small value costs):
+Set `INDEX_MEM` to the memory this host can give the build; the command refuses to start until you do. There is no number to
+paste: the build is serial, so it is the hierarchical graph that has to fit in `maintenance_work_mem`, and a value that is too
+small spills to disk and slows to a crawl (see "Memory and `/dev/shm`" below). The lux run, 9M rows on a 125 GiB host, used
+`10GB`. As a rule of thumb (the lux figure scaled: about 1 GB per million rows) give it that, and never more than the host has free after Neo4j and
+PostgreSQL's `shared_buffers` (a serial build does not need `/dev/shm`, so that limit does not apply).
 
 ```bash
-INDEX_MEM=10GB   # lux, 9M rows, 125 GiB host. Set your own: about a quarter of the host's memory at most
+INDEX_MEM='<memory for this host>'   # PostgreSQL rejects this placeholder, so the build does not start until you replace it
 nohup docker exec groovemap-postgres psql -U groovemap -d groovemap -v ON_ERROR_STOP=1 \
-  -c "SET maintenance_work_mem = '${INDEX_MEM:?set INDEX_MEM first}'" \
+  -c "SET maintenance_work_mem = '${INDEX_MEM}'" \
   -c "SET max_parallel_maintenance_workers = 0" \
   -c "CREATE INDEX CONCURRENTLY IF NOT EXISTS <index_name> ON public.artist_embeddings USING hnsw (embedding halfvec_cosine_ops) WITH (m = 16, ef_construction = 64) WHERE model_version = '<model_version>'" \
   > hnsw-<index_name>.log 2>&1 &
