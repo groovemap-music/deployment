@@ -209,8 +209,8 @@ PAIRED_IMAGE_FLOORS = (
     # musicbrainz-sql-loader v0.11.0 checks every table and column it writes at start-up and exits 1 naming what is
     # missing when database-schema is older than v0.19.0 (v0.10.0 only logged that a guard was off). It also
     # dead-letters a record without `sha256`, and never lets a record without `dump_version` replace a stored row that
-    # has one (acknowledged and skipped, no error). musicbrainz-ingestion stamps both from v0.4.0; an older extractor's
-    # updates would be skipped.
+    # has one (acknowledged and skipped, no error). musicbrainz-ingestion sends sha256 from v0.2.0 and stamps `dump_version`
+    # from v0.4.0; an older extractor's updates would be skipped.
     ("MUSICBRAINZ_SQL_LOADER_IMAGE", "0.11.0", "DATABASE_SCHEMA_IMAGE", "0.19.0"),
     ("MUSICBRAINZ_SQL_LOADER_IMAGE", "0.11.0", "MUSICBRAINZ_INGESTION_IMAGE", "0.4.0"),
     # No row for the 2026-12-25 dump_version guards: discogs-sql-loader v0.8.0 needs database-schema v0.18.0's
