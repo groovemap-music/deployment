@@ -24,10 +24,11 @@ from tests.deploy.test_docker_compose_prod import _base_compose
 # (name explore reads, compose variable that feeds it, the image's default when unset or empty)
 SETTINGS = {
     "FORWARDED_ALLOW_IPS": ("EXPLORE_FORWARDED_ALLOW_IPS", "127.0.0.1"),
-    "PUBLIC_URL": ("EXPLORE_PUBLIC_URL", "https://groovemap.music"),
+    # Follows APP_BASE_URL (the operator's own address) before the image's default.
+    "PUBLIC_URL": ("EXPLORE_PUBLIC_URL", "${APP_BASE_URL:-https://groovemap.music}"),
 }
 
-_SUBSTITUTION = re.compile(r"\$\{([A-Z0-9_]+):-([^}]*)\}")
+_SUBSTITUTION = re.compile(r"\$\{([A-Z0-9_]+):-([^${}]*)\}")
 CATALOG_API_DEFAULT_TRUST = "172.20.0.0/16"
 
 
@@ -42,7 +43,9 @@ def _interpolate(value: str, env: dict[str, str]) -> str:
     def replace(match: re.Match[str]) -> str:
         return env.get(match.group(1)) or match.group(2)
 
-    return _SUBSTITUTION.sub(replace, value)
+    while (result := _SUBSTITUTION.sub(replace, value)) != value:  # innermost first, so defaults may nest
+        value = result
+    return value
 
 
 @pytest.mark.parametrize("name", sorted(SETTINGS))
@@ -57,7 +60,7 @@ def test_explore_passes_the_setting_from_the_environment(name: str) -> None:
 def test_unset_or_empty_gives_the_image_default(name: str, supplied: str | None) -> None:
     variable, default = SETTINGS[name]
     env = {} if supplied is None else {variable: supplied}
-    assert _interpolate(_environment("explore")[name], env) == default
+    assert _interpolate(_environment("explore")[name], env) == _interpolate(default, {})
 
 
 def test_a_supplied_value_is_used() -> None:
@@ -80,3 +83,10 @@ def test_catalog_api_default_trust_covers_the_compose_network() -> None:
     """The explore container connects from the groovemap network's pinned subnet."""
     subnet = _base_compose()["networks"]["groovemap"]["ipam"]["config"][0]["subnet"]
     assert ipaddress.IPv4Network(subnet).subnet_of(ipaddress.IPv4Network(CATALOG_API_DEFAULT_TRUST))
+
+
+def test_link_previews_use_the_operators_own_address_unless_told_otherwise() -> None:
+    public_url = _environment("explore")["PUBLIC_URL"]
+    assert _interpolate(public_url, {"APP_BASE_URL": "http://lab:8006"}) == "http://lab:8006"
+    both = {"APP_BASE_URL": "http://lab:8006", "EXPLORE_PUBLIC_URL": "https://maps.example"}
+    assert _interpolate(public_url, both) == "https://maps.example"

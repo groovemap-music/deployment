@@ -245,7 +245,8 @@ The first dump after the upgrade can be refused once (`record_count_shortfall`) 
   (`always` in the production overlay), which acts on an exit only. There is no autoheal service. The service does not exit on a refusal.
   (A bad setting does exit it, with status 2, and a restart policy then loops: that is why the settings above never pass an empty value.)
 - **`just status` reports it and does not fail:** the row reads `installed, unhealthy`, a finding, and the exit status is 0.
-- **`just deploy` and `just up` fail while it lasts.** Both run `docker compose up -d --wait`, which exits 1 with
+- **`just deploy` and `just up` fail while it lasts.** `just deploy` now names the unhealthy container when that happens and prints the
+  `--no-deps` command below for everything else. Both run `docker compose up -d --wait`, which exits 1 with
   `container groovemap-brainzgraphinator is unhealthy` for an unchanged unhealthy container (reproduced with a disposable container that
   always fails its healthcheck, `Running` then `unhealthy`, exit status 1). Nothing else in the stack is affected; bring the other services up
   with `docker compose up -d --wait --no-deps <services>` if a deploy cannot wait for the next dump.
@@ -2749,9 +2750,14 @@ version runs for over an hour, and an interrupted one (dropped SSH session, kill
 an `INVALID` index behind that must be dropped before the build can be retried. `nohup` keeps the
 psql client alive after the terminal closes, and the log records the outcome:
 
+Set the build memory for this host first; the figure below is the lux one and is **not** a value to paste
+on a smaller host (`maintenance_work_mem` is per build, on top of PostgreSQL's own `shared_buffers`, so leave
+room for both; the table under "Memory and `/dev/shm`" shows what a too-small value costs):
+
 ```bash
+INDEX_MEM=10GB   # lux, 9M rows, 125 GiB host. Set your own: about a quarter of the host's memory at most
 nohup docker exec groovemap-postgres psql -U groovemap -d groovemap -v ON_ERROR_STOP=1 \
-  -c "SET maintenance_work_mem = '10GB'" \
+  -c "SET maintenance_work_mem = '${INDEX_MEM:?set INDEX_MEM first}'" \
   -c "SET max_parallel_maintenance_workers = 0" \
   -c "CREATE INDEX CONCURRENTLY IF NOT EXISTS <index_name> ON public.artist_embeddings USING hnsw (embedding halfvec_cosine_ops) WITH (m = 16, ef_construction = 64) WHERE model_version = '<model_version>'" \
   > hnsw-<index_name>.log 2>&1 &
@@ -2994,7 +3000,7 @@ EMBEDDING_PIPELINE_POSTGRES_PASSWORD = "${EMBEDDING_PIPELINE_POSTGRES_PASSWORD}"
   fewer cores set both to a number it can grant: Docker refuses to create a container whose CPU limit
   exceeds the host's cores ("range of CPUs is from 0.01 to 4.00"). Run time scales roughly inversely with
   threads, so 4 threads take about twice the 34 h of the full catalog at 8. In Compose both come from the
-  one setting `SIMILAR_ARTISTS_THREADS` (default 8, in `.env`); with a scheduler, set the `--threads` value
+  one setting `SIMILAR_ARTISTS_THREADS` (`just deploy` writes it to `.env` as the host's core count, at most 8, when it is unset); with a scheduler, set the `--threads` value
   and the job's `cpus` to the same number.
 - `network` is the stack's Compose network, `<compose project>_groovemap`; `docker network ls` shows it.
   `PGSSLROOTCERT` must be a path that exists inside the job container: mount the CA with an extra `volumes`

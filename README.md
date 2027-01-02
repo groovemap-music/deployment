@@ -44,6 +44,10 @@ known limitations. Already running GrooveMap? See
 [Upgrading an existing deployment](docs/homelab.md#upgrading-an-existing-deployment): MusicBrainz
 is now behind a Compose profile.
 
+After the first load, two jobs you start yourself fill in the similar-artist lists: `just embeddings-run`
+(monthly, about 16 GiB of memory at peak) and `just similar-artists-run` (nightly). See
+[After the first load](docs/homelab.md#after-the-first-load-two-jobs-you-run-yourself).
+
 Maintainers who use [mise](https://mise.jdx.dev/) and [just](https://just.systems/) can run the
 same script as `just deploy`; both are optional.
 

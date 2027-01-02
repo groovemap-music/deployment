@@ -254,6 +254,36 @@ def test_configure_writes_sizing_and_base_url_once(tmp_path: Path) -> None:
     assert "Keeping the PostgreSQL sizing" in messages[1]
 
 
+def test_configure_sizes_the_similar_artists_job_for_the_cores(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text("APP_BASE_URL=http://lab:8006\n")
+    messages = helpers.configure(env, ROOT / ".env.example", 32 * GIB, "lab", {}, cpus=4)
+    assert helpers.parse_env(env.read_text())["SIMILAR_ARTISTS_THREADS"] == "4"
+    assert any("SIMILAR_ARTISTS_THREADS=4" in message for message in messages)
+    env.write_text(env.read_text().replace("SIMILAR_ARTISTS_THREADS=4", "SIMILAR_ARTISTS_THREADS=2"))
+    helpers.configure(env, ROOT / ".env.example", 32 * GIB, "lab", {}, cpus=16)
+    assert helpers.parse_env(env.read_text())["SIMILAR_ARTISTS_THREADS"] == "2"
+    other = tmp_path / "other.env"
+    other.write_text("APP_BASE_URL=http://lab:8006\n")
+    helpers.configure(other, ROOT / ".env.example", 32 * GIB, "lab", {}, cpus=64)
+    assert helpers.parse_env(other.read_text())["SIMILAR_ARTISTS_THREADS"] == "8"
+
+
+def test_configure_names_the_mail_sender_when_a_key_is_present(tmp_path: Path) -> None:
+    env = tmp_path / ".env"
+    env.write_text("APP_BASE_URL=http://lab:8006\n")
+    secrets_dir = tmp_path / "secrets"
+    secrets_dir.mkdir()
+    (secrets_dir / "resend_api_key.txt").write_text("\n")
+    quiet = helpers.configure(env, ROOT / ".env.example", 32 * GIB, "lab", {}, secrets_dir=secrets_dir)
+    assert not any("RESEND_SENDER_EMAIL" in message for message in quiet)
+    (secrets_dir / "resend_api_key.txt").write_text("re_key\n")
+    noisy = helpers.configure(env, ROOT / ".env.example", 32 * GIB, "lab", {}, secrets_dir=secrets_dir)
+    assert any("RESEND_SENDER_EMAIL" in message for message in noisy)
+    env.write_text(env.read_text() + "RESEND_SENDER_EMAIL=me@example.org\n")
+    assert not any("RESEND_SENDER_EMAIL" in m for m in helpers.configure(env, ROOT / ".env.example", 32 * GIB, "lab", {}, secrets_dir=secrets_dir))
+
+
 def test_configure_sizes_postgres_on_the_minimum_host(tmp_path: Path) -> None:
     env = tmp_path / ".env"
     env.write_text("APP_BASE_URL=http://lab:8006\n")
@@ -1561,6 +1591,9 @@ case "$*" in
   "volume ls "*) printf '%s' "${FAKE_VOLUMES:-}" ;;
   "volume inspect "*) [[ -n "${FAKE_PG_PROBE:-}" ]] || { echo "Error response from daemon: get $3: no such volume" >&2; exit 1; } ;;
   "run --rm --network none --user 0 --mount "*) printf '%s' "${FAKE_PG_PROBE:-}" ;;
+  *" up -d --wait") [[ -z "${FAKE_UP_FAIL:-}" ]] || exit 1 ;;
+  "ps --filter health=unhealthy"*) printf '%s' "${FAKE_UNHEALTHY:-}" ;;
+  *" config --services") printf 'api\nbrainzgraphinator\nneo4j\n' ;;
   *"catalog-admin-setup --list") printf '%s' "${FAKE_ADMINS:-}" ;;
   *"-f docker-compose.override.yml --profile * config --format json") printf '%s' "${FAKE_RENDER_OVERRIDE:-$empty}" ;;
   *"exec -T postgres sh -c"* | *"run --rm --no-deps -T store-check-postgres sh -c"*) printf '%s' "${FAKE_LATCH:-}"; [[ -n "${FAKE_LATCH:-}" ]] || exit 1 ;;
@@ -1691,6 +1724,21 @@ def deploy(tmp_path: Path) -> Iterator[Deploy]:
 
 def _compose_calls(calls: Sequence[str]) -> list[str]:
     return [call for call in calls if not call.startswith("docker compose version")]
+
+
+def test_a_start_that_fails_names_the_unhealthy_container_and_the_way_round(deploy: Deploy) -> None:
+    result = deploy.run(FAKE_GATE_WAIT="0", FAKE_UP_FAIL="1", FAKE_UNHEALTHY="brainzgraphinator\n")
+    assert result.returncode == 1
+    assert "these containers are unhealthy" in result.stderr
+    assert "brainzgraphinator" in result.stderr
+    assert "--no-deps api neo4j" in result.stderr
+    assert "--no-deps api brainzgraphinator" not in result.stderr
+
+
+def test_a_start_that_fails_without_an_unhealthy_container_adds_nothing(deploy: Deploy) -> None:
+    result = deploy.run(FAKE_GATE_WAIT="0", FAKE_UP_FAIL="1")
+    assert result.returncode == 1
+    assert "unhealthy" not in result.stderr
 
 
 def test_fresh_host_runs_both_phases_in_order(deploy: Deploy) -> None:

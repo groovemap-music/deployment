@@ -2183,7 +2183,19 @@ def disk_check(
     return 0
 
 
-def configure(env_path: Path, template_path: Path, mem_bytes: int, hostname: str, environ: Mapping[str, str]) -> list[str]:
+SIMILAR_ARTISTS_THREADS_MARKER = "# Written by just deploy: the similar-artists job's thread and CPU limit, capped at this host's core count"
+SIMILAR_ARTISTS_MAX_THREADS = 8
+
+
+def configure(
+    env_path: Path,
+    template_path: Path,
+    mem_bytes: int,
+    hostname: str,
+    environ: Mapping[str, str],
+    cpus: int = 0,
+    secrets_dir: Path | None = None,
+) -> list[str]:
     """Fill the production overlay's host-specific settings in .env; return what was done."""
     text = env_path.read_text()
     messages = []
@@ -2222,6 +2234,18 @@ def configure(env_path: Path, template_path: Path, mem_bytes: int, hostname: str
         url = f"http://{url_host(address, hostname)}:{effective('EXPLORE_HOST_PORT', values, environ, '8006')}"
         text = set_env_values(text, {"APP_BASE_URL": url}, BASE_URL_MARKER)
         messages.append(f"Set APP_BASE_URL={url} (used in password-reset email links; change it in .env if you reach GrooveMap by another name)")
+    if cpus > 0 and not effective("SIMILAR_ARTISTS_THREADS", values, environ):
+        # Docker refuses to create a container whose CPU limit exceeds the host's cores, so the default of 8
+        # would make `just similar-artists-run` fail on a smaller host.
+        threads = str(min(SIMILAR_ARTISTS_MAX_THREADS, cpus))
+        text = set_env_values(text, {"SIMILAR_ARTISTS_THREADS": threads}, SIMILAR_ARTISTS_THREADS_MARKER)
+        messages.append(f"Set SIMILAR_ARTISTS_THREADS={threads} for this host's {cpus} CPU(s) (the nightly similar-artists job)")
+    mail_key = (secrets_dir or SECRETS_DIR) / "resend_api_key.txt"
+    if not effective("RESEND_SENDER_EMAIL", values, environ) and mail_key.is_file() and mail_key.read_text().strip():
+        messages.append(
+            "Email is on (secrets/resend_api_key.txt has a key) but RESEND_SENDER_EMAIL is unset, so mail is sent from "
+            "noreply@groovemap.music, a domain you do not own: set RESEND_SENDER_EMAIL in .env to an address your mail provider has verified"
+        )
     write_env_text(env_path, text)
     return messages
 
@@ -2697,7 +2721,7 @@ def main(argv: Sequence[str] | None = None, docker: Docker | None = None, enviro
             print(f"error: Docker Engine is not reachable: {error}", file=sys.stderr)
             return 1
         try:
-            messages = configure(ENV_FILE, TEMPLATE, int(info.get("MemTotal") or 0), short_hostname(), environ)
+            messages = configure(ENV_FILE, TEMPLATE, int(info.get("MemTotal") or 0), short_hostname(), environ, int(info.get("NCPU") or 0))
         except stores.StoreConfigError as invalid:
             print(f"error: {invalid}", file=sys.stderr)
             return 3

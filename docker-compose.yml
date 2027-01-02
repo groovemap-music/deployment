@@ -1274,8 +1274,9 @@ services:
       # `:-` makes an empty value the image's own default, so an empty setting never widens trust.
       # Never `*`. Named EXPLORE_* so it cannot be confused with catalog-api's own FORWARDED_ALLOW_IPS.
       FORWARDED_ALLOW_IPS: "${EXPLORE_FORWARDED_ALLOW_IPS:-127.0.0.1}"
-      # Public origin written into the link-preview tags; the image's own default is groovemap.music.
-      PUBLIC_URL: "${EXPLORE_PUBLIC_URL:-https://groovemap.music}"
+      # Public origin written into the link-preview tags. It follows APP_BASE_URL (the operator's own
+      # address, which deploy fills in) and falls back to the image's own default, groovemap.music.
+      PUBLIC_URL: "${EXPLORE_PUBLIC_URL:-${APP_BASE_URL:-https://groovemap.music}}"
       LOG_LEVEL: INFO
       PYTHONUNBUFFERED: "1"
     depends_on:
@@ -1414,6 +1415,11 @@ services:
         condition: service_healthy
     networks:
       - groovemap
+    # Measured peak 15.8 GiB on the 9M-artist catalog (docs/maintenance.md). The limit keeps a run from taking
+    # the whole host from Neo4j and PostgreSQL; on a host with less than this much free, do not run the job, or
+    # lower it at your own risk.
+    mem_limit: "${EMBEDDINGS_MEMORY_LIMIT:-24g}"
+    memswap_limit: "${EMBEDDINGS_MEMORY_LIMIT:-24g}"
     restart: "no"
     logging: *default-logging
     security_opt:

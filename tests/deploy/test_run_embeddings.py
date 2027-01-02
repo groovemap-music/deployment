@@ -154,3 +154,12 @@ def test_an_unknown_stack_is_refused_before_docker_runs(tmp_path: Path) -> None:
     assert completed.returncode == 2
     assert "RUN_EMBEDDINGS_STACK must be 'prod' or 'dev'" in completed.stderr
     assert argv == []
+
+
+def test_embeddings_job_has_a_memory_limit() -> None:
+    """Without one the monthly job (15.8 GiB peak measured) competes with Neo4j and PostgreSQL for the whole host."""
+    from tests.deploy.test_docker_compose_prod import _base_compose
+
+    service = _base_compose()["services"]["embeddings"]
+    assert service["mem_limit"] == "${EMBEDDINGS_MEMORY_LIMIT:-24g}"
+    assert service["memswap_limit"] == "${EMBEDDINGS_MEMORY_LIMIT:-24g}"
